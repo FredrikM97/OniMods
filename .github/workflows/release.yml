@@ -13,10 +13,16 @@ on:
         required: true
         default: update_draft
         options: [update_draft, publish_all, publish_selected]
-      mods:
-        description: Mod folders to release, comma-separated when using publish_selected
-        type: string
+      release_no_more_dispenser_loops:
+        description: Select this mod when using publish_selected
+        type: boolean
         required: false
+        default: false
+      release_suit_networks:
+        description: Select this mod when using publish_selected
+        type: boolean
+        required: false
+        default: false
       bump:
         description: Version bump for the selected mods
         type: choice
@@ -75,6 +81,27 @@ jobs:
           ref: ${{ github.workflow_sha }}
           path: .release-workflow
           persist-credentials: false
+      - name: Select mod folders
+        id: selected_mods
+        if: github.event_name == 'workflow_dispatch' && inputs.action == 'publish_selected'
+        env:
+          RELEASE_NO_MORE_DISPENSER_LOOPS: ${{ inputs.release_no_more_dispenser_loops }}
+          RELEASE_SUIT_NETWORKS: ${{ inputs.release_suit_networks }}
+        shell: bash
+        run: |
+          selected_mods=()
+          if [[ "$RELEASE_NO_MORE_DISPENSER_LOOPS" == "true" ]]; then
+            selected_mods+=(NoMoreDispenserLoops)
+          fi
+          if [[ "$RELEASE_SUIT_NETWORKS" == "true" ]]; then
+            selected_mods+=(SuitNetworks)
+          fi
+          if ((${#selected_mods[@]} == 0)); then
+            echo "::error::Select at least one mod folder."
+            exit 1
+          fi
+          selected_mods_csv=$(IFS=,; printf '%s' "${selected_mods[*]}")
+          printf 'mods=%s\n' "$selected_mods_csv" >> "$GITHUB_OUTPUT"
       - name: Prepare mod releases
         id: prepare
         env:
@@ -82,7 +109,7 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           RELEASE_TAG: ${{ github.event.release.tag_name }}
           RELEASE_ACTION: ${{ inputs.action }}
-          SELECTED_MODS: ${{ inputs.mods }}
+          SELECTED_MODS: ${{ steps.selected_mods.outputs.mods }}
           BUMP: ${{ inputs.bump }}
           GITHUB_SHA: ${{ github.sha }}
         shell: bash
