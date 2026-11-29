@@ -5,19 +5,28 @@ root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 mkdir -p "$tmp/bin" "$tmp/runner/package/TestMod" "$tmp/workspace" "$tmp/source/TestMod/anim"
+mkdir -p "$tmp/package-project/scripts/release"
+cp "$root/scripts/release/package.sh" "$tmp/package-project/scripts/release/package.sh"
 
 cat > "$tmp/bin/gh" <<'EOF'
 #!/usr/bin/env bash
 case "$1 $2" in
   "release view")
-    [[ "$*" == "release view unreleased --json assets --jq .assets[].name" ]] || exit 1
     if [[ "${GH_FAIL:-}" == 1 ]]; then
       echo "Simulated release lookup failure" >&2
       exit 1
     fi
-    echo old.zip
+    [[ "${GH_EXISTING:-}" == 1 ]] || exit 1
+    echo "{\"tagName\":\"$3\"}"
     ;;
-  "release delete-asset" | "release upload" | "release edit") echo "$1 $2" >> "$GH_CALLS" ;;
+  "release create")
+    if [[ "${GH_FAIL:-}" == 1 ]]; then
+      echo "Simulated release creation failure" >&2
+      exit 1
+    fi
+    echo "$*" >> "$GH_CALLS"
+    ;;
+  "release upload" | "release edit") echo "$*" >> "$GH_CALLS" ;;
   "release download") cp "$FIXTURE" "$RUNNER_TEMP/$MOD-$VERSION.zip" ;;
   *) echo "Unexpected gh command" >&2; exit 1 ;;
 esac
@@ -37,22 +46,50 @@ if MODS=invalid bash "$root/scripts/release/package.sh" > "$tmp/error" 2>&1; the
   exit 1
 fi
 
+cat > "$tmp/package-project/scripts/package.sh" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+mod=$1
+version=$2
+output=$3
+mkdir -p "$output/$mod"
+printf '123\n' > "$output/$mod/oni-build.txt"
+printf 'archive\n' > "$output/$mod-$version.zip"
+EOF
+package_mods='[{"name":"Alpha","version":"1.2.3"},{"name":"Beta","version":"2.3.4"}]'
+(cd "$tmp/package-project" && MODS="$package_mods" RUNNER_TEMP="$tmp/runner" \
+  bash scripts/release/package.sh)
+test -s "$tmp/runner/package/Alpha-1.2.3.zip"
+test -s "$tmp/runner/package/Beta-2.3.4.zip"
+
 printf '123\n' > "$RUNNER_TEMP/package/TestMod/oni-build.txt"
 printf 'archive\n' > "$RUNNER_TEMP/package/TestMod-1.2.3.zip"
+mkdir -p "$RUNNER_TEMP/package/OtherMod"
+printf '456\n' > "$RUNNER_TEMP/package/OtherMod/oni-build.txt"
+printf 'archive\n' > "$RUNNER_TEMP/package/OtherMod-2.0.0.zip"
 git -C "$GITHUB_WORKSPACE" init -q
 git -C "$GITHUB_WORKSPACE" -c user.name=test -c user.email=test@example.com \
   commit --allow-empty -qm initial
-if (cd "$GITHUB_WORKSPACE" && GH_FAIL=1 MODS='[{"name":"TestMod"}]' COMMIT=HEAD LAST_TAG='' \
+mods='[{"name":"TestMod","version":"1.2.3"},{"name":"OtherMod","version":"2.0.0"}]'
+if (cd "$GITHUB_WORKSPACE" && GH_FAIL=1 MODS="$mods" TAG=v1.2.3 LAST_TAG='' \
+    CHANGELOG_COMMIT=HEAD COMMIT=HEAD \
     bash "$root/scripts/release/publish.sh" > "$tmp/error" 2>&1); then
-  echo "Expected release asset lookup to fail" >&2
+  echo "Expected release publication to fail" >&2
   exit 1
 fi
-grep -Fq 'Simulated release lookup failure' "$tmp/error"
-(cd "$GITHUB_WORKSPACE" && MODS='[{"name":"TestMod"}]' COMMIT=HEAD LAST_TAG='' \
+grep -Fq 'Simulated release creation failure' "$tmp/error"
+(cd "$GITHUB_WORKSPACE" && MODS="$mods" TAG=v1.2.3 LAST_TAG='' \
+  CHANGELOG_COMMIT=HEAD COMMIT=HEAD \
   bash "$root/scripts/release/publish.sh")
-grep -Fxq 'release delete-asset' "$GH_CALLS"
-grep -Fxq 'release upload' "$GH_CALLS"
-grep -Fxq 'release edit' "$GH_CALLS"
+grep -Fq 'release create v1.2.3' "$GH_CALLS"
+grep -Fq 'TestMod-1.2.3.zip' "$GH_CALLS"
+grep -Fq 'OtherMod-2.0.0.zip' "$GH_CALLS"
+grep -Fq '**TestMod** - version 1.2.3' "$RUNNER_TEMP/release-notes.md"
+(cd "$GITHUB_WORKSPACE" && GH_EXISTING=1 MODS="$mods" TAG=v1.2.3 LAST_TAG='' \
+  CHANGELOG_COMMIT=HEAD COMMIT=HEAD \
+  bash "$root/scripts/release/publish.sh")
+grep -Fq 'release upload v1.2.3' "$GH_CALLS"
+grep -Fq 'release edit v1.2.3' "$GH_CALLS"
 
 printf 'binary\n' > "$tmp/source/TestMod/TestMod.dll"
 printf 'metadata\n' > "$tmp/source/TestMod/mod.yaml"

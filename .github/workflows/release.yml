@@ -12,9 +12,13 @@ on:
         type: choice
         required: true
         default: update_draft
-        options: [update_draft, publish]
+        options: [update_draft, publish_all, publish_selected]
+      mods:
+        description: Mod folders to release, comma-separated when using publish_selected
+        type: string
+        required: false
       bump:
-        description: Version bump for the shared release
+        description: Version bump for the selected mods
         type: choice
         required: true
         default: patch
@@ -45,7 +49,8 @@ jobs:
 
   prepare:
     if: >-
-      github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.action == 'publish' ||
+      github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' &&
+      (inputs.action == 'publish_all' || inputs.action == 'publish_selected') ||
       github.event_name == 'release' && github.event.action == 'published' &&
       (startsWith(github.event.release.tag_name, 'v') || contains(github.event.release.tag_name, '-v'))
     runs-on: ubuntu-latest
@@ -53,9 +58,8 @@ jobs:
       RELEASE_SCRIPTS: ${{ github.event_name == 'release' && '.release-workflow/scripts/release' || 'scripts/release' }}
     outputs:
       tag: ${{ steps.prepare.outputs.tag }}
-      version: ${{ steps.prepare.outputs.version }}
-      last_tag: ${{ steps.prepare.outputs.last_tag }}
       mods: ${{ steps.prepare.outputs.mods }}
+      last_tag: ${{ steps.prepare.outputs.last_tag }}
       ref: ${{ steps.prepare.outputs.ref }}
     steps:
       - uses: actions/checkout@v7
@@ -71,12 +75,14 @@ jobs:
           ref: ${{ github.workflow_sha }}
           path: .release-workflow
           persist-credentials: false
-      - name: Prepare shared release
+      - name: Prepare mod releases
         id: prepare
         env:
           GH_TOKEN: ${{ github.token }}
           EVENT_NAME: ${{ github.event_name }}
           RELEASE_TAG: ${{ github.event.release.tag_name }}
+          RELEASE_ACTION: ${{ inputs.action }}
+          SELECTED_MODS: ${{ inputs.mods }}
           BUMP: ${{ inputs.bump }}
           GITHUB_SHA: ${{ github.sha }}
         shell: bash
@@ -84,7 +90,9 @@ jobs:
 
   publish:
     needs: prepare
-    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.action == 'publish'
+    if: >-
+      github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' &&
+      (inputs.action == 'publish_all' || inputs.action == 'publish_selected')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -95,25 +103,24 @@ jobs:
       - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: 8.0.x
-      - name: Test all mods
+      - name: Test selected mods
         env:
           MODS: ${{ needs.prepare.outputs.mods }}
         shell: bash
         run: bash scripts/release/test.sh
-      - name: Prepare all release packages
+      - name: Prepare selected release packages
         env:
-          VERSION: ${{ needs.prepare.outputs.version }}
           MODS: ${{ needs.prepare.outputs.mods }}
         shell: bash
         run: bash scripts/release/package.sh
-      - name: Publish combined release
+      - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ needs.prepare.outputs.version }}
+          MODS: ${{ needs.prepare.outputs.mods }}
           TAG: ${{ needs.prepare.outputs.tag }}
           LAST_TAG: ${{ needs.prepare.outputs.last_tag }}
-          MODS: ${{ needs.prepare.outputs.mods }}
           COMMIT: ${{ github.sha }}
+          CHANGELOG_COMMIT: ${{ github.sha }}
           REPOSITORY: ${{ github.repository }}
         shell: bash
         run: bash scripts/release/publish.sh
@@ -149,21 +156,24 @@ jobs:
           path: .release-workflow
           persist-credentials: false
       - name: Check Workshop configuration
+        if: matrix.mod.workshop_id != ''
         env:
           STEAM_USERNAME: ${{ secrets.STEAM_USERNAME }}
           STEAM_CONFIG_VDF: ${{ secrets.STEAM_CONFIG_VDF }}
         shell: bash
         run: bash "$RELEASE_SCRIPTS/check-workshop.sh"
       - name: Download release package
+        if: matrix.mod.workshop_id != ''
         env:
           GH_TOKEN: ${{ github.token }}
           REPOSITORY: ${{ github.repository }}
-          TAG: ${{ needs.prepare.outputs.tag }}
-          VERSION: ${{ needs.prepare.outputs.version }}
+          TAG: ${{ matrix.mod.tag }}
+          VERSION: ${{ matrix.mod.version }}
           MOD: ${{ matrix.mod.name }}
         shell: bash
         run: bash "$RELEASE_SCRIPTS/download-workshop.sh"
       - name: Publish to Steam Workshop
+        if: matrix.mod.workshop_id != ''
         uses: m00nl1ght-dev/steam-workshop-deploy@7abf9c7628c3bc79229c9bca93f7a7296fa82428 # v4
         with:
           username: ${{ secrets.STEAM_USERNAME }}
@@ -171,4 +181,4 @@ jobs:
           path: workshop-upload
           appId: 457140
           publishedFileId: ${{ matrix.mod.workshop_id }}
-          changeNote: Release ${{ needs.prepare.outputs.tag }}
+          changeNote: Release ${{ matrix.mod.tag }} (mod ${{ matrix.mod.version }})

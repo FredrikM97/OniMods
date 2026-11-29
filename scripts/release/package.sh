@@ -1,11 +1,16 @@
 #!/usr/bin/env bash
 set -euo pipefail
-mod_names=$(jq -er '.[].name' <<< "$MODS")
-bash scripts/package.sh --all "$VERSION" "$RUNNER_TEMP/package"
-while IFS= read -r mod; do
+if ! jq -e 'type == "array" and length > 0 and all(.[]; (.name | type == "string") and (.version | test("^[0-9]+\\.[0-9]+\\.[0-9]+$")))' \
+  <<< "$MODS" >/dev/null; then
+  echo "::error::MODS must contain mod names and semantic versions."
+  exit 1
+fi
+entries=$(jq -r '.[] | [.name, .version] | @tsv' <<< "$MODS")
+while IFS=$'\t' read -r mod version; do
+  bash scripts/package.sh "$mod" "$version" "$RUNNER_TEMP/package"
   oni_build=$(<"$RUNNER_TEMP/package/$mod/oni-build.txt")
-  if [[ ! "$oni_build" =~ ^[0-9]+$ || ! -s "$RUNNER_TEMP/package/$mod-$VERSION.zip" ]]; then
-    echo "::error::Package for '$mod' is missing or has invalid ONI build metadata."
+  if [[ ! "$oni_build" =~ ^[0-9]+$ || ! -s "$RUNNER_TEMP/package/$mod-$version.zip" ]]; then
+    echo "::error::Package for '$mod' version '$version' is missing or has invalid ONI build metadata."
     exit 1
   fi
-done <<< "$mod_names"
+done <<< "$entries"

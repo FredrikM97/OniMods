@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 last_tag=$(git for-each-ref --sort=-creatordate --format='%(refname:short)' refs/tags \
-  | grep -E '(^v[0-9]+\.[0-9]+\.[0-9]+$|^[A-Za-z0-9][A-Za-z0-9_-]*-v[0-9]+\.[0-9]+\.[0-9]+$)' \
+  | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' \
   | head -n 1 || true)
 range=HEAD
 if [[ -n "$last_tag" ]]; then
