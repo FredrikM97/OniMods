@@ -31,7 +31,7 @@
   <Target Name="CopyModToOutput" AfterTargets="MergePLib" DependsOnTargets="WriteOniBuildInfo" Condition="'$(IsOniMod)' == 'true'">
     <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(ModOutputDir)" />
     <Copy SourceFiles="$(MSBuildProjectDirectory)/mod.yaml;$(MSBuildProjectDirectory)/mod_info.yaml" DestinationFolder="$(ModOutputDir)" />
-    <Copy SourceFiles="$(MSBuildProjectDirectory)/THIRD-PARTY-NOTICES.txt" DestinationFolder="$(ModOutputDir)" Condition="Exists('$(MSBuildProjectDirectory)/THIRD-PARTY-NOTICES.txt')" />
+    <Copy SourceFiles="$(MSBuildThisFileDirectory)THIRD-PARTY-NOTICES.txt" DestinationFolder="$(ModOutputDir)" Condition="Exists('$(MSBuildThisFileDirectory)THIRD-PARTY-NOTICES.txt')" />
     <ItemGroup>
       <ModAnimation Include="$(MSBuildProjectDirectory)/anim/**/*" />
       <ModTranslation Include="$(MSBuildProjectDirectory)/translations/**/*" />

@@ -20,24 +20,18 @@ namespace SuitNetworks
         }
 
         [Fact]
-        public void DockCanOnlyUseNetworksFromItsSuitType()
+        public void DocksOfDifferentSuitTypesCanUseTheSameGroup()
         {
-            SuitNetwork atmo = SuitNetworkManager.Instance.Create("Atmo", "Atmo One");
-            SuitNetwork jet = SuitNetworkManager.Instance.Create("Jet", "Jet One");
+            SuitNetwork network = SuitNetworkManager.Instance.Create("Shared Group");
             var atmoDock = new SuitDockAssignment();
             var jetDock = new SuitDockAssignment();
 
-            atmoDock.SetGroup(atmo.Id);
+            atmoDock.SetGroup(network.Id);
             jetDock.SetSuitType("Jet");
-            jetDock.SetGroup(jet.Id);
+            jetDock.SetGroup(network.Id);
 
-            Assert.Equal(atmo.Id, atmoDock.GroupId);
-            Assert.Equal(jet.Id, jetDock.GroupId);
-
-            atmoDock.SetGroup(jet.Id);
-            Assert.Equal(atmo.Id, atmoDock.GroupId);
-            jetDock.SetGroup(atmo.Id);
-            Assert.Equal(jet.Id, jetDock.GroupId);
+            Assert.Equal(network.Id, atmoDock.GroupId);
+            Assert.Equal(network.Id, jetDock.GroupId);
         }
 
         [Fact]

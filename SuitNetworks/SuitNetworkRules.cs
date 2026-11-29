@@ -34,6 +34,11 @@ namespace SuitNetworks
             return string.IsNullOrEmpty(suitType) ? "Atmo" : suitType;
         }
 
+        public static string GetDuplicantId(int persistentInstanceId)
+        {
+            return persistentInstanceId < 0 ? null : persistentInstanceId.ToString();
+        }
+
         public static string NetworkKey(string suitType, string networkId)
         {
             return (string.IsNullOrEmpty(suitType) ? "Atmo" : suitType) + ":" + (networkId ?? "");

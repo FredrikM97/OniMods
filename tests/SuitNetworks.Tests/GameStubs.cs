@@ -38,9 +38,13 @@ namespace UnityEngine
     {
         public GameObject gameObject = new GameObject();
 
+        public T GetComponent<T>() where T : class => gameObject.GetComponent<T>();
+
+        protected virtual void OnPrefabInit() { }
         protected virtual void OnSpawn() { }
         protected virtual void OnCleanUp() { }
 
+        public void TestPrefabInit() => OnPrefabInit();
         public void TestSpawn() => OnSpawn();
         public void TestCleanUp() => OnCleanUp();
     }
@@ -74,4 +78,16 @@ namespace SuitNetworks
     {
         public static void SignalChanged() { }
     }
+}
+
+public sealed class BuildingComplete : UnityEngine.KMonoBehaviour { }
+
+public static class Components
+{
+    public static List<BuildingComplete> BuildingCompletes { get; } = new();
+}
+
+public sealed class Game
+{
+    public static Game Instance = new Game();
 }

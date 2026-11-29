@@ -8,8 +8,8 @@ namespace SuitNetworks
     public sealed class SuitNetworkManager
     {
         private static SuitNetworkManager instance;
-        private readonly Dictionary<string, Dictionary<string, SuitNetwork>> networksByType =
-            new Dictionary<string, Dictionary<string, SuitNetwork>>(StringComparer.Ordinal);
+        private readonly Dictionary<string, SuitNetwork> networks =
+            new Dictionary<string, SuitNetwork>(StringComparer.Ordinal);
 
         public static SuitNetworkManager Instance
         {
@@ -29,47 +29,35 @@ namespace SuitNetworks
         public static void Clear()
         {
             EnsureInitialized();
-            instance.networksByType.Clear();
+            instance.networks.Clear();
             SuitWorldData.SignalChanged();
         }
 
-        public IReadOnlyList<SuitNetwork> NetworksFor(string suitType)
+        public IReadOnlyList<SuitNetwork> Networks
         {
-            if (networksByType.TryGetValue(suitType, out Dictionary<string, SuitNetwork> networks))
-                return networks.Values.OrderBy(n => n.Name, StringComparer.OrdinalIgnoreCase).ToList();
-            return new List<SuitNetwork>();
+            get { return networks.Values.OrderBy(n => n.Name, StringComparer.OrdinalIgnoreCase).ToList(); }
         }
 
-        public SuitNetwork Get(string suitType, string id)
+        public SuitNetwork Get(string id)
         {
-            if (string.IsNullOrEmpty(suitType) || string.IsNullOrEmpty(id))
+            if (string.IsNullOrEmpty(id))
                 return null;
-            if (networksByType.TryGetValue(suitType, out Dictionary<string, SuitNetwork> networks))
-            {
-                networks.TryGetValue(id, out SuitNetwork network);
-                return network;
-            }
-            return null;
+            networks.TryGetValue(id, out SuitNetwork network);
+            return network;
         }
 
-        public SuitNetwork Create(string suitType, string name)
+        public SuitNetwork Create(string name)
         {
             string id = Guid.NewGuid().ToString("N");
             var network = new SuitNetwork(id, string.IsNullOrWhiteSpace(name) ? "Suit Network" : name.Trim());
-            network.SuitType = suitType;
-            if (!networksByType.TryGetValue(suitType, out Dictionary<string, SuitNetwork> networks))
-            {
-                networks = new Dictionary<string, SuitNetwork>(StringComparer.Ordinal);
-                networksByType[suitType] = networks;
-            }
             networks[id] = network;
             Changed();
             return network;
         }
 
-        public void Rename(string suitType, string id, string name)
+        public void Rename(string id, string name)
         {
-            SuitNetwork network = Get(suitType, id);
+            SuitNetwork network = Get(id);
             if (network != null)
             {
                 network.Name = string.IsNullOrWhiteSpace(name) ? network.Name : name.Trim();
@@ -77,31 +65,35 @@ namespace SuitNetworks
             }
         }
 
-        public void Delete(string suitType, string id)
+        public void Delete(string id)
         {
-            if (!string.IsNullOrEmpty(suitType) && !string.IsNullOrEmpty(id) &&
-                networksByType.TryGetValue(suitType, out Dictionary<string, SuitNetwork> networks) &&
-                networks.Remove(id))
+            if (!string.IsNullOrEmpty(id) && networks.ContainsKey(id))
             {
-                if (networks.Count == 0)
-                    networksByType.Remove(suitType);
+                SuitDockAssignment.UnassignGroup(id);
+                networks.Remove(id);
                 Changed();
             }
         }
 
-        public void SetDefaultPermission(string suitType, string id, SuitPermission permission)
+        public void SetDefaultPermission(string id, SuitPermission permission)
         {
-            SuitNetwork network = Get(suitType, id);
+            SuitNetwork network = Get(id);
             if (network != null)
             {
                 network.DefaultPermission = permission;
+                List<string> redundantOverrides = network.Overrides
+                    .Where(entry => entry.Value == permission)
+                    .Select(entry => entry.Key)
+                    .ToList();
+                foreach (string duplicantId in redundantOverrides)
+                    network.Overrides.Remove(duplicantId);
                 Changed();
             }
         }
 
-        public void SetOverride(string suitType, string id, string duplicantId, SuitPermission? permission)
+        public void SetOverride(string id, string duplicantId, SuitPermission? permission)
         {
-            SuitNetwork network = Get(suitType, id);
+            SuitNetwork network = Get(id);
             if (network == null || string.IsNullOrEmpty(duplicantId))
                 return;
             if (permission.HasValue)
@@ -113,36 +105,49 @@ namespace SuitNetworks
 
         public string Serialize()
         {
-            var all = new List<SuitNetwork>();
-            foreach (Dictionary<string, SuitNetwork> networks in networksByType.Values)
-                all.AddRange(networks.Values);
-            return JsonConvert.SerializeObject(all);
+            return JsonConvert.SerializeObject(networks.Values.ToList());
         }
 
         public void Deserialize(string json)
         {
-            networksByType.Clear();
-            if (string.IsNullOrWhiteSpace(json))
-                return;
-            try
+            networks.Clear();
+            if (!string.IsNullOrWhiteSpace(json))
             {
-                foreach (SuitNetwork network in JsonConvert.DeserializeObject<List<SuitNetwork>>(json) ?? new List<SuitNetwork>())
+                try
                 {
-                    if (!string.IsNullOrEmpty(network.SuitType) && !string.IsNullOrEmpty(network.Id))
+                    var usedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    IEnumerable<SuitNetwork> loaded = JsonConvert.DeserializeObject<List<SuitNetwork>>(json)
+                        ?? new List<SuitNetwork>();
+                    foreach (SuitNetwork network in loaded
+                        .Where(n => n != null && !string.IsNullOrEmpty(n.Id))
+                        .OrderBy(n => n.LegacySuitType, StringComparer.OrdinalIgnoreCase)
+                        .ThenBy(n => n.Name, StringComparer.OrdinalIgnoreCase))
                     {
-                        if (!networksByType.TryGetValue(network.SuitType, out Dictionary<string, SuitNetwork> networks))
+                        if (networks.ContainsKey(network.Id))
+                            continue;
+
+                        if (string.IsNullOrWhiteSpace(network.Name))
+                            network.Name = "Suit Network";
+                        if (!usedNames.Add(network.Name))
                         {
-                            networks = new Dictionary<string, SuitNetwork>(StringComparer.Ordinal);
-                            networksByType[network.SuitType] = networks;
+                            string baseName = network.Name;
+                            string legacyType = SuitNetworkRules.NormalizeSuitType(network.LegacySuitType);
+                            string candidate = baseName + " (" + legacyType + ")";
+                            int suffix = 2;
+                            while (usedNames.Contains(candidate))
+                                candidate = baseName + " (" + legacyType + " " + suffix++ + ")";
+                            network.Name = candidate;
+                            usedNames.Add(candidate);
                         }
-                        if (!networks.ContainsKey(network.Id))
-                            networks[network.Id] = network;
+
+                        network.LegacySuitType = null;
+                        networks.Add(network.Id, network);
                     }
                 }
-            }
-            catch
-            {
-                networksByType.Clear();
+                catch
+                {
+                    networks.Clear();
+                }
             }
             Changed();
         }

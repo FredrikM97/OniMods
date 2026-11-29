@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Newtonsoft.Json;
 
 namespace SuitNetworks
 {
@@ -8,7 +9,8 @@ namespace SuitNetworks
     {
         public string Id;
         public string Name;
-        public string SuitType;
+        [JsonProperty("SuitType", NullValueHandling = NullValueHandling.Ignore)]
+        public string LegacySuitType;
         public SuitPermission DefaultPermission;
         public Dictionary<string, SuitPermission> Overrides =
             new Dictionary<string, SuitPermission>(StringComparer.Ordinal);

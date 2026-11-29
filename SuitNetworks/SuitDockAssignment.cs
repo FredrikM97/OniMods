@@ -15,7 +15,7 @@ namespace SuitNetworks
 
         public string GroupId
         {
-            get { return SuitNetworkManager.Instance.Get(SuitType, groupId) == null ? null : groupId; }
+            get { return SuitNetworkManager.Instance.Get(groupId) == null ? null : groupId; }
         }
 
         public void SetSuitType(string type)
@@ -26,8 +26,24 @@ namespace SuitNetworks
 
         public void SetGroup(string id)
         {
-            if (string.IsNullOrEmpty(id) || SuitNetworkManager.Instance.Get(SuitType, id) != null)
+            if (string.IsNullOrEmpty(id) || SuitNetworkManager.Instance.Get(id) != null)
                 groupId = string.IsNullOrEmpty(id) ? "" : id;
+        }
+
+        internal static void UnassignGroup(string id)
+        {
+            if (string.IsNullOrEmpty(id))
+                return;
+
+            for (int i = 0; i < Components.BuildingCompletes.Count; i++)
+            {
+                BuildingComplete building = Components.BuildingCompletes[i];
+                SuitDockAssignment assignment = building == null
+                    ? null
+                    : building.GetComponent<SuitDockAssignment>();
+                if (assignment != null && assignment.groupId == id)
+                    assignment.SetGroup(null);
+            }
         }
 
         protected override void OnSpawn()
@@ -35,7 +51,7 @@ namespace SuitNetworks
             base.OnSpawn();
             if (string.IsNullOrEmpty(suitType))
                 suitType = "Atmo";
-            if (!string.IsNullOrEmpty(groupId) && SuitNetworkManager.Instance.Get(SuitType, groupId) == null)
+            if (!string.IsNullOrEmpty(groupId) && SuitNetworkManager.Instance.Get(groupId) == null)
                 groupId = "";
         }
     }
