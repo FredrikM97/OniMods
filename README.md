@@ -6,6 +6,7 @@ A repository for multiple Oxygen Not Included mods.
 
 - [No More Dispenser Loops](./NoMoreDispenserLoops/README.md)
 - [Suit Networks](./SuitNetworks/README.md)
+- [No Accidental Uprooting](./NoAccidentalUprooting/README.md)
 
 ## Releases
 
