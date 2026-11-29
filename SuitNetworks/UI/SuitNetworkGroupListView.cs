@@ -118,6 +118,11 @@ namespace SuitNetworks
                     if (input != null)
                     {
                         input.onSubmit.AddListener(_ => onRenameSubmitted());
+                        input.onEndEdit.AddListener(_ =>
+                        {
+                            if (!Input.GetKeyDown(KeyCode.Escape))
+                                onRenameSubmitted();
+                        });
                         go.AddComponent<SuitNetworkRenameEscapeHandler>()
                             .SetCancelAction(onRenameCancelled);
                     }

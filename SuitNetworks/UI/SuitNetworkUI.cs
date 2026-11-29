@@ -74,8 +74,8 @@ namespace SuitNetworks
             background.GetComponent<LayoutElement>().ignoreLayout = true;
             Image image = background.GetComponent<Image>();
             image.color = alternate
-                ? new Color32(185, 194, 205, 255)
-                : new Color32(199, 206, 215, 255);
+                ? new Color32(160, 172, 187, 255)
+                : new Color32(174, 184, 197, 255);
             image.raycastTarget = true;
             return image;
         }

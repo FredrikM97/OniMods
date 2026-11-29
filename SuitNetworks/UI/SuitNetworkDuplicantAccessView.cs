@@ -284,7 +284,7 @@ namespace SuitNetworks
                 if (text != null)
                 {
                     text.fontSize = 12;
-                    text.color = new Color32(94, 94, 94, 255);
+                    text.color = new Color32(60, 68, 80, 255);
                 }
             });
             var nameCell = new PPanel("DuplicantNameCell_" + duplicantId)
