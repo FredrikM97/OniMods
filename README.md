@@ -17,5 +17,17 @@ baseline. The selected patch, minor, or major bump is written into the
 packaged `mod_info.yaml`; source files are not changed.
 
 Each publishing run creates one generic GitHub release. Use `publish_all` to
-release every mod or `publish_selected` with comma-separated mod folder names
-to release only selected mods.
+release every mod or `publish_selected` and check the mod folders to release
+only selected mods.
+
+## Development
+
+To format staged C# files automatically before committing, enable the
+repository's pre-commit hook once:
+
+```sh
+git config core.hooksPath .githooks
+```
+
+The devcontainer configures this automatically. The hook requires the .NET SDK
+and formats only staged C# files.
