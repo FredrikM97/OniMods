@@ -132,18 +132,18 @@ public sealed class NoMoreDispenserLoopsComponent : KMonoBehaviour, ISaveLoadabl
         string tooltip;
         switch (CurrentPickupMode)
         {
-        case PickupMode.PickupPrevented:
-            label = "Allow Higher";
-            tooltip = "Matching items on this drop tile cannot be picked up to refill any Automatic Dispenser.\nChoose this to allow pickup only for strictly higher-priority dispensers.";
-            break;
-        case PickupMode.PickupPreventedExceptForHigherPriority:
-            label = "Allow All Pickup";
-            tooltip = "Matching items are blocked from all dispensers except those with a strictly higher building priority.\nChoose this to allow pickup by all Automatic Dispensers.";
-            break;
-        default:
-            label = "Prevent Pickup";
-            tooltip = "Matching items on this drop tile can be picked up by any Automatic Dispenser.\nChoose this to prevent pickup from this tile.";
-            break;
+            case PickupMode.PickupPrevented:
+                label = "Allow Higher";
+                tooltip = "Matching items on this drop tile cannot be picked up to refill any Automatic Dispenser.\nChoose this to allow pickup only for strictly higher-priority dispensers.";
+                break;
+            case PickupMode.PickupPreventedExceptForHigherPriority:
+                label = "Allow All Pickup";
+                tooltip = "Matching items are blocked from all dispensers except those with a strictly higher building priority.\nChoose this to allow pickup by all Automatic Dispensers.";
+                break;
+            default:
+                label = "Prevent Pickup";
+                tooltip = "Matching items on this drop tile can be picked up by any Automatic Dispenser.\nChoose this to prevent pickup from this tile.";
+                break;
         }
 
         Game.Instance.userMenu.AddButton(gameObject,
@@ -155,17 +155,17 @@ public sealed class NoMoreDispenserLoopsComponent : KMonoBehaviour, ISaveLoadabl
     {
         switch (CurrentPickupMode)
         {
-        case PickupMode.PickupAllowed:
-            SetAllowHigherPriority(false);
-            SetCheckboxValue(true);
-            break;
-        case PickupMode.PickupPrevented:
-            SetAllowHigherPriority(true);
-            break;
-        case PickupMode.PickupPreventedExceptForHigherPriority:
-            SetCheckboxValue(false);
-            SetAllowHigherPriority(false);
-            break;
+            case PickupMode.PickupAllowed:
+                SetAllowHigherPriority(false);
+                SetCheckboxValue(true);
+                break;
+            case PickupMode.PickupPrevented:
+                SetAllowHigherPriority(true);
+                break;
+            case PickupMode.PickupPreventedExceptForHigherPriority:
+                SetCheckboxValue(false);
+                SetAllowHigherPriority(false);
+                break;
         }
     }
 
