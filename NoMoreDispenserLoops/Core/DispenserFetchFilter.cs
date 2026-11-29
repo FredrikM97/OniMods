@@ -16,7 +16,12 @@ internal static class DispenserFetchFilter
     internal static bool Applies(Storage destination, ChoreConsumerState consumer)
     {
         return DropTileRegistry.HasExcludedCells && DropTileRegistry.IsDispenser(destination) &&
-            consumer != null && consumer.resume != null && !consumer.hasSolidTransferArm;
+            CanFilterConsumer(consumer);
+    }
+
+    internal static bool CanFilterConsumer(ChoreConsumerState consumer)
+    {
+        return consumer != null;
     }
 
     internal static bool IsExcluded(Pickupable pickup, Storage destination)
@@ -216,8 +221,7 @@ internal static class SeparateDispenserDeliveriesPatch
         List<Chore.Precondition.Context> succeeded_contexts)
     {
         ChoreConsumerState consumer = context.consumerState;
-        if (!DropTileRegistry.HasExcludedCells || consumer == null ||
-            consumer.resume == null || consumer.hasSolidTransferArm)
+        if (!DropTileRegistry.HasExcludedCells || !DispenserFetchFilter.CanFilterConsumer(consumer))
             return;
 
         Pickupable rootPickup = context.data as Pickupable;
@@ -279,8 +283,7 @@ internal static class DispenserFetchAreaScopePatch
     {
         __state = new ScopeState { Active = Active, Destination = Destination, RootChore = RootChore, Destinations = Destinations };
         ChoreConsumerState consumer = context.consumerState;
-        Active = DropTileRegistry.HasExcludedCells && consumer != null &&
-            consumer.resume != null && !consumer.hasSolidTransferArm;
+        Active = DropTileRegistry.HasExcludedCells && DispenserFetchFilter.CanFilterConsumer(consumer);
         Destination = Active && DropTileRegistry.IsDispenser(___rootChore.destination)
             ? ___rootChore.destination : null;
         RootChore = Active ? ___rootChore : null;

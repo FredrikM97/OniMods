@@ -32,6 +32,7 @@ public abstract class RegistryTest : IDisposable
     }
 
     protected static ChoreConsumerState Duplicant() => new() { resume = new object() };
+    protected static ChoreConsumerState Robot() => new();
     protected static ChoreConsumerState Sweeper() => new() { hasSolidTransferArm = true };
 }
 

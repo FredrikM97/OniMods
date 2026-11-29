@@ -129,7 +129,7 @@ namespace SuitNetworks
             {
                 ToolTip = GetGroupTooltip(),
                 DynamicSize = true,
-                FlexSize = Vector2.zero,
+                FlexSize = new Vector2(1, 0),
                 MaxRowsShown = MaxDropdownRows
             }.AddOnRealize(go => networkComboObject = go);
             networkCombo.OnOptionSelected += OnNetworkChanged;
@@ -166,7 +166,7 @@ namespace SuitNetworks
                 InitialItem = selected,
                 ToolTip = GetGroupTooltip(),
                 DynamicSize = true,
-                FlexSize = Vector2.zero,
+                FlexSize = new Vector2(1, 0),
                 MaxRowsShown = MaxDropdownRows
             };
             comboBuilder.OnOptionSelected += OnNetworkChanged;
