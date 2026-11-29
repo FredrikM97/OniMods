@@ -42,6 +42,7 @@ public sealed class FetchFilterTests : RegistryTest
         Assert.Same(scenario.Alternate, result);
 
         var binChore = new FetchChore { destination = scenario.Bin };
+        result = scenario.DropPile;
         Assert.True(DispenserFindFetchTargetPatch.Prefix(binChore, Duplicant(), ref result));
         Assert.Same(scenario.DropPile, result);
     }

@@ -45,7 +45,7 @@ public sealed class MultiFetchTests : RegistryTest
     }
 
     [Fact]
-    public void SweeperMultiFetchDoesNotSeparateDeliveries()
+    public void SweeperMultiFetchSeparatesDeliveries()
     {
         var scenario = new FetchScenario();
         var binChore = new FetchChore { destination = scenario.Bin };
@@ -57,7 +57,7 @@ public sealed class MultiFetchTests : RegistryTest
         };
 
         SeparateDispenserDeliveriesPatch.Postfix(scenario.Chore, context, contexts);
-        Assert.Equal(2, contexts.Count);
+        Assert.Same(scenario.Chore, Assert.Single(contexts).chore);
     }
 
     [Theory]
@@ -248,9 +248,9 @@ public sealed class MultiFetchTests : RegistryTest
         var contexts = new List<Chore.Precondition.Context>();
         DispenserFetchAreaScopePatch.Destinations = contexts;
         DispenserFetchAreaScopePatch.Prefix(scenario.Chore, sweeper, out var innerState);
-        Assert.False(DispenserFetchAreaScopePatch.Active);
-        Assert.Null(DispenserFetchAreaScopePatch.Destination);
-        Assert.Null(DispenserFetchAreaScopePatch.RootChore);
+        Assert.True(DispenserFetchAreaScopePatch.Active);
+        Assert.Same(scenario.Dispenser, DispenserFetchAreaScopePatch.Destination);
+        Assert.Same(scenario.Chore, DispenserFetchAreaScopePatch.RootChore);
         Assert.Null(DispenserFetchAreaScopePatch.Destinations);
 
         DispenserFetchAreaScopePatch.Finalizer(null, innerState);
