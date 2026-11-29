@@ -8,15 +8,12 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.12.0" />
-    <PackageReference Include="Newtonsoft.Json" Version="13.0.4" />
-    <PackageReference Include="PLib" Version="4.26.0" />
     <PackageReference Include="Lib.Harmony.Ref" Version="2.4.3" Aliases="plib_harmony" PrivateAssets="all" />
     <PackageReference Include="xunit" Version="2.9.3" />
     <PackageReference Include="xunit.runner.visualstudio" Version="4.0.1" PrivateAssets="all" />
   </ItemGroup>
   <ItemGroup>
     <Compile Include="../../NoMoreDispenserLoops/Core/DropTileRegistry.cs" Link="Production/Core/DropTileRegistry.cs" />
-    <Compile Include="../../NoMoreDispenserLoops/ModOptions.cs" Link="Production/ModOptions.cs" />
     <Compile Include="../../NoMoreDispenserLoops/Core/DispenserFetchFilter.cs" Link="Production/Core/DispenserFetchFilter.cs" />
     <Compile Include="../../NoMoreDispenserLoops/UI/DropTileHighlight.cs" Link="Production/UI/DropTileHighlight.cs" />
     <Compile Include="../../NoMoreDispenserLoops/Core/NoMoreDispenserLoopsComponent.cs" Link="Production/Core/NoMoreDispenserLoopsComponent.cs" />

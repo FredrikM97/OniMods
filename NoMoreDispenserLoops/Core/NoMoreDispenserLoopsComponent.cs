@@ -6,6 +6,15 @@ using HarmonyLib;
 [SerializationConfig(MemberSerialization.OptIn)]
 public sealed class NoMoreDispenserLoopsComponent : KMonoBehaviour, ISaveLoadable
 {
+    private const int RefreshUserMenuHash = 493375141;
+
+    private enum PickupMode
+    {
+        PickupAllowed,
+        PickupPrevented,
+        PickupPreventedExceptForHigherPriority
+    }
+
     [Serialize]
     private bool excludeDropTile = false;
 
@@ -21,6 +30,19 @@ public sealed class NoMoreDispenserLoopsComponent : KMonoBehaviour, ISaveLoadabl
     private TreeFilterable filterable;
     private HandleVector<int>.Handle terrainChanges;
     private static readonly Action<object, object> TerrainChanged = OnTerrainChanged;
+    private static readonly Action<object, object> RefreshUserMenuDelegate = OnRefreshUserMenu;
+
+    private PickupMode CurrentPickupMode
+    {
+        get
+        {
+            if (!excludeDropTile)
+                return PickupMode.PickupAllowed;
+            return allowHigherPriority
+                ? PickupMode.PickupPreventedExceptForHigherPriority
+                : PickupMode.PickupPrevented;
+        }
+    }
 
     internal bool AllowHigherPriority { get { return allowHigherPriority; } }
     internal int StorageId { get { return storageId; } }
@@ -61,6 +83,7 @@ public sealed class NoMoreDispenserLoopsComponent : KMonoBehaviour, ISaveLoadabl
     {
         base.OnPrefabInit();
         Subscribe((int)GameHashes.Rotated, OnRotated);
+        Subscribe(RefreshUserMenuHash, RefreshUserMenuDelegate, this);
     }
 
     protected override void OnSpawn()
@@ -96,6 +119,54 @@ public sealed class NoMoreDispenserLoopsComponent : KMonoBehaviour, ISaveLoadabl
         UnregisterCell();
         RegisterCell();
         DropTileHighlight.Refresh(this);
+    }
+
+    private static void OnRefreshUserMenu(object context, object data)
+    {
+        ((NoMoreDispenserLoopsComponent)context).AddPickupModeButton();
+    }
+
+    private void AddPickupModeButton()
+    {
+        string label;
+        string tooltip;
+        switch (CurrentPickupMode)
+        {
+        case PickupMode.PickupPrevented:
+            label = "Allow Higher";
+            tooltip = "Matching items on this drop tile cannot be picked up to refill any Automatic Dispenser.\nChoose this to allow pickup only for strictly higher-priority dispensers.";
+            break;
+        case PickupMode.PickupPreventedExceptForHigherPriority:
+            label = "Allow All Pickup";
+            tooltip = "Matching items are blocked from all dispensers except those with a strictly higher building priority.\nChoose this to allow pickup by all Automatic Dispensers.";
+            break;
+        default:
+            label = "Prevent Pickup";
+            tooltip = "Matching items on this drop tile can be picked up by any Automatic Dispenser.\nChoose this to prevent pickup from this tile.";
+            break;
+        }
+
+        Game.Instance.userMenu.AddButton(gameObject,
+            new KIconButtonMenu.ButtonInfo(iconName: "action_building_disabled", text: label,
+                on_click: CyclePickupMode, tooltipText: tooltip));
+    }
+
+    private void CyclePickupMode()
+    {
+        switch (CurrentPickupMode)
+        {
+        case PickupMode.PickupAllowed:
+            SetAllowHigherPriority(false);
+            SetCheckboxValue(true);
+            break;
+        case PickupMode.PickupPrevented:
+            SetAllowHigherPriority(true);
+            break;
+        case PickupMode.PickupPreventedExceptForHigherPriority:
+            SetCheckboxValue(false);
+            SetAllowHigherPriority(false);
+            break;
+        }
     }
 
     private static void OnTerrainChanged(object context, object data)

@@ -15,7 +15,7 @@ public static class DropTileRegistry
     private static int priorityExceptions;
 
     public static bool HasExcludedCells { get { return registeredCells != 0; } }
-    internal static bool HasPriorityExceptions { get { return GlobalSettings.EnablePriorityExceptions && priorityExceptions != 0; } }
+    internal static bool HasPriorityExceptions { get { return priorityExceptions != 0; } }
 
     public static void EnsureInitialized(int cellCount)
     {

@@ -38,82 +38,6 @@ public sealed class PriorityExceptionTests : RegistryTest
     }
 
     [Fact]
-    public void GlobalOptionDisablesExceptionsWithoutLosingDispenserSettings()
-    {
-        var (source, sourceObject) = Dispenser(1, 20, 4, exclude: true, allowHigher: true);
-        var (_, destination) = Dispenser(2, 40, 7);
-        var pile = new Pickupable { cachedCell = 21 };
-        var options = new ModOptions();
-        Assert.True(options.EnablePriorityExceptions);
-        Assert.False(DispenserFetchFilter.IsExcluded(pile, destination.Storage));
-
-        options.EnablePriorityExceptions = false;
-        options.OnOptionsChanged();
-        Assert.True(DispenserFetchFilter.IsExcluded(pile, destination.Storage));
-        Assert.False(DropTileRegistry.HasPriorityExceptions);
-        Assert.True(source.AllowHigherPriority);
-        int sourceReads = sourceObject.Prioritizable.Reads;
-        int destinationReads = destination.Prioritizable.Reads;
-        for (int i = 0; i < 10; i++)
-            Assert.True(DispenserFetchFilter.IsExcluded(pile, destination.Storage));
-        Assert.Equal(sourceReads, sourceObject.Prioritizable.Reads);
-        Assert.Equal(destinationReads, destination.Prioritizable.Reads);
-
-        options.EnablePriorityExceptions = true;
-        options.OnOptionsChanged();
-        Assert.True(DropTileRegistry.HasPriorityExceptions);
-        Assert.False(DispenserFetchFilter.IsExcluded(pile, destination.Storage));
-    }
-
-    [Fact]
-    public void GlobalOptionRoundTripsThroughJson()
-    {
-        var options = new ModOptions { EnablePriorityExceptions = false };
-        string json = Newtonsoft.Json.JsonConvert.SerializeObject(options);
-        var restored = Newtonsoft.Json.JsonConvert.DeserializeObject<ModOptions>(json);
-
-        Assert.NotNull(restored);
-        Assert.False(restored.EnablePriorityExceptions);
-        restored.OnOptionsChanged();
-        Assert.False(GlobalSettings.EnablePriorityExceptions);
-        Assert.True(Newtonsoft.Json.JsonConvert.DeserializeObject<ModOptions>("{}").EnablePriorityExceptions);
-    }
-
-    [Fact]
-    public void SavingGlobalOptionNotifiesOpenControls()
-    {
-        var observed = new List<bool>();
-        void OnChanged() => observed.Add(GlobalSettings.EnablePriorityExceptions);
-        GlobalSettings.Changed += OnChanged;
-        try
-        {
-            var options = new ModOptions { EnablePriorityExceptions = false };
-            options.OnOptionsChanged();
-            options.OnOptionsChanged();
-            options.EnablePriorityExceptions = true;
-            options.OnOptionsChanged();
-            options.OnOptionsChanged();
-            Assert.Equal(new[] { false, true }, observed);
-        }
-        finally
-        {
-            GlobalSettings.Changed -= OnChanged;
-        }
-    }
-
-    [Fact]
-    public void GlobalOptionIsDiscoverableByPLib()
-    {
-        var type = typeof(ModOptions);
-        var property = type.GetProperty(nameof(ModOptions.EnablePriorityExceptions));
-        Assert.NotNull(property);
-        Assert.Single(property.GetCustomAttributes(typeof(PeterHan.PLib.Options.OptionAttribute), false));
-        var config = Assert.Single(type.GetCustomAttributes(typeof(PeterHan.PLib.Options.ConfigFileAttribute), false));
-        Assert.True(((PeterHan.PLib.Options.ConfigFileAttribute)config).UseSharedConfigLocation);
-        Assert.IsAssignableFrom<PeterHan.PLib.Options.IOptions>(new ModOptions());
-    }
-
-    [Fact]
     public void ExceptionIsOptInAndRequiresAnotherDispenserWithStrictlyHigherPriority()
     {
         var (source, sourceObject) = Dispenser(1, 20, 4, exclude: true);
@@ -359,11 +283,6 @@ public sealed class PriorityExceptionTests : RegistryTest
         SeparateDispenserDeliveriesPatch.Postfix(root, context, contexts);
         Assert.Equal(2, contexts.Count);
         Assert.DoesNotContain(contexts, item => item.chore == lowChore);
-        GlobalSettings.EnablePriorityExceptions = false;
-        contexts.Add(new Chore.Precondition.Context { chore = lowChore });
-        SeparateDispenserDeliveriesPatch.Postfix(root, context, contexts);
-        Assert.Equal(3, contexts.Count);
-        GlobalSettings.EnablePriorityExceptions = true;
 
         var pile = new Pickupable { cachedCell = 21 };
         var result = Util.IterationInstruction.Halt;

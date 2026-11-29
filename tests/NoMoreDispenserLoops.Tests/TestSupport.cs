@@ -13,7 +13,6 @@ public abstract class RegistryTest : IDisposable
         GameScenePartitioner.Instance = new GameScenePartitioner();
         DropTileHighlight.Reset();
         DropTileRegistry.Initialize(Grid.CellCount);
-        GlobalSettings.EnablePriorityExceptions = true;
         DispenserFetchAreaScopePatch.Active = false;
         DispenserFetchAreaScopePatch.Destination = null;
         DispenserFetchAreaScopePatch.RootChore = null;
@@ -25,7 +24,6 @@ public abstract class RegistryTest : IDisposable
     {
         DropTileRegistry.Clear();
         DropTileHighlight.Reset();
-        GlobalSettings.EnablePriorityExceptions = true;
         DispenserFetchAreaScopePatch.Active = false;
         DispenserFetchAreaScopePatch.Destination = null;
         DispenserFetchAreaScopePatch.RootChore = null;

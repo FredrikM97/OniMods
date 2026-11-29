@@ -121,6 +121,8 @@ public class KMonoBehaviour : UnityEngine.Component
         return null;
     }
     protected void Subscribe(int hash, Action<object> callback) => callbacks.Add(hash, callback);
+    protected void Subscribe(int hash, Action<object, object> callback, object context) =>
+        callbacks.Add(hash, data => callback(context, data));
     public void Trigger(int hash) => callbacks[hash](null);
     protected virtual void OnPrefabInit() { }
     protected virtual void OnSpawn() { }
@@ -259,6 +261,31 @@ public sealed class Game
 {
     public static Game Instance = new Game();
     public FetchManager fetchManager;
+    public UserMenu userMenu = new();
+}
+public sealed class UserMenu
+{
+    public readonly List<KIconButtonMenu.ButtonInfo> Buttons = new();
+    public void AddButton(UnityEngine.GameObject go, KIconButtonMenu.ButtonInfo button, float sort_order = 1f) =>
+        Buttons.Add(button);
+}
+public sealed class KIconButtonMenu
+{
+    public sealed class ButtonInfo
+    {
+        public readonly string iconName;
+        public readonly string text;
+        public readonly string tooltipText;
+        public readonly Action onClick;
+        public ButtonInfo(string iconName = "", string text = "", Action on_click = null,
+            string tooltipText = "")
+        {
+            this.iconName = iconName;
+            this.text = text;
+            this.tooltipText = tooltipText;
+            onClick = on_click;
+        }
+    }
 }
 public sealed class Storage
 {
