@@ -25,6 +25,6 @@
       ]
     }
   },
-  "postCreateCommand": "dotnet --info && which ilspycmd || true",
+  "postCreateCommand": "git config --local core.hooksPath .githooks && dotnet --info && (which ilspycmd || true)",
   "remoteUser": "root"
 }
