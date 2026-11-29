@@ -6,3 +6,16 @@ A repository for multiple Oxygen Not Included mods.
 
 - [No More Dispenser Loops](./NoMoreDispenserLoops/README.md)
 - [Suit Networks](./SuitNetworks/README.md)
+
+## Releases
+
+Each published package is named `<Mod>-<version>.zip`. The release workflow
+uses the newest published package for each mod as its version baseline,
+searching older releases when a mod was not included in the newest one. If a
+mod has never been released, its `mod_info.yaml` version (`1.0.0`) is the
+baseline. The selected patch, minor, or major bump is written into the
+packaged `mod_info.yaml`; source files are not changed.
+
+Each publishing run creates one generic GitHub release. Use `publish_all` to
+release every mod or `publish_selected` with comma-separated mod folder names
+to release only selected mods.
