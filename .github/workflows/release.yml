@@ -39,11 +39,16 @@ concurrency:
 
 jobs:
   draft:
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || inputs.action == 'update_draft')
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'push' ||
+      (github.event_name == 'workflow_dispatch' && inputs.action == 'update_draft')) ||
+      (github.event_name == 'release' && github.event.action == 'published')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
         with:
+          ref: main
           fetch-depth: 0
           persist-credentials: false
       - name: Update rolling draft

@@ -70,6 +70,19 @@ printf 'archive\n' > "$RUNNER_TEMP/package/OtherMod-2.0.0.zip"
 git -C "$GITHUB_WORKSPACE" init -q
 git -C "$GITHUB_WORKSPACE" -c user.name=test -c user.email=test@example.com \
   commit --allow-empty -qm initial
+mkdir -p "$GITHUB_WORKSPACE/TestMod" "$GITHUB_WORKSPACE/OtherMod"
+printf 'change\n' > "$GITHUB_WORKSPACE/TestMod/change.txt"
+git -C "$GITHUB_WORKSPACE" add TestMod/change.txt
+git -C "$GITHUB_WORKSPACE" -c user.name=test -c user.email=test@example.com \
+  commit -qm 'TestMod change'
+printf 'change\n' > "$GITHUB_WORKSPACE/OtherMod/change.txt"
+git -C "$GITHUB_WORKSPACE" add OtherMod/change.txt
+git -C "$GITHUB_WORKSPACE" -c user.name=test -c user.email=test@example.com \
+  commit -qm 'OtherMod change'
+printf 'change\n' > "$GITHUB_WORKSPACE/unrelated.txt"
+git -C "$GITHUB_WORKSPACE" add unrelated.txt
+git -C "$GITHUB_WORKSPACE" -c user.name=test -c user.email=test@example.com \
+  commit -qm 'Unrelated change'
 mods='[{"name":"TestMod","version":"1.2.3"},{"name":"OtherMod","version":"2.0.0"}]'
 if (cd "$GITHUB_WORKSPACE" && GH_FAIL=1 MODS="$mods" TAG=v1.2.3 LAST_TAG='' \
     CHANGELOG_COMMIT=HEAD COMMIT=HEAD \
@@ -85,6 +98,15 @@ grep -Fq 'release create v1.2.3' "$GH_CALLS"
 grep -Fq 'TestMod-1.2.3.zip' "$GH_CALLS"
 grep -Fq 'OtherMod-2.0.0.zip' "$GH_CALLS"
 grep -Fq '**TestMod** - version 1.2.3' "$RUNNER_TEMP/release-notes.md"
+grep -Fq '### TestMod' "$RUNNER_TEMP/release-notes.md"
+grep -Fq '### OtherMod' "$RUNNER_TEMP/release-notes.md"
+awk '/^### TestMod$/{in_section=1; next} /^### /{in_section=0} in_section' \
+  "$RUNNER_TEMP/release-notes.md" > "$tmp/testmod-changelog"
+grep -Fq -- '- TestMod change (' "$tmp/testmod-changelog"
+if grep -Eq 'OtherMod change|Unrelated change' "$tmp/testmod-changelog"; then
+  echo "TestMod changelog included unrelated commits" >&2
+  exit 1
+fi
 (cd "$GITHUB_WORKSPACE" && GH_EXISTING=1 MODS="$mods" TAG=v1.2.3 LAST_TAG='' \
   CHANGELOG_COMMIT=HEAD COMMIT=HEAD \
   bash "$root/scripts/release/publish.sh")

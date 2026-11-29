@@ -29,23 +29,21 @@ entries=$(jq -r '.[] | [.name, .version] | @tsv' <<< "$MODS")
     echo "- **$mod** - version $version (ONI build $oni_build)"
   done <<< "$entries"
   echo
-  echo '## Changes'
+  echo '## Changelog'
   range="$CHANGELOG_COMMIT"
   if [[ -n "$LAST_TAG" ]]; then
     range="$LAST_TAG..$CHANGELOG_COMMIT"
   fi
-  changes=$(git log "$range" --no-merges --format='- %s (%h)')
-  if [[ -n "$changes" ]]; then
-    printf '%s\n' "$changes"
-  else
-    echo "No commits since the previous release."
-  fi
-  echo
-  if [[ -n "$LAST_TAG" ]]; then
-    echo "**Full changelog:** https://github.com/$REPOSITORY/compare/$LAST_TAG...$CHANGELOG_COMMIT"
-  else
-    echo "**Full changelog:** https://github.com/$REPOSITORY/commits/$CHANGELOG_COMMIT"
-  fi
+  while IFS=$'\t' read -r mod _; do
+    echo "### $mod"
+    changes=$(git log "$range" --no-merges --format='- %s (%h)' -- "$mod/")
+    if [[ -n "$changes" ]]; then
+      printf '%s\n' "$changes"
+    else
+      echo "No commits for $mod since the previous release."
+    fi
+    echo
+  done <<< "$entries"
 } > "$notes"
 
 if gh release view "$TAG" --json tagName >/dev/null 2>&1; then
