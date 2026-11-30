@@ -290,6 +290,7 @@ public sealed class KIconButtonMenu
 public sealed class Storage
 {
     public int Id;
+    public PrioritySetting masterPriority = new() { Value = 5 };
     public int GetInstanceID() => Id;
 }
 public sealed class Pickupable

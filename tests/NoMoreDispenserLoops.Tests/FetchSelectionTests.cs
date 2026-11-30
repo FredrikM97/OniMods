@@ -69,6 +69,45 @@ public sealed class FetchSelectionTests : RegistryTest
     }
 
     [Theory]
+    [InlineData(false, -1)]
+    [InlineData(false, 8)]
+    [InlineData(true, -1)]
+    [InlineData(true, 8)]
+    public void RejectedAlternativesDoNotReadDropOwnerPriority(bool multipleGroups, int cost)
+    {
+        var scenario = new FetchScenario();
+        var source = new UnityEngine.GameObject
+        {
+            Cell = 20,
+            Storage = new Storage { Id = 20 },
+            Dispenser = new ObjectDispenser { dropOffset = new CellOffset { Value = 1 } },
+            Prioritizable = new Prioritizable { Priority = new PrioritySetting { Value = 4 } }
+        };
+        var component = new NoMoreDispenserLoopsComponent { gameObject = source };
+        component.SetCheckboxValue(true);
+        component.SetAllowHigherPriority(true);
+        component.TestPrefabInit();
+        component.TestSpawn();
+        var manager = scenario.Manager;
+        var group = scenario.Group;
+        var expected = scenario.Alternate;
+        if (multipleGroups)
+        {
+            var groups = MultipleGroups(scenario);
+            manager = groups.Manager;
+            group = manager.prefabIdToFetchables[5];
+            expected = groups.PriorityThree;
+        }
+        group.eligible.Add(FetchScenario.Candidate(new Pickupable { cachedCell = 21 }, 8,
+            tag: multipleGroups ? 5 : 1, priority: multipleGroups ? 3 : 1));
+        group.costs.Add(21, cost);
+        source.Prioritizable.Reads = 0;
+
+        Assert.Same(expected, DispenserFetchFilter.FindTarget(manager, scenario.Dispenser, scenario.Chore));
+        Assert.Equal(0, source.Prioritizable.Reads);
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void WarmedUpSelectionDoesNotAllocate(bool multipleGroups)

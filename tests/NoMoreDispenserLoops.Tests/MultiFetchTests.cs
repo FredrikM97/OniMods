@@ -3,6 +3,42 @@ using HarmonyLib;
 
 public sealed class MultiFetchTests : RegistryTest
 {
+    [Theory]
+    [InlineData(4, false)]
+    [InlineData(5, true)]
+    [InlineData(6, true)]
+    public void StoragePriorityFiltersBatchedDispenserDeliveries(int sourcePriority, bool blocked)
+    {
+        var scenario = new FetchScenario();
+        DropTileRegistry.RemoveCell(10);
+        var source = new Storage { Id = 3, masterPriority = new PrioritySetting { Value = sourcePriority } };
+        var stored = new Pickupable { cachedCell = 12, storage = source };
+        var binChore = new FetchChore { destination = scenario.Bin };
+        var context = new Chore.Precondition.Context { consumerState = Robot(), data = stored };
+        var contexts = new List<Chore.Precondition.Context>
+        {
+            new() { chore = scenario.Chore }, new() { chore = binChore }
+        };
+
+        DispenserFetchAreaScopePatch.Prefix(binChore, context, out var previous);
+        SeparateDispenserDeliveriesPatch.Postfix(binChore, context, contexts);
+        Assert.Equal(blocked ? 1 : 2, contexts.Count);
+        Assert.Contains(contexts, candidate => candidate.chore == binChore);
+        DispenserFetchAreaScopePatch.Finalizer(null, previous);
+
+        context.data = scenario.Alternate;
+        contexts = new List<Chore.Precondition.Context>
+        {
+            new() { chore = scenario.Chore }, new() { chore = binChore }
+        };
+        DispenserFetchAreaScopePatch.Prefix(binChore, context, out previous);
+        SeparateDispenserDeliveriesPatch.Postfix(binChore, context, contexts);
+        DispenserFetchAreaPickupPatch.FilterDeliveries(stored);
+        Assert.Equal(blocked ? 1 : 2, contexts.Count);
+        Assert.Contains(contexts, candidate => candidate.chore == binChore);
+        DispenserFetchAreaScopePatch.Finalizer(null, previous);
+    }
+
     [Fact]
     public void PickupVisitorHookRunsOnlyAtTheAcceptedPickupAddition()
     {

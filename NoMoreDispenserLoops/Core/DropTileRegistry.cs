@@ -15,6 +15,7 @@ public static class DropTileRegistry
     private static int priorityExceptions;
 
     public static bool HasExcludedCells { get { return registeredCells != 0; } }
+    internal static bool HasDispensers { get { return Dispensers.Count != 0; } }
     internal static bool HasPriorityExceptions { get { return priorityExceptions != 0; } }
 
     public static void EnsureInitialized(int cellCount)
@@ -165,48 +166,27 @@ public static class DropTileRegistry
         return false;
     }
 
-    internal static bool IsCellExcludedFor(Pickupable pickup, Storage destination)
+    internal static bool TryGetCellOwners(int cell, out IReadOnlyList<NoMoreDispenserLoopsComponent> owners)
     {
-        int cell = pickup.cachedCell;
+        owners = null;
         if (!IsCellExcluded(cell))
             return false;
 
-        List<NoMoreDispenserLoopsComponent> owners;
-        if (!CellOwners.TryGetValue(cell, out owners))
-            return true;
+        List<NoMoreDispenserLoopsComponent> registeredOwners;
+        if (!CellOwners.TryGetValue(cell, out registeredOwners))
+            return false;
         int count = DropCellRefCount[cell];
         if (count == byte.MaxValue)
         {
             int overflow;
             OverflowCounts.TryGetValue(cell, out overflow);
-            if (owners.Count < count || owners.Count - count != overflow)
-                return true;
+            if (registeredOwners.Count < count || registeredOwners.Count - count != overflow)
+                return false;
         }
-        else if (owners.Count != count)
-            return true;
-
-        int destinationId = 0;
-        PrioritySetting destinationPriority = default(PrioritySetting);
-        bool priorityChecked = false;
-        Tag prefabTag = pickup.KPrefabID.PrefabTag;
-        foreach (NoMoreDispenserLoopsComponent owner in owners)
-        {
-            if (!owner.FilterContainsPrefabTag(prefabTag))
-                continue;
-            if (!HasPriorityExceptions || !owner.AllowHigherPriority || destination == null)
-                return true;
-            if (!priorityChecked)
-            {
-                destinationId = destination.GetInstanceID();
-                if (!TryGetPriority(destinationId, out destinationPriority))
-                    return true;
-                priorityChecked = true;
-            }
-            if (destinationId == owner.StorageId ||
-                destinationPriority <= owner.Priority)
-                return true;
-        }
-        return false;
+        else if (registeredOwners.Count != count)
+            return false;
+        owners = registeredOwners;
+        return true;
     }
 }
 

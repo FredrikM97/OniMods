@@ -13,23 +13,88 @@ internal static class DispenserFetchFilter
     private static readonly AccessTools.FieldRef<FetchManager.FetchablesByPrefabId, Dictionary<int, int>> CellCosts =
         AccessTools.FieldRefAccess<FetchManager.FetchablesByPrefabId, Dictionary<int, int>>("cellCosts");
 
-    internal static bool Applies(Storage destination)
-    {
-        return DropTileRegistry.HasExcludedCells && DropTileRegistry.IsDispenser(destination);
-    }
-
     internal static bool IsExcluded(Pickupable pickup, Storage destination)
     {
-        return pickup != null && pickup.storage == null &&
-            DropTileRegistry.IsCellExcludedFor(pickup, destination);
+        if (pickup == null)
+            return false;
+        Storage source = pickup.storage;
+        int cell = pickup.cachedCell;
+        if (source == null && !DropTileRegistry.IsCellExcluded(cell))
+            return false;
+        if (!DropTileRegistry.IsDispenser(destination))
+            return false;
+        if (source != null)
+            return source.masterPriority >= destination.masterPriority;
+
+        IReadOnlyList<NoMoreDispenserLoopsComponent> owners;
+        if (!DropTileRegistry.TryGetCellOwners(cell, out owners))
+            return true;
+
+        int destinationId = 0;
+        PrioritySetting destinationPriority = default(PrioritySetting);
+        bool priorityChecked = false;
+        Tag prefabTag = pickup.KPrefabID.PrefabTag;
+        for (int i = 0; i < owners.Count; i++)
+        {
+            NoMoreDispenserLoopsComponent owner = owners[i];
+            if (!owner.FilterContainsPrefabTag(prefabTag))
+                continue;
+            if (!DropTileRegistry.HasPriorityExceptions || !owner.AllowHigherPriority)
+                return true;
+            if (!priorityChecked)
+            {
+                destinationId = destination.GetInstanceID();
+                if (!DropTileRegistry.TryGetPriority(destination, out destinationPriority))
+                    return true;
+                priorityChecked = true;
+            }
+            if (destinationId == owner.StorageId || destinationPriority <= owner.Priority)
+                return true;
+        }
+        return false;
     }
 
-    internal static bool CanShareDelivery(FetchChore root, FetchChore other)
+    private static bool CanShareDelivery(FetchChore root, FetchChore other)
     {
         // Keep this in sync with FetchAreaChore.StatesInstance.Begin.
         return other != null && other != root && other.overrideTarget == null && other.driver == null &&
             other.tagsHash == root.tagsHash && other.requiredTag == root.requiredTag &&
             other.forbidHash == root.forbidHash;
+    }
+
+    internal static bool FilterDeliveries(FetchChore root, Pickupable pickup,
+        List<Chore.Precondition.Context> contexts)
+    {
+        bool rootIsDispenser = pickup == null && DropTileRegistry.IsDispenser(root.destination);
+        bool separatePriorities = pickup == null && rootIsDispenser && DropTileRegistry.HasPriorityExceptions;
+        PrioritySetting rootPriority = default(PrioritySetting);
+        bool hasRootPriority = !separatePriorities || DropTileRegistry.TryGetPriority(root.destination, out rootPriority);
+        bool hasDispenserDelivery = false;
+        int retained = 0;
+        for (int i = 0; i < contexts.Count; i++)
+        {
+            Chore.Precondition.Context context = contexts[i];
+            FetchChore chore = context.chore as FetchChore;
+            if (CanShareDelivery(root, chore))
+            {
+                bool isDispenser = DropTileRegistry.IsDispenser(chore.destination);
+                PrioritySetting priority;
+                bool remove = pickup != null
+                    ? IsExcluded(pickup, chore.destination)
+                    : isDispenser != rootIsDispenser ||
+                        (separatePriorities && (!hasRootPriority ||
+                            !DropTileRegistry.TryGetPriority(chore.destination, out priority) || priority != rootPriority));
+                if (remove)
+                    continue;
+                hasDispenserDelivery |= isDispenser;
+            }
+            if (retained != i)
+                contexts[retained] = context;
+            retained++;
+        }
+        if (retained < contexts.Count)
+            contexts.RemoveRange(retained, contexts.Count - retained);
+        return hasDispenserDelivery;
     }
 
     private static bool IsBetter(FetchManager.Pickup candidate, FetchManager.Pickup current)
@@ -71,8 +136,7 @@ internal static class DispenserFetchFilter
         foreach (FetchManager.Pickup candidate in EligiblePickups(group))
         {
             if (candidate.tagBitsHash != representative.tagBitsHash ||
-                candidate.masterPriority != representative.masterPriority ||
-                IsExcluded(candidate.pickupable, destination))
+                candidate.masterPriority != representative.masterPriority)
                 continue;
 
             int cost;
@@ -82,6 +146,7 @@ internal static class DispenserFetchFilter
             FetchManager.Pickup reachable = candidate;
             reachable.PathCost = (ushort)cost;
             if ((!found || IsBetter(reachable, best)) &&
+                !IsExcluded(reachable.pickupable, destination) &&
                 FetchManager.IsFetchablePickup(reachable.pickupable, chore, destination))
             {
                 best = reachable;
@@ -144,12 +209,6 @@ internal static class DispenserFetchFilter
             Dictionary<int, int> costs = CellCosts(group);
             foreach (FetchManager.Pickup candidate in EligiblePickups(group))
             {
-                if (IsExcluded(candidate.pickupable, destination))
-                    continue;
-                int representativeIndex = FindRepresentative(representatives, candidate);
-                if (representativeIndex < 0 || !IsExcluded(representatives[representativeIndex].pickupable, destination))
-                    continue;
-
                 int cost;
                 if (!costs.TryGetValue(candidate.pickupable.cachedCell, out cost) || cost < 0)
                     continue;
@@ -158,8 +217,15 @@ internal static class DispenserFetchFilter
                 reachable.PathCost = (ushort)cost;
                 if (found && !IsBetter(reachable, best))
                     continue;
+
+                int representativeIndex = FindRepresentative(representatives, candidate);
+                if (representativeIndex < 0)
+                    continue;
                 if (hasAlternative && !IsBetter(reachable, alternative) &&
                     (representativeIndex >= alternativeRepresentative || IsBetter(alternative, reachable)))
+                    continue;
+                if (IsExcluded(reachable.pickupable, destination) ||
+                    !IsExcluded(representatives[representativeIndex].pickupable, destination))
                     continue;
                 if (FetchManager.IsFetchablePickup(reachable.pickupable, chore, destination))
                 {
@@ -183,7 +249,7 @@ internal static class DispenserFindFetchTargetPatch
 {
     internal static bool Prefix(FetchChore __instance, ChoreConsumerState consumer_state, ref Pickupable __result)
     {
-        if (!DispenserFetchFilter.Applies(__instance.destination))
+        if (!DropTileRegistry.HasExcludedCells || !DropTileRegistry.IsDispenser(__instance.destination))
             return true;
 
         __result = DispenserFetchFilter.FindTarget(Game.Instance.fetchManager, __instance.destination, __instance);
@@ -202,7 +268,7 @@ internal static class DispenserFetchPreconditionPatch
     internal static void Prefix(ref Chore.Precondition.Context context)
     {
         FetchChore chore = context.chore as FetchChore;
-        if (chore != null && DispenserFetchFilter.Applies(chore.destination) &&
+        if (chore != null &&
             DispenserFetchFilter.IsExcluded(context.data as Pickupable, chore.destination))
             context.data = null;
     }
@@ -213,8 +279,7 @@ internal static class DispenserFetchablePickupPatch
 {
     internal static bool Prefix(Pickupable pickup, FetchChore chore, Storage destination, ref bool __result)
     {
-        if (!DropTileRegistry.HasExcludedCells || !DropTileRegistry.IsDispenser(destination) ||
-            !DispenserFetchFilter.IsExcluded(pickup, destination))
+        if (!DispenserFetchFilter.IsExcluded(pickup, destination))
             return true;
 
         __result = false;
@@ -228,39 +293,11 @@ internal static class SeparateDispenserDeliveriesPatch
     internal static void Postfix(FetchChore root_chore, Chore.Precondition.Context context,
         List<Chore.Precondition.Context> succeeded_contexts)
     {
-        if (!DropTileRegistry.HasExcludedCells)
+        if (!DropTileRegistry.HasDispensers)
             return;
 
-        Pickupable rootPickup = context.data as Pickupable;
-        bool rootIsDispenser = DropTileRegistry.IsDispenser(root_chore.destination);
-        bool separatePriorities = rootPickup == null && rootIsDispenser && DropTileRegistry.HasPriorityExceptions;
-        PrioritySetting rootPriority = default(PrioritySetting);
-        bool hasRootPriority = !separatePriorities || DropTileRegistry.TryGetPriority(root_chore.destination, out rootPriority);
-        bool hasDispenserDelivery = false;
-        int retained = 0;
-        for (int i = 0; i < succeeded_contexts.Count; i++)
-        {
-            Chore.Precondition.Context candidate = succeeded_contexts[i];
-            FetchChore chore = candidate.chore as FetchChore;
-            if (DispenserFetchFilter.CanShareDelivery(root_chore, chore))
-            {
-                bool isDispenser = DropTileRegistry.IsDispenser(chore.destination);
-                PrioritySetting priority;
-                bool remove = rootPickup != null
-                    ? isDispenser && DispenserFetchFilter.IsExcluded(rootPickup, chore.destination)
-                    : isDispenser != rootIsDispenser ||
-                        (separatePriorities && (!hasRootPriority ||
-                            !DropTileRegistry.TryGetPriority(chore.destination, out priority) || priority != rootPriority));
-                if (remove)
-                    continue;
-                hasDispenserDelivery |= isDispenser;
-            }
-            if (retained != i)
-                succeeded_contexts[retained] = candidate;
-            retained++;
-        }
-        if (retained < succeeded_contexts.Count)
-            succeeded_contexts.RemoveRange(retained, succeeded_contexts.Count - retained);
+        bool hasDispenserDelivery = DispenserFetchFilter.FilterDeliveries(
+            root_chore, context.data as Pickupable, succeeded_contexts);
         if (DispenserFetchAreaScopePatch.Active)
             DispenserFetchAreaScopePatch.Destinations = hasDispenserDelivery ? succeeded_contexts : null;
     }
@@ -289,7 +326,7 @@ internal static class DispenserFetchAreaScopePatch
     internal static void Prefix(FetchChore ___rootChore, Chore.Precondition.Context context, out ScopeState __state)
     {
         __state = new ScopeState { Active = Active, Destination = Destination, RootChore = RootChore, Destinations = Destinations };
-        Active = DropTileRegistry.HasExcludedCells;
+        Active = DropTileRegistry.HasDispensers;
         Destination = Active && DropTileRegistry.IsDispenser(___rootChore.destination)
             ? ___rootChore.destination : null;
         RootChore = Active ? ___rootChore : null;
@@ -336,7 +373,7 @@ internal static class DispenserFetchAreaPickupPatch
         if (!DispenserFetchAreaScopePatch.Active)
             return true;
         Storage destination = DispenserFetchAreaScopePatch.Destination;
-        if (destination != null && DispenserFetchFilter.IsExcluded(obj as Pickupable, destination))
+        if (DispenserFetchFilter.IsExcluded(obj as Pickupable, destination))
         {
             __result = Util.IterationInstruction.Continue;
             return false;
@@ -372,29 +409,11 @@ internal static class DispenserFetchAreaPickupPatch
     internal static void FilterDeliveries(Pickupable pickup)
     {
         List<Chore.Precondition.Context> contexts = DispenserFetchAreaScopePatch.Destinations;
-        if (!DispenserFetchAreaScopePatch.Active || contexts == null || pickup.storage != null ||
-            !DropTileRegistry.IsCellExcluded(pickup.cachedCell))
+        if (!DispenserFetchAreaScopePatch.Active || contexts == null)
             return;
 
-        FetchChore root = DispenserFetchAreaScopePatch.RootChore;
-        bool hasDispenserDelivery = false;
-        int retained = 0;
-        for (int i = 0; i < contexts.Count; i++)
-        {
-            Chore.Precondition.Context context = contexts[i];
-            FetchChore chore = context.chore as FetchChore;
-            if (DispenserFetchFilter.CanShareDelivery(root, chore) && DropTileRegistry.IsDispenser(chore.destination))
-            {
-                if (DispenserFetchFilter.IsExcluded(pickup, chore.destination))
-                    continue;
-                hasDispenserDelivery = true;
-            }
-            if (retained != i)
-                contexts[retained] = context;
-            retained++;
-        }
-        if (retained < contexts.Count)
-            contexts.RemoveRange(retained, contexts.Count - retained);
+        bool hasDispenserDelivery = DispenserFetchFilter.FilterDeliveries(
+            DispenserFetchAreaScopePatch.RootChore, pickup, contexts);
         if (!hasDispenserDelivery)
             DispenserFetchAreaScopePatch.Destinations = null;
     }

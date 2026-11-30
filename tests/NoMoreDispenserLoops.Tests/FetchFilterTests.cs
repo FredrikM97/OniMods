@@ -1,23 +1,72 @@
 public sealed class FetchFilterTests : RegistryTest
 {
     [Fact]
-    public void FilterAppliesToAllFetchConsumersOnlyForDispenserDeliveries()
+    public void PickupPolicyLeavesNonDispenserDestinationsUnchanged()
     {
         var scenario = new FetchScenario();
+        var stored = new Pickupable { storage = new Storage { masterPriority = new PrioritySetting { Value = 9 } } };
 
-        Assert.True(DispenserFetchFilter.Applies(scenario.Dispenser));
-        Assert.False(DispenserFetchFilter.Applies(scenario.Bin));
+        Assert.True(DispenserFetchFilter.IsExcluded(scenario.DropPile, scenario.Dispenser));
+        Assert.False(DispenserFetchFilter.IsExcluded(scenario.DropPile, scenario.Bin));
+        Assert.True(DispenserFetchFilter.IsExcluded(stored, scenario.Dispenser));
+        Assert.False(DispenserFetchFilter.IsExcluded(stored, scenario.Bin));
     }
 
     [Fact]
-    public void OnlyLooseDebrisOnAnExcludedCellIsExcluded()
+    public void DropTileProtectionDoesNotBlockLowerPriorityStorage()
     {
         var scenario = new FetchScenario();
+        scenario.Bin.masterPriority = new PrioritySetting { Value = 4 };
         var stored = new Pickupable { cachedCell = 10, storage = scenario.Bin };
 
         Assert.True(DispenserFetchFilter.IsExcluded(scenario.DropPile, scenario.Dispenser));
         Assert.False(DispenserFetchFilter.IsExcluded(scenario.Alternate, scenario.Dispenser));
         Assert.False(DispenserFetchFilter.IsExcluded(stored, scenario.Dispenser));
+    }
+
+    [Theory]
+    [InlineData(4, false)]
+    [InlineData(5, true)]
+    [InlineData(6, true)]
+    public void StoragePriorityIsCheckedWithoutProtectedDropTiles(int sourcePriority, bool blocked)
+    {
+        var scenario = new FetchScenario();
+        DropTileRegistry.RemoveCell(10);
+        scenario.Bin.masterPriority = new PrioritySetting { Value = sourcePriority };
+        var stored = new Pickupable { cachedCell = 12, storage = scenario.Bin };
+        var context = new Chore.Precondition.Context
+        {
+            chore = scenario.Chore,
+            consumerState = Robot(),
+            data = stored
+        };
+        bool result = true;
+
+        Assert.False(DropTileRegistry.HasExcludedCells);
+        Assert.Equal(!blocked, DispenserFetchablePickupPatch.Prefix(
+            stored, scenario.Chore, scenario.Dispenser, ref result));
+        Assert.Equal(!blocked, result);
+        DispenserFetchPreconditionPatch.Prefix(ref context);
+        Assert.Same(blocked ? null : stored, context.data);
+
+        result = true;
+        Assert.True(DispenserFetchablePickupPatch.Prefix(
+            stored, scenario.Chore, scenario.Bin, ref result));
+        Assert.True(result);
+    }
+
+    [Theory]
+    [InlineData(4, false)]
+    [InlineData(5, true)]
+    [InlineData(6, true)]
+    public void TargetSelectionSkipsEqualOrHigherPriorityStorage(int sourcePriority, bool blocked)
+    {
+        var scenario = new FetchScenario();
+        scenario.Bin.masterPriority = new PrioritySetting { Value = sourcePriority };
+        var stored = new Pickupable { cachedCell = 12, storage = scenario.Bin };
+        scenario.Manager.pickups.Insert(0, FetchScenario.Candidate(stored, 0));
+
+        Assert.Same(blocked ? scenario.Alternate : stored, scenario.FindTarget());
     }
 
     [Fact]

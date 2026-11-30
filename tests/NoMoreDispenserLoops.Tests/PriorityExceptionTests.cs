@@ -71,7 +71,7 @@ public sealed class PriorityExceptionTests : RegistryTest
         Assert.False(DispenserFetchFilter.IsExcluded(pile, destination.Storage));
 
         other.TestCleanUp();
-        Assert.True(DispenserFetchFilter.IsExcluded(pile, destination.Storage));
+        Assert.False(DispenserFetchFilter.IsExcluded(pile, destination.Storage));
         Assert.True(DispenserFetchFilter.IsExcluded(pile, source.Storage));
     }
 
