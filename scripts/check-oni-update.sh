@@ -2,8 +2,13 @@
 set -euo pipefail
 
 current_build=${1:-}
+references_missing=${2:-false}
 if [[ ! "$current_build" =~ ^[0-9]+$ ]]; then
   echo "::error::The checked-in ONI build number is invalid."
+  exit 1
+fi
+if [[ "$references_missing" != true && "$references_missing" != false ]]; then
+  echo "::error::The reference-missing flag must be true or false."
   exit 1
 fi
 
@@ -38,10 +43,14 @@ fi
 echo "Checked-in ONI build: $current_build; latest Klei release: $latest_build."
 echo "current_build=$current_build" >> "$GITHUB_OUTPUT"
 echo "latest_build=$latest_build" >> "$GITHUB_OUTPUT"
-if [[ "$current_build" == "$latest_build" ]]; then
+if [[ "$current_build" == "$latest_build" && "$references_missing" == false ]]; then
   echo "ONI libraries are up to date; skipping the download."
   echo "update_needed=false" >> "$GITHUB_OUTPUT"
 else
-  echo "A different ONI release is available; checking Steam."
+  if [[ "$references_missing" == true ]]; then
+    echo "ONI reference assemblies are missing; checking Steam to regenerate them."
+  else
+    echo "A different ONI release is available; checking Steam."
+  fi
   echo "update_needed=true" >> "$GITHUB_OUTPUT"
 fi

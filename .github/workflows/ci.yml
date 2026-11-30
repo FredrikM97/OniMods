@@ -19,20 +19,17 @@ jobs:
       - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: 8.0.x
+      - name: Prepare ONI references
+        run: bash scripts/prepare-oni-references.sh "$RUNNER_TEMP/oni-libs"
       - name: Test release scripts
         run: |
           bash tests/release/prepare.sh
           bash tests/release/steps.sh
-      - name: Test ONI update check
-        run: bash tests/update-oni/check.sh
+      - name: Test ONI reference download
+        run: bash tests/oni-references/check.sh
       - name: Run checks
         shell: bash
         run: |
           set -euo pipefail
-          if git ls-files --error-unmatch 'lib/*.dll' >/dev/null 2>&1; then
-            bash scripts/check.sh
-            bash scripts/package.sh --all "" "$RUNNER_TEMP/package"
-          else
-            echo "::warning::ONI libraries have not been added yet; running game-independent checks only."
-            bash scripts/check.sh --without-game
-          fi
+          bash scripts/check.sh
+          bash scripts/package.sh --all "" "$RUNNER_TEMP/package"

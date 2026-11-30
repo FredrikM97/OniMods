@@ -23,12 +23,16 @@ on:
         type: boolean
         required: false
         default: false
-      bump:
-        description: Version bump for the selected mods
-        type: choice
-        required: true
-        default: patch
-        options: [patch, minor, major]
+      release_no_accidental_uprooting:
+        description: Select this mod when using publish_selected
+        type: boolean
+        required: false
+        default: false
+      release_duplicant_footprints:
+        description: Select this mod when using publish_selected
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: write
@@ -92,6 +96,8 @@ jobs:
         env:
           RELEASE_NO_MORE_DISPENSER_LOOPS: ${{ inputs.release_no_more_dispenser_loops }}
           RELEASE_SUIT_NETWORKS: ${{ inputs.release_suit_networks }}
+          RELEASE_NO_ACCIDENTAL_UPROOTING: ${{ inputs.release_no_accidental_uprooting }}
+          RELEASE_DUPLICANT_FOOTPRINTS: ${{ inputs.release_duplicant_footprints }}
         shell: bash
         run: |
           selected_mods=()
@@ -100,6 +106,12 @@ jobs:
           fi
           if [[ "$RELEASE_SUIT_NETWORKS" == "true" ]]; then
             selected_mods+=(SuitNetworks)
+          fi
+          if [[ "$RELEASE_NO_ACCIDENTAL_UPROOTING" == "true" ]]; then
+            selected_mods+=(NoAccidentalUprooting)
+          fi
+          if [[ "$RELEASE_DUPLICANT_FOOTPRINTS" == "true" ]]; then
+            selected_mods+=(DuplicantFootprints)
           fi
           if ((${#selected_mods[@]} == 0)); then
             echo "::error::Select at least one mod folder."
@@ -115,7 +127,6 @@ jobs:
           RELEASE_TAG: ${{ github.event.release.tag_name }}
           RELEASE_ACTION: ${{ inputs.action }}
           SELECTED_MODS: ${{ steps.selected_mods.outputs.mods }}
-          BUMP: ${{ inputs.bump }}
           GITHUB_SHA: ${{ github.sha }}
         shell: bash
         run: bash "$RELEASE_SCRIPTS/prepare.sh"
@@ -135,6 +146,8 @@ jobs:
       - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: 8.0.x
+      - name: Prepare ONI references
+        run: bash scripts/prepare-oni-references.sh "$RUNNER_TEMP/oni-libs"
       - name: Test selected mods
         env:
           MODS: ${{ needs.prepare.outputs.mods }}
@@ -204,6 +217,17 @@ jobs:
           MOD: ${{ matrix.mod.name }}
         shell: bash
         run: bash "$RELEASE_SCRIPTS/download-workshop.sh"
+      - name: Prepare Workshop change note
+        id: workshop_notes
+        if: matrix.mod.workshop_id != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          TAG: ${{ matrix.mod.tag }}
+          VERSION: ${{ matrix.mod.version }}
+          MOD: ${{ matrix.mod.name }}
+        shell: bash
+        run: bash "$RELEASE_SCRIPTS/workshop-notes.sh"
       - name: Publish to Steam Workshop
         if: matrix.mod.workshop_id != ''
         uses: m00nl1ght-dev/steam-workshop-deploy@7abf9c7628c3bc79229c9bca93f7a7296fa82428 # v4
@@ -213,4 +237,4 @@ jobs:
           path: workshop-upload
           appId: 457140
           publishedFileId: ${{ matrix.mod.workshop_id }}
-          changeNote: Release ${{ matrix.mod.tag }} (mod ${{ matrix.mod.version }})
+          changeNote: ${{ steps.workshop_notes.outputs.note }}

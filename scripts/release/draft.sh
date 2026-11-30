@@ -1,8 +1,13 @@
 #!/usr/bin/env bash
 set -euo pipefail
 last_tag=$(git tag --list 'v*' \
-  | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' \
-  | sort -V | tail -n 1 || true)
+  | grep -E '^v[0-9]{4}\.[0-9]{2}\.[0-9]{2}\.[0-9]{6}$' \
+  | sort | tail -n 1 || true)
+if [[ -z "$last_tag" ]]; then
+  last_tag=$(git tag --list 'v*' \
+    | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' \
+    | sort -V | tail -n 1 || true)
+fi
 range=HEAD
 if [[ -n "$last_tag" ]]; then
   range="$last_tag..HEAD"

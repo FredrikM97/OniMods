@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-if ! jq -e 'type == "array" and length > 0 and all(.[]; (.name | type == "string") and (.version | test("^[0-9]+\\.[0-9]+\\.[0-9]+$")))' \
+if ! jq -e 'type == "array" and length > 0 and all(.[]; (.name | type == "string") and (.version | test("^(v[1-9][0-9]*|[0-9]+\\.[0-9]+\\.[0-9]+)$")))' \
   <<< "$MODS" >/dev/null; then
-  echo "::error::MODS must contain mod names and semantic versions."
+  echo "::error::MODS must contain mod names and valid versions."
   exit 1
 fi
 
@@ -30,11 +30,12 @@ entries=$(jq -r '.[] | [.name, .version] | @tsv' <<< "$MODS")
   done <<< "$entries"
   echo
   echo '## Changelog'
-  range="$CHANGELOG_COMMIT"
-  if [[ -n "$LAST_TAG" ]]; then
-    range="$LAST_TAG..$CHANGELOG_COMMIT"
-  fi
-  while IFS=$'\t' read -r mod _; do
+  changelog_entries=$(jq -r '.[] | [.name, (.previous_tag // "")] | @tsv' <<< "$MODS")
+  while IFS=$'\t' read -r mod previous_tag; do
+    range="$CHANGELOG_COMMIT"
+    if [[ -n "$previous_tag" ]]; then
+      range="$previous_tag..$CHANGELOG_COMMIT"
+    fi
     echo "### $mod"
     changes=$(git log "$range" --no-merges --format='- %s (%h)' -- "$mod/")
     if [[ -n "$changes" ]]; then
@@ -43,7 +44,7 @@ entries=$(jq -r '.[] | [.name, .version] | @tsv' <<< "$MODS")
       echo "No commits for $mod since the previous release."
     fi
     echo
-  done <<< "$entries"
+  done <<< "$changelog_entries"
 } > "$notes"
 
 if gh release view "$TAG" --json tagName >/dev/null 2>&1; then

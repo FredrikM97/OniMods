@@ -12,8 +12,8 @@ mod_name=${1:-}
 version=${2:-}
 output_root=${3:-"$root/dist"}
 
-if [[ -n "$version" && ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-    echo "Version must use MAJOR.MINOR.PATCH format." >&2
+if [[ -n "$version" && ! "$version" =~ ^(v[1-9][0-9]*|[0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
+    echo "Version must use vN or legacy MAJOR.MINOR.PATCH format." >&2
     exit 1
 fi
 shopt -s nullglob
@@ -75,6 +75,12 @@ for mod in "${mods[@]}"; do
     dotnet build "$project" -c Release -p:ModOutputDir="$mod_dir"
     if [[ ! -s "$mod_dir/$mod.dll" || ! -s "$mod_dir/oni-build.txt" ]]; then
         echo "Build did not create the expected output for '$mod'." >&2
+        exit 1
+    fi
+
+    unexpected_dll=$(find -L "$mod_dir" -type f -iname '*.dll' ! -path "$mod_dir/$mod.dll" -print -quit)
+    if [[ -n "$unexpected_dll" ]]; then
+        echo "Unexpected DLL in '$mod' package: $unexpected_dll" >&2
         exit 1
     fi
 

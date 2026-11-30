@@ -18,22 +18,31 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       current_build: ${{ steps.version.outputs.current_build }}
+      latest_build: ${{ steps.version.outputs.latest_build }}
       update_needed: ${{ steps.version.outputs.update_needed }}
+      references_missing: ${{ steps.version.outputs.references_missing }}
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/setup-dotnet@v6
-        with:
-          dotnet-version: 8.0.x
       - name: Check latest ONI release
         id: version
         shell: bash
         run: |
           set -euo pipefail
-          dotnet run --project scripts/OniBuildInfo/OniBuildInfo.csproj -- \
-            lib/Assembly-CSharp.dll "$RUNNER_TEMP/oni-current-build.txt"
-          bash scripts/check-oni-update.sh "$(<"$RUNNER_TEMP/oni-current-build.txt")"
+          references_missing=false
+          for reference in \
+            Assembly-CSharp.dll Assembly-CSharp-firstpass.dll 0Harmony.dll \
+            UnityEngine.dll UnityEngine.CoreModule.dll UnityEngine.TextRenderingModule.dll \
+            Unity.TextMeshPro.dll UnityEngine.UI.dll Newtonsoft.Json.dll \
+            UnityEngine.InputLegacyModule.dll; do
+            if [[ ! -s "lib/$reference" ]]; then
+              references_missing=true
+              break
+            fi
+          done
+          echo "references_missing=$references_missing" >> "$GITHUB_OUTPUT"
+          bash scripts/check-oni-update.sh "$(<.github/oni-build.txt)" "$references_missing"
 
   download:
     needs: check
@@ -56,10 +65,14 @@ jobs:
         with:
           steam-username: ${{ secrets.STEAM_USERNAME }}
           steam-config-vdf: ${{ secrets.STEAM_CONFIG_VDF }}
-      - name: Prepare assemblies
+      - name: Install Refasmer
+        run: dotnet tool install --tool-path "$RUNNER_TEMP/refasmer" JetBrains.Refasmer.CliTool --version 2.0.2
+      - name: Prepare reference assemblies
         id: assemblies
         env:
           CURRENT_BUILD: ${{ needs.check.outputs.current_build }}
+          LATEST_BUILD: ${{ needs.check.outputs.latest_build }}
+          REFERENCES_MISSING: ${{ needs.check.outputs.references_missing }}
         shell: bash
         run: |
           set -euo pipefail
@@ -71,19 +84,40 @@ jobs:
             exit 1
           fi
           echo "build=$build" >> "$GITHUB_OUTPUT"
-          if [[ "$build" == "$CURRENT_BUILD" ]]; then
+          if [[ "$build" == "$CURRENT_BUILD" && "$REFERENCES_MISSING" != "true" ]]; then
             echo "Steam still has the checked-in ONI build; skipping the pull request."
             echo "changed=false" >> "$GITHUB_OUTPUT"
-          else
-            mkdir -p "$RUNNER_TEMP/oni-libs"
-            cp "$ONI_MANAGED_DIR"/*.dll "$RUNNER_TEMP/oni-libs/"
-            echo "changed=true" >> "$GITHUB_OUTPUT"
+            exit 0
           fi
-      - name: Transfer assemblies
+          if [[ "$build" != "$LATEST_BUILD" ]]; then
+            echo "::error::Steam returned ONI build $build, but Klei's latest release is $LATEST_BUILD."
+            exit 1
+          fi
+
+          mkdir -p "$RUNNER_TEMP/oni-libs"
+          "$RUNNER_TEMP/refasmer/refasmer" --all \
+            --outputdir="$RUNNER_TEMP/oni-libs" \
+            "$ONI_MANAGED_DIR/Assembly-CSharp.dll" \
+            "$ONI_MANAGED_DIR/Assembly-CSharp-firstpass.dll"
+          for game_dll in Assembly-CSharp.dll Assembly-CSharp-firstpass.dll; do
+            if [[ ! -s "$RUNNER_TEMP/oni-libs/$game_dll" ]]; then
+              echo "::error::Refasmer did not generate $game_dll."
+              exit 1
+            fi
+          done
+
+          for dependency in "$ONI_MANAGED_DIR"/*.dll; do
+            case "${dependency##*/}" in
+              Assembly-CSharp.dll|Assembly-CSharp-firstpass.dll) continue ;;
+            esac
+            cp -- "$dependency" "$RUNNER_TEMP/oni-libs/"
+          done
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+      - name: Transfer reference assemblies
         if: steps.assemblies.outputs.changed == 'true'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: oni-managed-assemblies
+          name: oni-reference-assemblies
           path: ${{ runner.temp }}/oni-libs/*.dll
           if-no-files-found: error
           retention-days: 1
@@ -100,12 +134,14 @@ jobs:
         with:
           ref: main
           persist-credentials: false
-      - name: Retrieve assemblies
+      - name: Retrieve reference assemblies
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          name: oni-managed-assemblies
+          name: oni-reference-assemblies
           path: ${{ runner.temp }}/oni-libs
       - name: Update libraries
+        env:
+          BUILD: ${{ needs.download.outputs.build }}
         shell: bash
         run: |
           set -euo pipefail
@@ -115,15 +151,20 @@ jobs:
             fi
           done < <(git ls-files -z -- 'lib/*.dll')
           cp "$RUNNER_TEMP"/oni-libs/*.dll lib/
+          printf '%s\n' "$BUILD" > .github/oni-build.txt
+          git add -f -A -- lib
+          git add -- .github/oni-build.txt
       - name: Create or update pull request
         uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8
         with:
           branch: automation/update-oni-libraries
           base: main
-          add-paths: lib
+          add-paths: |
+            .github/oni-build.txt
+            lib
           commit-message: |
-            Update ONI libraries to build ${{ needs.download.outputs.build }}
+            Update ONI reference assemblies to build ${{ needs.download.outputs.build }}
 
             Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
-          title: "Update ONI libraries to build ${{ needs.download.outputs.build }}"
-          body: "Updates the managed assemblies used by CI and release builds to ONI build ${{ needs.download.outputs.build }}."
+          title: "Update ONI reference assemblies to build ${{ needs.download.outputs.build }}"
+          body: "Refreshes the Klei game reference assemblies with Refasmer for ONI build ${{ needs.download.outputs.build }}. Other dependency DLLs are retained under their licenses."
