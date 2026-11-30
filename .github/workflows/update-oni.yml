@@ -13,13 +13,37 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  download:
+  check:
     if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    outputs:
+      current_build: ${{ steps.version.outputs.current_build }}
+      update_needed: ${{ steps.version.outputs.update_needed }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 8.0.x
+      - name: Check latest ONI release
+        id: version
+        shell: bash
+        run: |
+          set -euo pipefail
+          dotnet run --project scripts/OniBuildInfo/OniBuildInfo.csproj -- \
+            lib/Assembly-CSharp.dll "$RUNNER_TEMP/oni-current-build.txt"
+          bash scripts/check-oni-update.sh "$(<"$RUNNER_TEMP/oni-current-build.txt")"
+
+  download:
+    needs: check
+    if: needs.check.outputs.update_needed == 'true'
     # Keep SteamCMD on the same runner version as the Workshop upload.
     runs-on: ubuntu-24.04
     environment: steam
     outputs:
       build: ${{ steps.assemblies.outputs.build }}
+      changed: ${{ steps.assemblies.outputs.changed }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -34,11 +58,11 @@ jobs:
           steam-config-vdf: ${{ secrets.STEAM_CONFIG_VDF }}
       - name: Prepare assemblies
         id: assemblies
+        env:
+          CURRENT_BUILD: ${{ needs.check.outputs.current_build }}
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/oni-libs"
-          cp "$ONI_MANAGED_DIR"/*.dll "$RUNNER_TEMP/oni-libs/"
           dotnet run --project scripts/OniBuildInfo/OniBuildInfo.csproj -- \
             "$ONI_MANAGED_DIR/Assembly-CSharp.dll" "$RUNNER_TEMP/oni-build.txt"
           build=$(<"$RUNNER_TEMP/oni-build.txt")
@@ -47,7 +71,16 @@ jobs:
             exit 1
           fi
           echo "build=$build" >> "$GITHUB_OUTPUT"
+          if [[ "$build" == "$CURRENT_BUILD" ]]; then
+            echo "Steam still has the checked-in ONI build; skipping the pull request."
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            mkdir -p "$RUNNER_TEMP/oni-libs"
+            cp "$ONI_MANAGED_DIR"/*.dll "$RUNNER_TEMP/oni-libs/"
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
       - name: Transfer assemblies
+        if: steps.assemblies.outputs.changed == 'true'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: oni-managed-assemblies
@@ -57,6 +90,7 @@ jobs:
 
   pull-request:
     needs: download
+    if: needs.download.outputs.changed == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: write

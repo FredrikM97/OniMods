@@ -23,6 +23,8 @@ jobs:
         run: |
           bash tests/release/prepare.sh
           bash tests/release/steps.sh
+      - name: Test ONI update check
+        run: bash tests/update-oni/check.sh
       - name: Run checks
         shell: bash
         run: |

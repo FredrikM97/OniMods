@@ -25,7 +25,11 @@ runs:
 
         steamcmd_dir=$(mktemp -d "$RUNNER_TEMP/oni-steamcmd.XXXXXXXX")
         trap 'rm -rf -- "$steamcmd_dir"' EXIT
-        mkdir -p "$steamcmd_dir/config" "$steamcmd_dir/home"
+        mkdir -p "$steamcmd_dir/config" "$steamcmd_dir/home/.steam" "$steamcmd_dir/home/.local/share"
+        ln -s "$steamcmd_dir" "$steamcmd_dir/home/Steam"
+        ln -s "$steamcmd_dir" "$steamcmd_dir/home/.steam/root"
+        ln -s "$steamcmd_dir" "$steamcmd_dir/home/.steam/steam"
+        ln -s "$steamcmd_dir" "$steamcmd_dir/home/.local/share/Steam"
         printf '%s' "$STEAM_CONFIG_VDF" > "$steamcmd_dir/config/config.vdf"
         chmod 600 "$steamcmd_dir/config/config.vdf"
         steam_username=$STEAM_USERNAME
@@ -65,7 +69,7 @@ runs:
         else
           status=$?
           if grep -Fqi 'Invalid Password' "$log"; then
-            echo "::error::SteamCMD authentication failed. Refresh the SteamCMD login configuration."
+            echo "::error::SteamCMD authentication failed. Verify STEAM_USERNAME and refresh the STEAM_CONFIG_VDF login configuration if needed."
           elif grep -Fqi 'No subscription' "$log"; then
             echo "::error::The Steam account does not have access to ONI."
           elif grep -Fqi 'Not logged on' "$log"; then
