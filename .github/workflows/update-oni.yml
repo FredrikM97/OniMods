@@ -15,7 +15,8 @@ concurrency:
 jobs:
   download:
     if: github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
+    # Keep SteamCMD on the same runner version as the Workshop upload.
+    runs-on: ubuntu-24.04
     environment: steam
     outputs:
       build: ${{ steps.assemblies.outputs.build }}
