@@ -21,12 +21,20 @@ public sealed class NoAccidentalUprootingTests
         Assert.True(PreventCoveredPlantImmediateDigPatch.Prefix(plant));
     }
 
-    [Fact]
-    public void InvalidCellDoesNotBlockNormalDigBehavior()
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(100)]
+    public void InvalidCellDoesNotBlockNormalDigBehavior(int cell)
     {
-        var plant = new Uprootable { Cell = -1 };
+        var plant = new Uprootable { Cell = cell };
 
         Assert.True(PreventCoveredPlantMarkForDigPatch.Prefix(plant));
         Assert.True(PreventCoveredPlantImmediateDigPatch.Prefix(plant));
+    }
+
+    [Fact]
+    public void MissingPlantDoesNotBlockNormalDigBehavior()
+    {
+        Assert.False(PlantUprootProtection.IsBlockedBySolidTile(null));
     }
 }

@@ -1,5 +1,5 @@
 {
-  "name": "DevContainer",
+  "name": "test",
   "build": { "dockerfile": "Dockerfile", "context": ".." },
   "features": {
     "ghcr.io/devcontainers/features/github-cli:1": {}
