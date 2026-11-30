@@ -17,11 +17,11 @@ fi
 mkdir -p "$1"
 temporary=""
 trap 'if [[ -n "$temporary" ]]; then rm -f -- "$temporary"; fi' EXIT
-for dll in \
-  Assembly-CSharp.dll Assembly-CSharp-firstpass.dll 0Harmony.dll \
-  UnityEngine.dll UnityEngine.CoreModule.dll UnityEngine.TextRenderingModule.dll \
-  Unity.TextMeshPro.dll UnityEngine.UI.dll Newtonsoft.Json.dll \
-  UnityEngine.InputLegacyModule.dll; do
+while IFS= read -r dll || [[ -n "$dll" ]]; do
+  if [[ ! "$dll" =~ ^[A-Za-z0-9_.-]+\.dll$ ]]; then
+    echo "Invalid ONI reference filename '$dll'." >&2
+    exit 1
+  fi
   temporary=$(mktemp "$1/.${dll}.XXXXXXXX")
   curl --fail --silent --show-error --location --retry 2 --connect-timeout 10 --max-time 60 \
     "https://raw.githubusercontent.com/peterhaneve/ONIMods/$revision/Lib/$dll" \
@@ -32,5 +32,5 @@ for dll in \
   fi
   mv -f -- "$temporary" "$1/$dll"
   temporary=""
-done
+done < "$root/scripts/oni-reference-files.txt"
 echo "Downloaded ONI reference assemblies at $revision."

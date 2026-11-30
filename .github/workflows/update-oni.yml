@@ -20,7 +20,7 @@ jobs:
       current_build: ${{ steps.version.outputs.current_build }}
       latest_build: ${{ steps.version.outputs.latest_build }}
       update_needed: ${{ steps.version.outputs.update_needed }}
-      references_missing: ${{ steps.version.outputs.references_missing }}
+      references_out_of_sync: ${{ steps.version.outputs.references_out_of_sync }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -30,19 +30,23 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          references_missing=false
-          for reference in \
-            Assembly-CSharp.dll Assembly-CSharp-firstpass.dll 0Harmony.dll \
-            UnityEngine.dll UnityEngine.CoreModule.dll UnityEngine.TextRenderingModule.dll \
-            Unity.TextMeshPro.dll UnityEngine.UI.dll Newtonsoft.Json.dll \
-            UnityEngine.InputLegacyModule.dll; do
+          references_out_of_sync=false
+          while IFS= read -r reference; do
             if [[ ! -s "lib/$reference" ]]; then
-              references_missing=true
+              references_out_of_sync=true
               break
             fi
-          done
-          echo "references_missing=$references_missing" >> "$GITHUB_OUTPUT"
-          bash scripts/check-oni-update.sh "$(<.github/oni-build.txt)" "$references_missing"
+          done < scripts/oni-reference-files.txt
+          if [[ "$references_out_of_sync" == false ]]; then
+            while IFS= read -r -d '' existing; do
+              if ! grep -Fxq -- "${existing##*/}" scripts/oni-reference-files.txt; then
+                references_out_of_sync=true
+                break
+              fi
+            done < <(git ls-files -z -- 'lib/*.dll')
+          fi
+          echo "references_out_of_sync=$references_out_of_sync" >> "$GITHUB_OUTPUT"
+          bash scripts/check-oni-update.sh "$(<.github/oni-build.txt)" "$references_out_of_sync"
 
   download:
     needs: check
@@ -72,7 +76,7 @@ jobs:
         env:
           CURRENT_BUILD: ${{ needs.check.outputs.current_build }}
           LATEST_BUILD: ${{ needs.check.outputs.latest_build }}
-          REFERENCES_MISSING: ${{ needs.check.outputs.references_missing }}
+          REFERENCES_OUT_OF_SYNC: ${{ needs.check.outputs.references_out_of_sync }}
         shell: bash
         run: |
           set -euo pipefail
@@ -84,7 +88,7 @@ jobs:
             exit 1
           fi
           echo "build=$build" >> "$GITHUB_OUTPUT"
-          if [[ "$build" == "$CURRENT_BUILD" && "$REFERENCES_MISSING" != "true" ]]; then
+          if [[ "$build" == "$CURRENT_BUILD" && "$REFERENCES_OUT_OF_SYNC" != "true" ]]; then
             echo "Steam still has the checked-in ONI build; skipping the pull request."
             echo "changed=false" >> "$GITHUB_OUTPUT"
             exit 0
@@ -105,13 +109,31 @@ jobs:
               exit 1
             fi
           done
-
-          for dependency in "$ONI_MANAGED_DIR"/*.dll; do
-            case "${dependency##*/}" in
-              Assembly-CSharp.dll|Assembly-CSharp-firstpass.dll) continue ;;
-            esac
-            cp -- "$dependency" "$RUNNER_TEMP/oni-libs/"
+          "$RUNNER_TEMP/refasmer/refasmer" --public --omit-non-api-members=false \
+            --output="$RUNNER_TEMP/oni-libs/Assembly-CSharp_public.dll" \
+            "$ONI_MANAGED_DIR/Assembly-CSharp.dll"
+          "$RUNNER_TEMP/refasmer/refasmer" --public --omit-non-api-members=false \
+            --output="$RUNNER_TEMP/oni-libs/Assembly-CSharp-firstpass_public.dll" \
+            "$ONI_MANAGED_DIR/Assembly-CSharp-firstpass.dll"
+          for game_dll in Assembly-CSharp_public.dll Assembly-CSharp-firstpass_public.dll; do
+            if [[ ! -s "$RUNNER_TEMP/oni-libs/$game_dll" ]]; then
+              echo "::error::Refasmer did not generate $game_dll."
+              exit 1
+            fi
           done
+
+          while IFS= read -r reference; do
+            case "$reference" in
+              Assembly-CSharp.dll|Assembly-CSharp-firstpass.dll|\
+              Assembly-CSharp_public.dll|Assembly-CSharp-firstpass_public.dll) continue ;;
+            esac
+            dependency="$ONI_MANAGED_DIR/$reference"
+            if [[ ! -s "$dependency" ]]; then
+              echo "::error::ONI Managed assembly '$reference' is missing."
+              exit 1
+            fi
+            cp -- "$dependency" "$RUNNER_TEMP/oni-libs/"
+          done < scripts/oni-reference-files.txt
           echo "changed=true" >> "$GITHUB_OUTPUT"
       - name: Transfer reference assemblies
         if: steps.assemblies.outputs.changed == 'true'

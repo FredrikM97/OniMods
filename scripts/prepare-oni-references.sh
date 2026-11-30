@@ -11,25 +11,13 @@ if [[ -z "${GITHUB_ENV:-}" ]]; then
   exit 1
 fi
 
-required_references=(
-  Assembly-CSharp.dll
-  Assembly-CSharp-firstpass.dll
-  0Harmony.dll
-  UnityEngine.dll
-  UnityEngine.CoreModule.dll
-  UnityEngine.TextRenderingModule.dll
-  Unity.TextMeshPro.dll
-  UnityEngine.UI.dll
-  Newtonsoft.Json.dll
-  UnityEngine.InputLegacyModule.dll
-)
 managed_dir="$root/lib"
-for reference in "${required_references[@]}"; do
+while IFS= read -r reference; do
   if [[ ! -s "$managed_dir/$reference" ]]; then
     managed_dir=""
     break
   fi
-done
+done < "$root/scripts/oni-reference-files.txt"
 
 if [[ -z "$managed_dir" ]]; then
   managed_dir=$1

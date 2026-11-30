@@ -6,6 +6,7 @@ tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 mkdir -p "$tmp/repo/scripts" "$tmp/repo/.github" "$tmp/bin"
 cp "$root/scripts/get-oni-references.sh" "$tmp/repo/scripts/"
+cp "$root/scripts/oni-reference-files.txt" "$tmp/repo/scripts/"
 revision=2faede0016540dd5bd994558333fb1d4e95148d3
 printf '%s\n' "$revision" > "$tmp/repo/.github/oni-reference.txt"
 
@@ -31,9 +32,11 @@ chmod +x "$tmp/bin/curl"
 export PATH="$tmp/bin:$PATH" CALLS_FILE="$tmp/calls"
 
 bash "$tmp/repo/scripts/get-oni-references.sh" "$tmp/refs"
-[[ $(wc -l < "$CALLS_FILE") -eq 10 ]]
+[[ $(wc -l < "$CALLS_FILE") -eq 21 ]]
 grep -Fxq "https://raw.githubusercontent.com/peterhaneve/ONIMods/$revision/Lib/Assembly-CSharp.dll" "$CALLS_FILE"
-[[ -s "$tmp/refs/Assembly-CSharp.dll" && -s "$tmp/refs/UnityEngine.InputLegacyModule.dll" ]]
+[[ -s "$tmp/refs/Assembly-CSharp.dll" &&
+   -s "$tmp/refs/Assembly-CSharp_public.dll" &&
+   -s "$tmp/refs/UnityEngine.InputLegacyModule.dll" ]]
 
 printf 'invalid\n' > "$tmp/repo/.github/oni-reference.txt"
 if bash "$tmp/repo/scripts/get-oni-references.sh" "$tmp/invalid" > "$tmp/error" 2>&1; then
