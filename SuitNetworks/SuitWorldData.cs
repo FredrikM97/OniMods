@@ -1,3 +1,4 @@
+using System.Runtime.Serialization;
 using KSerialization;
 using UnityEngine;
 
@@ -10,18 +11,36 @@ namespace SuitNetworks
         private string savedGroups = "";
 
         private static SuitWorldData instance;
+        private bool loaded;
+        private bool dirty;
 
         protected override void OnSpawn()
         {
             base.OnSpawn();
+            SuitNetworkNavigation.BeginWorld();
             instance = this;
             SuitNetworkManager.Instance.Deserialize(savedGroups);
+            loaded = true;
+            dirty = true;
+        }
+
+        [OnSerializing]
+        private void OnSerialize()
+        {
+            if (loaded && dirty)
+            {
+                savedGroups = SuitNetworkManager.Instance.Serialize();
+                dirty = false;
+            }
         }
 
         protected override void OnCleanUp()
         {
             if (instance == this)
+            {
                 instance = null;
+                SuitNetworkNavigation.Clear();
+            }
             base.OnCleanUp();
         }
 
@@ -29,15 +48,15 @@ namespace SuitNetworks
         {
             if (instance != null)
                 return;
-            if (Game.Instance != null)
-                instance = Game.Instance.gameObject.AddComponent<SuitWorldData>();
+            if (SaveGame.Instance != null)
+                instance = SaveGame.Instance.GetComponent<SuitWorldData>();
         }
 
         public static void SignalChanged()
         {
             Ensure();
-            if (instance != null)
-                instance.savedGroups = SuitNetworkManager.Instance.Serialize();
+            if (instance != null && instance.loaded)
+                instance.dirty = true;
         }
     }
 }

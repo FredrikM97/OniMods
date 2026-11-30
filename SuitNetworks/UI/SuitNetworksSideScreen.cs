@@ -27,10 +27,11 @@ namespace SuitNetworks
 
         internal static event System.Action NetworkManagerClosed;
 
-        private SuitDockAssignment target;
-        private SuitNetworkScreenModel model;
+        private SuitDockAssignment assignment;
         private GameObject networkComboObject;
         private GameObject mainView;
+        private List<SuitNetworkOption> networkOptions;
+        private string displayedGroupId;
 
         internal static void Register(DetailsScreen screen, List<DetailsScreen.SideScreenRef> sideScreens)
         {
@@ -77,28 +78,25 @@ namespace SuitNetworks
 
         public override void SetTarget(GameObject candidate)
         {
-            target = candidate.GetComponent<SuitDockAssignment>();
-            model = new SuitNetworkScreenModel(target);
-            Build();
+            assignment = candidate.GetComponent<SuitDockAssignment>();
             Refresh();
         }
 
         public override void ClearTarget()
         {
-            target = null;
-            model = null;
+            assignment = null;
             base.ClearTarget();
         }
 
         protected override void OnSpawn()
         {
             base.OnSpawn();
-            NetworkManagerClosed += OnNetworkManagerClosed;
+            NetworkManagerClosed += Refresh;
         }
 
         protected override void OnCleanUp()
         {
-            NetworkManagerClosed -= OnNetworkManagerClosed;
+            NetworkManagerClosed -= Refresh;
             base.OnCleanUp();
         }
 
@@ -112,96 +110,78 @@ namespace SuitNetworks
             return int.MaxValue;
         }
 
-        private void Build()
-        {
-            if (mainView != null)
-                return;
-
-            var mainBuilder = new PPanel("SuitNetworkMain")
-            {
-                Direction = PanelDirection.Horizontal,
-                Alignment = TextAnchor.MiddleCenter,
-                Margin = new RectOffset(8, 8, 6, 6),
-                FlexSize = new Vector2(1, 0)
-            }.AddOnRealize(go => mainView = go);
-
-            var networkCombo = new PComboBox<SuitNetworkOption>("AssignedNetwork")
-            {
-                ToolTip = GetGroupTooltip(),
-                DynamicSize = true,
-                FlexSize = new Vector2(1, 0),
-                MaxRowsShown = MaxDropdownRows
-            }.AddOnRealize(go => networkComboObject = go);
-            networkCombo.OnOptionSelected += OnNetworkChanged;
-
-            GameObject root = mainBuilder.AddChild(networkCombo).Build();
-            root.transform.SetParent(gameObject.transform, false);
-        }
-
         private void OnNetworkChanged(GameObject source, SuitNetworkOption option)
         {
-            if (model == null)
+            if (assignment == null)
                 return;
-            model.AssignNetwork(option == null ? null : option.Id);
-            Refresh();
+            assignment.SetGroup(option == null ? null : option.Id);
+            displayedGroupId = assignment.GroupId ?? "";
         }
 
         private void Refresh()
         {
-            if (model == null || mainView == null)
+            if (assignment == null)
+                return;
+
+            IReadOnlyList<SuitNetwork> networks = SuitNetworkManager.Instance.Networks;
+            string assignedId = assignment.GroupId ?? "";
+            bool sameOptions = networkOptions != null && networkOptions.Count == networks.Count + 1;
+            for (int i = 0; sameOptions && i < networks.Count; i++)
+            {
+                SuitNetworkOption previousOption = networkOptions[i + 1];
+                sameOptions = previousOption.Id == networks[i].Id && previousOption.Name == networks[i].Name;
+            }
+            if (sameOptions && displayedGroupId == assignedId && networkComboObject != null)
                 return;
 
             var items = new List<SuitNetworkOption>
             {
                 new SuitNetworkOption { Id = "", Name = "Unassigned" }
             };
-            foreach (SuitNetwork network in model.Networks)
+            foreach (SuitNetwork network in networks)
                 items.Add(new SuitNetworkOption { Id = network.Id, Name = network.Name });
 
-            string assignedId = model.AssignedNetworkId ?? "";
             SuitNetworkOption selected = items.Find(option => option.Id == assignedId);
             var comboBuilder = new PComboBox<SuitNetworkOption>("AssignedNetwork")
             {
                 Content = items,
                 InitialItem = selected,
-                ToolTip = GetGroupTooltip(),
+                ToolTip = "Choose a shared group for this dock. Groups can be used across all suit types.",
                 DynamicSize = true,
                 FlexSize = new Vector2(1, 0),
                 MaxRowsShown = MaxDropdownRows
             };
             comboBuilder.OnOptionSelected += OnNetworkChanged;
-            networkComboObject = ReplaceCombo(networkComboObject, comboBuilder);
+            if (mainView == null)
+            {
+                mainView = new PPanel("SuitNetworkMain")
+                {
+                    Direction = PanelDirection.Horizontal,
+                    Alignment = TextAnchor.MiddleCenter,
+                    Margin = new RectOffset(8, 8, 6, 6),
+                    FlexSize = new Vector2(1, 0)
+                }.AddChild(comboBuilder.AddOnRealize(go => networkComboObject = go)).Build();
+                mainView.transform.SetParent(transform, false);
+                networkOptions = items;
+                displayedGroupId = assignedId;
+                return;
+            }
 
+            GameObject previous = networkComboObject;
+            networkComboObject = comboBuilder.Build();
+            networkComboObject.transform.SetParent(mainView.transform, false);
+            if (previous != null)
+            {
+                previous.SetActive(false);
+                Destroy(previous);
+            }
+            networkOptions = items;
+            displayedGroupId = assignedId;
         }
 
         internal static void NotifyNetworkManagerClosed()
         {
-            if (NetworkManagerClosed != null)
-                NetworkManagerClosed();
-        }
-
-        private void OnNetworkManagerClosed()
-        {
-            Refresh();
-        }
-
-        private static GameObject ReplaceCombo(GameObject previous, PComboBox<SuitNetworkOption> replacement)
-        {
-            GameObject next = replacement.Build();
-            if (previous != null)
-            {
-                Transform parent = previous.transform.parent;
-                int siblingIndex = previous.transform.GetSiblingIndex();
-                next.transform.SetParent(parent, false);
-                next.transform.SetSiblingIndex(siblingIndex);
-                Destroy(previous);
-            }
-            return next;
-        }
-
-        private static string GetGroupTooltip()
-        {
-            return "Choose a shared group for this dock. Groups can be used across all suit types.";
+            NetworkManagerClosed?.Invoke();
         }
 
     }

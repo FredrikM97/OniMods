@@ -16,7 +16,6 @@ namespace SuitNetworks
         private GameObject deleteButton;
         private GameObject renameButton;
         private GameObject defaultButton;
-        private GameObject defaultAccessRow;
         private GameObject detailsButton;
         private GameObject rightActions;
         private GameObject toolbar;
@@ -33,53 +32,18 @@ namespace SuitNetworks
 
         internal PPanel Build()
         {
-            var createButton = new PButton("CreateNetwork")
+            var createButton = CreateButton("CreateNetwork", "New", "Create a group",
+                create, go => this.createButton = go);
+            var deleteButton = CreateButton("DeleteNetwork", "Delete", "Delete the selected group",
+                delete, go => this.deleteButton = go);
+            var renameButton = CreateButton("RenameNetwork", "Rename", "Rename the selected group",
+                rename, go => this.renameButton = go);
+            var detailsButton = CreateButton("GroupDetailsToggle", "Docks",
+                "Show docks assigned to this group", toggleDetails, go => this.detailsButton = go);
+            var defaultButton = CreateButton("NetworkDefaultToggle", "Default: Allow",
+                "Toggle the default access for this group", toggleDefault, go =>
             {
-                Text = "New",
-                ToolTip = "Create a group",
-                Margin = PDialog.BUTTON_MARGIN,
-                DynamicSize = true
-            }.SetKleiPinkStyle().AddOnRealize(go => this.createButton = go);
-            createButton.OnClick += source => create();
-
-            var deleteButton = new PButton("DeleteNetwork")
-            {
-                Text = "Delete",
-                ToolTip = "Delete the selected group",
-                Margin = PDialog.BUTTON_MARGIN,
-                DynamicSize = true
-            }.SetKleiPinkStyle().AddOnRealize(go => this.deleteButton = go);
-            deleteButton.OnClick += source => delete();
-
-            var renameButton = new PButton("RenameNetwork")
-            {
-                Text = "Rename",
-                ToolTip = "Rename the selected group",
-                Margin = PDialog.BUTTON_MARGIN,
-                DynamicSize = true
-            }.SetKleiPinkStyle().AddOnRealize(go => this.renameButton = go);
-            renameButton.OnClick += source => rename();
-
-            var detailsButton = new PButton("GroupDetailsToggle")
-            {
-                Text = "Docks",
-                ToolTip = "Show docks assigned to this group",
-                Margin = PDialog.BUTTON_MARGIN,
-                DynamicSize = true
-            }.SetKleiPinkStyle().AddOnRealize(go => this.detailsButton = go);
-            detailsButton.OnClick += source => toggleDetails();
-
-            var defaultButton = new PButton("NetworkDefaultToggle")
-            {
-                Text = "Default: Allow",
-                ToolTip = "Toggle the default access for this group",
-                Margin = PDialog.BUTTON_MARGIN,
-                DynamicSize = true
-            }.SetKleiPinkStyle().AddOnRealize(go => this.defaultButton = go);
-            defaultButton.OnClick += source => toggleDefault();
-            defaultButton.AddOnRealize(go =>
-            {
-                defaultAccessRow = go;
+                this.defaultButton = go;
                 go.SetActive(false);
             });
 
@@ -128,8 +92,9 @@ namespace SuitNetworks
             SuitNetworkUI.SetFlexWidth(toolbar, 1);
         }
 
-        internal void SetControls(bool hasSelection, bool editing)
+        internal void SetSelection(SuitNetwork network, bool editing)
         {
+            bool hasSelection = network != null;
             if (createButton != null)
                 PButton.SetButtonEnabled(createButton, !editing);
             if (deleteButton != null)
@@ -138,12 +103,10 @@ namespace SuitNetworks
                 PButton.SetButtonEnabled(renameButton, hasSelection && !editing);
             if (detailsButton != null)
                 detailsButton.SetActive(hasSelection);
-        }
-
-        internal void SetDefaultAccessVisible(bool visible)
-        {
-            if (defaultAccessRow != null)
-                defaultAccessRow.SetActive(visible);
+            if (defaultButton != null)
+                defaultButton.SetActive(hasSelection);
+            if (hasSelection)
+                SetDefaultPermission(network.DefaultPermission);
         }
 
         internal void SetDefaultPermission(SuitPermission permission)
@@ -161,6 +124,20 @@ namespace SuitNetworks
                 tooltip.SetSimpleTooltip(showingDocks
                 ? "Return to duplicant access"
                 : "Show docks assigned to this group");
+        }
+
+        private static PButton CreateButton(string name, string text, string tooltip,
+            System.Action onClick, PUIDelegates.OnRealize onRealize)
+        {
+            var button = new PButton(name)
+            {
+                Text = text,
+                ToolTip = tooltip,
+                Margin = PDialog.BUTTON_MARGIN,
+                DynamicSize = true
+            }.SetKleiPinkStyle().AddOnRealize(onRealize);
+            button.OnClick += source => onClick();
+            return button;
         }
 
         private static Transform FindChild(Transform parent, string childName)

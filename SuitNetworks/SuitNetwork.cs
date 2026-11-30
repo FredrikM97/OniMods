@@ -28,10 +28,14 @@ namespace SuitNetworks
 
         public bool IsAllowed(string duplicantId)
         {
-            SuitPermission? overridePermission = null;
+            return SuitNetworkRules.IsAllowed(DefaultPermission, GetOverride(duplicantId));
+        }
+
+        internal SuitPermission? GetOverride(string duplicantId)
+        {
             if (!string.IsNullOrEmpty(duplicantId) && Overrides.TryGetValue(duplicantId, out SuitPermission value))
-                overridePermission = value;
-            return SuitNetworkRules.IsAllowed(DefaultPermission, overridePermission);
+                return value;
+            return null;
         }
     }
 }

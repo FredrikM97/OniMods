@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using PeterHan.PLib.UI;
 using TMPro;
 using UnityEngine;
@@ -7,7 +8,6 @@ namespace SuitNetworks
 {
     internal sealed class SuitNetworkManagerDialog
     {
-        private readonly SuitNetworkScreenModel model;
         private readonly System.Action onClosed;
         private SuitNetworkGroupListView groupListView;
         private SuitNetworkDetailsPanel detailsPanel;
@@ -20,15 +20,15 @@ namespace SuitNetworks
         private GameObject renameField;
         private GameObject dialogWindow;
         private bool showingDocks;
+        private bool renameErrorOpen;
 
-        private SuitNetworkManagerDialog(SuitNetworkScreenModel model, string selectedNetworkId, System.Action onClosed)
+        private SuitNetworkManagerDialog(string selectedNetworkId, System.Action onClosed)
         {
-            this.model = model;
             this.selectedNetworkId = selectedNetworkId;
             this.onClosed = onClosed;
         }
 
-        internal static void Toggle(SuitNetworkScreenModel model, string selectedNetworkId, System.Action onClosed)
+        internal static void Toggle(string selectedNetworkId, System.Action onClosed)
         {
             if (managerOpenOrOpening)
             {
@@ -44,7 +44,7 @@ namespace SuitNetworks
             managerOpenOrOpening = true;
             try
             {
-                new SuitNetworkManagerDialog(model, selectedNetworkId, onClosed).Show();
+                new SuitNetworkManagerDialog(selectedNetworkId, onClosed).Show();
             }
             catch
             {
@@ -61,12 +61,13 @@ namespace SuitNetworks
 
         private void Show()
         {
-            if (string.IsNullOrEmpty(selectedNetworkId) || model.Networks.Count == 0)
-                selectedNetworkId = model.Networks.Count == 0 ? null : model.Networks[0].Id;
+            IReadOnlyList<SuitNetwork> networks = SuitNetworkManager.Instance.Networks;
+            if (string.IsNullOrEmpty(selectedNetworkId) || networks.Count == 0)
+                selectedNetworkId = networks.Count == 0 ? null : networks[0].Id;
 
-            detailsPanel = new SuitNetworkDetailsPanel(model);
+            detailsPanel = new SuitNetworkDetailsPanel();
             groupListView = new SuitNetworkGroupListView(
-                model, SelectNetwork, detailsPanel.GetDockCount,
+                SelectNetwork, detailsPanel.GetDockCounts,
                 go => renameField = go, ConfirmRename, CancelRename);
             PPanel networkListPanel = groupListView.Build();
             var body = new PPanel("ManagerBody")
@@ -106,8 +107,6 @@ namespace SuitNetworks
             dialog.AddButton("done", "Done", null, null, null);
             dialog.DialogClosed = OnDialogClosed;
             dialog.Show();
-            SetRenameControls(false);
-            SetDetailsTab(showingDocks);
             RefreshNetworkList();
             RefreshSelectedNetwork();
         }
@@ -118,12 +117,10 @@ namespace SuitNetworks
             {
                 renamingNetworkId = null;
                 renameField = null;
-                SetRenameControls(false);
                 RefreshNetworkList();
             }
             selectedNetworkId = networkId;
             detailsPanel.ClearFilter();
-            SetRenameControls(false);
             groupListView.UpdateSelection(selectedNetworkId);
             RefreshSelectedNetwork();
         }
@@ -131,21 +128,9 @@ namespace SuitNetworks
         private void RefreshSelectedNetwork()
         {
             SuitNetwork network = SuitNetworkManager.Instance.Get(selectedNetworkId);
-            bool hasNetwork = network != null;
-            if (!hasNetwork)
-            {
-                toolbar.SetDefaultAccessVisible(false);
-                SetRenameControls(false);
-                SetDetailsTab(false);
-                detailsPanel.SetNetwork(null);
-                return;
-            }
-
-            SetRenameControls(renamingNetworkId != null);
-            toolbar.SetDefaultAccessVisible(true);
-            toolbar.SetDefaultPermission(network.DefaultPermission);
-            SetDetailsTab(showingDocks);
-            detailsPanel.SetNetwork(network.Id);
+            toolbar.SetSelection(network, renamingNetworkId != null);
+            SetDetailsTab(network != null && showingDocks);
+            detailsPanel.SetNetwork(network == null ? null : network.Id, showingDocks);
         }
 
         private void SetDetailsTab(bool showDocks)
@@ -158,8 +143,7 @@ namespace SuitNetworks
         private void ToggleDetailsView()
         {
             SetDetailsTab(!showingDocks);
-            if (showingDocks)
-                RefreshStations();
+            detailsPanel.RefreshVisibleTab(showingDocks);
         }
 
         private void ToggleDefaultPermission()
@@ -167,19 +151,9 @@ namespace SuitNetworks
             SuitNetwork network = SuitNetworkManager.Instance.Get(selectedNetworkId);
             if (network == null)
                 return;
-            SetDefaultPermission(network.DefaultPermission == SuitPermission.Allow
+            SuitNetworkManager.Instance.SetDefaultPermission(network.Id, network.DefaultPermission == SuitPermission.Allow
                 ? SuitPermission.Disallow
                 : SuitPermission.Allow);
-        }
-
-        private void SetDefaultPermission(SuitPermission permission)
-        {
-            if (string.IsNullOrEmpty(selectedNetworkId))
-                return;
-            model.SetDefaultPermission(selectedNetworkId, permission);
-            SuitNetwork network = SuitNetworkManager.Instance.Get(selectedNetworkId);
-            if (network == null)
-                return;
             toolbar.SetDefaultPermission(network.DefaultPermission);
             detailsPanel.UpdateDefaultPermission(network);
         }
@@ -190,7 +164,7 @@ namespace SuitNetworks
                 return;
             renamingNetworkId = selectedNetworkId;
             RefreshNetworkList();
-            SetRenameControls(true);
+            toolbar.SetSelection(SuitNetworkManager.Instance.Get(selectedNetworkId), true);
             FocusRenameField();
         }
 
@@ -212,38 +186,51 @@ namespace SuitNetworks
                 return;
             renamingNetworkId = null;
             renameField = null;
-            SetRenameControls(false);
+            toolbar.SetSelection(SuitNetworkManager.Instance.Get(selectedNetworkId), false);
             RefreshNetworkList();
         }
 
         private void ConfirmRename()
         {
-            if (renamingNetworkId == null)
+            if (renamingNetworkId == null || renameErrorOpen)
                 return;
-            string name = PTextField.GetText(renameField);
-            model.RenameNetwork(renamingNetworkId, name);
-            renamingNetworkId = null;
-            renameField = null;
-            SetRenameControls(false);
-            RefreshNetworkList();
-            RefreshSelectedNetwork();
+            if (!SuitNetworkManager.Instance.TryRename(renamingNetworkId, PTextField.GetText(renameField),
+                out string error))
+            {
+                ShowRenameError(error);
+                return;
+            }
+            CancelRename();
         }
 
-        private void SetRenameControls(bool editing)
+        private void ShowRenameError(string message)
         {
-            bool hasSelection = SuitNetworkManager.Instance.Get(selectedNetworkId) != null;
-            toolbar.SetControls(hasSelection, editing);
+            renameErrorOpen = true;
+            var error = new PDialog("InvalidSuitGroupName")
+            {
+                Title = "Invalid group name",
+                Parent = PDialog.GetParentObject(),
+                Size = new Vector2(460, 220),
+                MaxSize = new Vector2(620, 360)
+            };
+            error.Body.AddChild(new PLabel("RenameErrorMessage")
+            {
+                Text = message,
+                FlexSize = new Vector2(1, 0)
+            });
+            error.AddButton("ok", "OK", null, null, null);
+            error.DialogClosed = _ =>
+            {
+                renameErrorOpen = false;
+                FocusRenameField();
+            };
+            error.Show();
         }
 
         private void RefreshNetworkList()
         {
             if (groupListView != null)
                 groupListView.Refresh(selectedNetworkId, renamingNetworkId);
-        }
-
-        private void RefreshStations()
-        {
-            detailsPanel.RefreshDocks(selectedNetworkId);
         }
 
         private void OnDialogClosed(string action)
@@ -261,7 +248,7 @@ namespace SuitNetworks
             if (renamingNetworkId != null)
                 return;
 
-            SuitNetwork created = model.CreateNetwork("Suit Group");
+            SuitNetwork created = SuitNetworkManager.Instance.Create("Suit Group");
             selectedNetworkId = created.Id;
             detailsPanel.ClearFilter();
             renamingNetworkId = created.Id;
@@ -305,12 +292,12 @@ namespace SuitNetworks
             {
                 if (key == "confirm")
                 {
-                    model.DeleteNetwork(networkId);
+                    SuitNetworkManager.Instance.Delete(networkId);
                     renamingNetworkId = null;
                     renameField = null;
-                    selectedNetworkId = model.Networks.Count == 0 ? null : model.Networks[0].Id;
+                    IReadOnlyList<SuitNetwork> networks = SuitNetworkManager.Instance.Networks;
+                    selectedNetworkId = networks.Count == 0 ? null : networks[0].Id;
                     detailsPanel.ClearFilter();
-                    SetRenameControls(false);
                     RefreshNetworkList();
                     RefreshSelectedNetwork();
                 }

@@ -11,23 +11,9 @@ namespace SuitNetworks
     {
         internal static void AddPanelFrame(GameObject panel)
         {
-            var frame = new GameObject("SuitNetworksPanelFrame",
-                typeof(RectTransform), typeof(Image), typeof(Outline), typeof(LayoutElement));
-            frame.transform.SetParent(panel.transform, false);
-            frame.transform.SetAsFirstSibling();
-
-            RectTransform rect = frame.GetComponent<RectTransform>();
-            rect.anchorMin = Vector2.zero;
-            rect.anchorMax = Vector2.one;
-            rect.offsetMin = Vector2.zero;
-            rect.offsetMax = Vector2.zero;
-
-            frame.GetComponent<LayoutElement>().ignoreLayout = true;
-            Image image = frame.GetComponent<Image>();
-            image.color = new Color32(39, 44, 60, 245);
-            image.raycastTarget = false;
-
-            Outline outline = frame.GetComponent<Outline>();
+            Image image = AddBackground(panel, "SuitNetworksPanelFrame",
+                new Color32(39, 44, 60, 245), false);
+            Outline outline = image.gameObject.AddComponent<Outline>();
             outline.effectColor = new Color32(82, 92, 116, 255);
             outline.effectDistance = new Vector2(1, -1);
             outline.useGraphicAlpha = false;
@@ -60,9 +46,16 @@ namespace SuitNetworks
 
         internal static Image AddDoorStyleRowBackground(GameObject row, bool alternate)
         {
-            var background = new GameObject("SuitNetworksRowBackground",
+            return AddBackground(row, "SuitNetworksRowBackground", alternate
+                ? new Color32(160, 172, 187, 255)
+                : new Color32(174, 184, 197, 255), true);
+        }
+
+        private static Image AddBackground(GameObject parent, string name, Color color, bool raycastTarget)
+        {
+            var background = new GameObject(name,
                 typeof(RectTransform), typeof(Image), typeof(LayoutElement));
-            background.transform.SetParent(row.transform, false);
+            background.transform.SetParent(parent.transform, false);
             background.transform.SetAsFirstSibling();
 
             RectTransform rect = background.GetComponent<RectTransform>();
@@ -73,10 +66,8 @@ namespace SuitNetworks
 
             background.GetComponent<LayoutElement>().ignoreLayout = true;
             Image image = background.GetComponent<Image>();
-            image.color = alternate
-                ? new Color32(160, 172, 187, 255)
-                : new Color32(174, 184, 197, 255);
-            image.raycastTarget = true;
+            image.color = color;
+            image.raycastTarget = raycastTarget;
             return image;
         }
 

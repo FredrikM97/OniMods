@@ -10,9 +10,8 @@ namespace SuitNetworks
     {
         private const float GroupRowHeight = 44;
 
-        private readonly SuitNetworkScreenModel model;
         private readonly System.Action<string> onSelected;
-        private readonly System.Func<string, int> getStationCount;
+        private readonly System.Func<Dictionary<string, int>> getStationCounts;
         private readonly System.Action<GameObject> onRenameFieldCreated;
         private readonly System.Action onRenameSubmitted;
         private readonly System.Action onRenameCancelled;
@@ -22,14 +21,13 @@ namespace SuitNetworks
         private static ColorStyleSetting selectedRowStyle;
         private GameObject listContents;
 
-        internal SuitNetworkGroupListView(SuitNetworkScreenModel model,
-            System.Action<string> onSelected, System.Func<string, int> getStationCount,
+        internal SuitNetworkGroupListView(System.Action<string> onSelected,
+            System.Func<Dictionary<string, int>> getStationCounts,
             System.Action<GameObject> onRenameFieldCreated, System.Action onRenameSubmitted,
             System.Action onRenameCancelled)
         {
-            this.model = model;
             this.onSelected = onSelected;
-            this.getStationCount = getStationCount;
+            this.getStationCounts = getStationCounts;
             this.onRenameFieldCreated = onRenameFieldCreated;
             this.onRenameSubmitted = onRenameSubmitted;
             this.onRenameCancelled = onRenameCancelled;
@@ -78,8 +76,16 @@ namespace SuitNetworks
 
             SuitNetworkUI.ClearRows(rows);
             rowsById.Clear();
-            foreach (SuitNetwork network in model.Networks)
-                AddRow(network, selectedId, renamingId);
+            IReadOnlyList<SuitNetwork> networks = SuitNetworkManager.Instance.Networks;
+            if (networks.Count > 0)
+            {
+                Dictionary<string, int> stationCounts = getStationCounts();
+                foreach (SuitNetwork network in networks)
+                {
+                    stationCounts.TryGetValue(network.Id, out int count);
+                    AddRow(network, renamingId, count);
+                }
+            }
             if (rows.Count == 0)
                 SuitNetworkUI.AddMessage(listContents, rows, "No groups yet.");
             UpdateSelection(selectedId);
@@ -99,7 +105,7 @@ namespace SuitNetworks
             }
         }
 
-        private void AddRow(SuitNetwork network, string selectedId, string renamingId)
+        private void AddRow(SuitNetwork network, string renamingId, int stationCount)
         {
             GameObject rowObject;
             if (network.Id == renamingId)
@@ -134,7 +140,7 @@ namespace SuitNetworks
             {
                 var row = new PButton("Network_" + network.Id)
                 {
-                    Text = GetRowText(network),
+                    Text = network.Name + " (" + stationCount + (stationCount == 1 ? " dock)" : " docks)"),
                     FlexSize = new Vector2(1, 0)
                 };
                 row.SetKleiBlueStyle();
@@ -169,12 +175,6 @@ namespace SuitNetworks
                 selectedRowStyle.disabledhoverColor = new Color32(68, 145, 159, 255);
             }
             return selectedRowStyle;
-        }
-
-        private string GetRowText(SuitNetwork network)
-        {
-            int count = getStationCount(network.Id);
-            return network.Name + " (" + count + (count == 1 ? " dock)" : " docks)");
         }
 
         internal sealed class SuitNetworkRenameEscapeHandler : MonoBehaviour

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace SuitNetworks
@@ -51,6 +52,23 @@ namespace SuitNetworks
         public static bool NetworksMatch(string source, string destination)
         {
             return string.Equals(NormalizeNetwork(source), NormalizeNetwork(destination), StringComparison.Ordinal);
+        }
+
+        internal static bool RequiresReturnVacancy(bool checkpointRequiresVacancy)
+        {
+            return checkpointRequiresVacancy || !SuitNetworksOptions.AllowGroupedSuitDrops;
+        }
+
+        internal static SuitLocker FindReturnLocker(IList<SuitLocker> lockers,
+            SuitNetworkAssociation association, bool requireVacancy = true)
+        {
+            foreach (SuitLocker locker in lockers)
+            {
+                if (locker != null && (!requireVacancy || locker.CanDropOffSuit()) &&
+                    (association == null || association.CanReturnTo(locker.GetComponent<SuitDockAssignment>())))
+                    return locker;
+            }
+            return null;
         }
 
         public static bool IsAllowed(SuitPermission defaultPermission, SuitPermission? overridePermission)

@@ -16,8 +16,12 @@
     <Compile Include="../../SuitNetworks/SuitNetworkRules.cs" Link="Production/SuitNetworkRules.cs" />
     <Compile Include="../../SuitNetworks/SuitNetwork.cs" Link="Production/SuitNetwork.cs" />
     <Compile Include="../../SuitNetworks/SuitNetworkManager.cs" Link="Production/SuitNetworkManager.cs" />
+    <Compile Include="../../SuitNetworks/SuitWorldData.cs" Link="Production/SuitWorldData.cs" />
     <Compile Include="../../SuitNetworks/SuitNetworkAssociation.cs" Link="Production/SuitNetworkAssociation.cs" />
+    <Compile Include="../../SuitNetworks/SuitNetworkReturnPatches.cs" Link="Production/SuitNetworkReturnPatches.cs" />
+    <Compile Include="../../SuitNetworks/SuitNetworkNavigation.cs" Link="Production/SuitNetworkNavigation.cs" />
+    <Compile Include="../../SuitNetworks/SuitNetworkNavigationPatches.cs" Link="Production/SuitNetworkNavigationPatches.cs" />
+    <Compile Include="../../SuitNetworks/SuitNetworksOptions.cs" Link="Production/SuitNetworksOptions.cs" />
     <Compile Include="../../SuitNetworks/SuitDockAssignment.cs" Link="Production/SuitDockAssignment.cs" />
-    <Compile Include="../../SuitNetworks/UI/SuitNetworkScreenModel.cs" Link="Production/SuitNetworkScreenModel.cs" />
   </ItemGroup>
 </Project>

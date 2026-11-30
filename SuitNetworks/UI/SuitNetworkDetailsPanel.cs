@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using PeterHan.PLib.UI;
 using UnityEngine;
 using UnityEngine.UI;
@@ -6,17 +7,14 @@ namespace SuitNetworks
 {
     internal sealed class SuitNetworkDetailsPanel
     {
-        private readonly SuitNetworkDuplicantAccessView duplicants;
+        private readonly SuitNetworkDuplicantAccessView duplicants = new SuitNetworkDuplicantAccessView();
         private readonly SuitNetworkDockListView docks = new SuitNetworkDockListView();
 
         private GameObject emptyMessage;
         private GameObject detailsContent;
         private GameObject panelRoot;
-
-        internal SuitNetworkDetailsPanel(SuitNetworkScreenModel model)
-        {
-            duplicants = new SuitNetworkDuplicantAccessView(model);
-        }
+        private string networkId;
+        private bool duplicantsDirty;
 
         internal PPanel Build()
         {
@@ -52,18 +50,19 @@ namespace SuitNetworks
              .AddOnRealize(AddPanelFrame);
         }
 
-        internal void SetNetwork(string networkId)
+        internal void SetNetwork(string selectedNetworkId, bool showingDocks)
         {
-            SuitNetwork network = SuitNetworkManager.Instance.Get(networkId);
+            SuitNetwork network = SuitNetworkManager.Instance.Get(selectedNetworkId);
             bool hasNetwork = network != null;
+            networkId = hasNetwork ? network.Id : null;
+            duplicantsDirty = true;
             if (emptyMessage != null)
                 emptyMessage.SetActive(!hasNetwork);
             if (detailsContent != null)
                 detailsContent.SetActive(hasNetwork);
 
             if (hasNetwork)
-                duplicants.Refresh(network.Id);
-            docks.Refresh(networkId);
+                RefreshVisibleTab(showingDocks);
         }
 
         internal void SetTab(bool showingDocks)
@@ -79,9 +78,17 @@ namespace SuitNetworks
                 forwarder.SetScrollTarget(showingDocks ? docks.ScrollRect : duplicants.ScrollRect);
         }
 
-        internal void RefreshDocks(string networkId)
+        internal void RefreshVisibleTab(bool showingDocks)
         {
-            docks.Refresh(networkId);
+            if (networkId == null)
+                return;
+            if (showingDocks)
+                docks.Refresh(networkId);
+            else if (duplicantsDirty)
+            {
+                duplicants.Refresh(networkId);
+                duplicantsDirty = false;
+            }
         }
 
         internal void ClearFilter()
@@ -91,12 +98,13 @@ namespace SuitNetworks
 
         internal void UpdateDefaultPermission(SuitNetwork network)
         {
-            duplicants.UpdateDefaultPermission(network);
+            if (!duplicantsDirty)
+                duplicants.UpdateDefaultPermission(network);
         }
 
-        internal int GetDockCount(string networkId)
+        internal Dictionary<string, int> GetDockCounts()
         {
-            return docks.GetStationCount(networkId);
+            return docks.GetStationCounts();
         }
 
         private void AddPanelFrame(GameObject panel)

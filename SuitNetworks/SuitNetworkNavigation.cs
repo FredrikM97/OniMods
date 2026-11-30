@@ -1,0 +1,144 @@
+using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Threading;
+
+namespace SuitNetworks
+{
+    internal static class SuitNetworkNavigation
+    {
+        private static int mainThreadId;
+        // Published permission snapshots are immutable, just like the dock arrays.
+        private static volatile Dictionary<string, GroupAccess> groups =
+            new Dictionary<string, GroupAccess>(StringComparer.Ordinal);
+
+        private sealed class GroupAccess
+        {
+            private readonly SuitPermission defaultPermission;
+            private readonly Dictionary<int, SuitPermission> overrides = new Dictionary<int, SuitPermission>();
+
+            internal GroupAccess(SuitNetwork group)
+            {
+                defaultPermission = group.DefaultPermission;
+                foreach (var entry in group.Overrides)
+                {
+                    if (int.TryParse(entry.Key, NumberStyles.None, CultureInfo.InvariantCulture, out int id) &&
+                        SuitNetworkRules.GetDuplicantId(id) == entry.Key)
+                        overrides.Add(id, entry.Value);
+                }
+            }
+
+            internal bool IsAllowed(int duplicantId)
+            {
+                return SuitNetworkRules.IsAllowed(defaultPermission,
+                    overrides.TryGetValue(duplicantId, out SuitPermission value) ? value : (SuitPermission?)null);
+            }
+        }
+
+        internal static bool HasGroups { get { return groups.Count != 0; } }
+
+        internal static bool ShouldUpdateDocks
+        {
+            get
+            {
+                return Thread.CurrentThread.ManagedThreadId == mainThreadId && HasGroups;
+            }
+        }
+
+        internal static void BeginWorld()
+        {
+            mainThreadId = Thread.CurrentThread.ManagedThreadId;
+        }
+
+        private static readonly ConcurrentDictionary<int, (string SuitType, string GroupId)> pickups =
+            new ConcurrentDictionary<int, (string, string)>();
+        private static readonly ConcurrentDictionary<int,
+            (string SuitType, string GroupId, bool Available, bool HasUsableSuit)[]> docks =
+            new ConcurrentDictionary<int, (string, string, bool, bool)[]>();
+
+        internal static void RecordPickup(int duplicantId, string suitType, string groupId)
+        {
+            if (groupId == null)
+                ForgetPickup(duplicantId);
+            else
+                pickups[duplicantId] = (suitType, groupId);
+        }
+
+        internal static void ForgetPickup(int duplicantId)
+        {
+            pickups.TryRemove(duplicantId, out _);
+        }
+
+        internal static bool CanPickUpAt(int duplicantId, int cell)
+        {
+            if (!docks.TryGetValue(cell, out var attached))
+                return false;
+
+            var permissions = groups;
+            foreach (var dock in attached)
+            {
+                if (dock.HasUsableSuit && (dock.GroupId == null ||
+                    !permissions.TryGetValue(dock.GroupId, out GroupAccess group) || group.IsAllowed(duplicantId)))
+                    return true;
+            }
+            return false;
+        }
+
+        internal static bool CanReturnAt(int duplicantId, int cell, bool checkpointRequiresVacancy)
+        {
+            if (!pickups.TryGetValue(duplicantId, out var pickup) ||
+                !groups.ContainsKey(pickup.GroupId))
+                return true;
+            if (!docks.TryGetValue(cell, out var attached))
+                return false;
+
+            bool requireVacancy = SuitNetworkRules.RequiresReturnVacancy(checkpointRequiresVacancy);
+            foreach (var dock in attached)
+            {
+                if (dock.SuitType == pickup.SuitType && dock.GroupId == pickup.GroupId &&
+                    (!requireVacancy || dock.Available))
+                    return true;
+            }
+            return false;
+        }
+
+        // Published arrays are immutable: pathfinding reads them from worker threads.
+        internal static void UpdateDocks(int cell,
+            IList<(string SuitType, string GroupId, bool Available, bool HasUsableSuit)> attached)
+        {
+            if (docks.TryGetValue(cell, out var previous) && previous.Length == attached.Count)
+            {
+                int index = 0;
+                while (index < previous.Length && previous[index] == attached[index])
+                    index++;
+                if (index == previous.Length)
+                    return;
+            }
+            var snapshot = new (string, string, bool, bool)[attached.Count];
+            attached.CopyTo(snapshot, 0);
+            docks[cell] = snapshot;
+        }
+
+        internal static void RemoveMarker(int cell)
+        {
+            docks.TryRemove(cell, out _);
+        }
+
+        // Publish permissions independently of duplicant restoration: either can load first.
+        internal static void SetGroups(IEnumerable<SuitNetwork> networks)
+        {
+            var snapshot = new Dictionary<string, GroupAccess>(StringComparer.Ordinal);
+            foreach (SuitNetwork group in networks)
+                snapshot.Add(group.Id, new GroupAccess(group));
+            groups = snapshot;
+        }
+
+        internal static void Clear()
+        {
+            pickups.Clear();
+            docks.Clear();
+            groups = new Dictionary<string, GroupAccess>(StringComparer.Ordinal);
+        }
+    }
+}

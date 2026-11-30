@@ -8,7 +8,7 @@ namespace SuitNetworks
 {
     internal sealed class SuitNetworkDockListView
     {
-        private sealed class StationEntry
+        private struct StationEntry
         {
             internal string WorldName;
             internal string SuitType;
@@ -18,6 +18,9 @@ namespace SuitNetworks
         }
 
         private readonly List<GameObject> rows = new List<GameObject>();
+        private readonly Dictionary<string, int> stationCounts = new Dictionary<string, int>(StringComparer.Ordinal);
+        private int countsRevision = -1;
+        private List<StationEntry> stations;
         private GameObject listContents;
         private ScrollRect scrollRect;
 
@@ -72,13 +75,17 @@ namespace SuitNetworks
 
         internal void Refresh(string networkId)
         {
-            SuitNetworkUI.ClearRows(rows);
             if (listContents == null)
                 return;
 
-            List<StationEntry> stations = string.IsNullOrEmpty(networkId)
+            List<StationEntry> updated = string.IsNullOrEmpty(networkId)
                 ? new List<StationEntry>()
                 : GetStations(networkId);
+            if (StationsMatch(updated))
+                return;
+
+            SuitNetworkUI.ClearRows(rows);
+            stations = updated;
             if (stations.Count == 0)
             {
                 SuitNetworkUI.AddMessage(
@@ -91,7 +98,8 @@ namespace SuitNetworks
                 var row = new PButton("Station_" + station.WorldName + "_" + station.SuitType +
                     "_" + station.X + "_" + station.Y)
                 {
-                    Text = station.SuitType + " dock (" + station.X + ", " + station.Y + ")",
+                    Text = station.WorldName + ": " + station.SuitType +
+                        " dock (" + station.X + ", " + station.Y + ")",
                     ToolTip = "Center the camera on this dock",
                     FlexSize = new Vector2(1, 0)
                 }.SetKleiBlueStyle();
@@ -100,9 +108,39 @@ namespace SuitNetworks
             }
         }
 
-        internal int GetStationCount(string networkId)
+        internal Dictionary<string, int> GetStationCounts()
         {
-            return GetStations(networkId).Count;
+            if (ClusterManager.Instance == null || Grid.WorldIdx == null)
+                return new Dictionary<string, int>(StringComparer.Ordinal);
+            if (countsRevision == SuitDockAssignment.Revision)
+                return stationCounts;
+
+            stationCounts.Clear();
+            foreach (SuitDockAssignment assignment in SuitDockAssignment.SpawnedDocks)
+            {
+                if (!TryGetStation(assignment, null, out string groupId, out _, out _))
+                    continue;
+
+                stationCounts.TryGetValue(groupId, out int count);
+                stationCounts[groupId] = count + 1;
+            }
+            countsRevision = SuitDockAssignment.Revision;
+            return stationCounts;
+        }
+
+        private bool StationsMatch(List<StationEntry> updated)
+        {
+            if (stations == null || stations.Count != updated.Count)
+                return false;
+            for (int i = 0; i < stations.Count; i++)
+            {
+                StationEntry previous = stations[i];
+                StationEntry current = updated[i];
+                if (previous.WorldName != current.WorldName || previous.SuitType != current.SuitType ||
+                    previous.X != current.X || previous.Y != current.Y || previous.Position != current.Position)
+                    return false;
+            }
+            return true;
         }
 
         private void SetupScrollPane(GameObject scrollPane)
@@ -127,27 +165,14 @@ namespace SuitNetworks
             if (ClusterManager.Instance == null || Grid.WorldIdx == null)
                 return stations;
 
-            for (int i = 0; i < Components.BuildingCompletes.Count; i++)
+            foreach (SuitDockAssignment assignment in SuitDockAssignment.SpawnedDocks)
             {
-                BuildingComplete building = Components.BuildingCompletes[i];
-                if (building == null || building.GetComponent<SuitLocker>() == null)
-                    continue;
-                SuitDockAssignment assignment = building.GetComponent<SuitDockAssignment>();
-                if (assignment == null || assignment.GroupId != networkId)
-                    continue;
-
-                int cell = Grid.PosToCell(building.gameObject);
-                if (cell < 0 || cell >= Grid.WorldIdx.Length)
-                    continue;
-                int worldId = Grid.WorldIdx[cell];
-                if (worldId == byte.MaxValue)
+                if (!TryGetStation(assignment, networkId, out _,
+                    out WorldContainer world, out int cell))
                     continue;
                 Grid.CellToXY(cell, out int x, out int y);
-                WorldContainer world = ClusterManager.Instance.GetWorld(worldId);
-                if (world == null)
-                    continue;
                 AsteroidGridEntity asteroid = world.GetComponent<AsteroidGridEntity>();
-                string worldName = asteroid == null ? "World " + worldId : asteroid.Name;
+                string worldName = asteroid == null ? "World " + Grid.WorldIdx[cell] : asteroid.Name;
                 x -= world.WorldOffset.x;
                 y -= world.WorldOffset.y;
                 stations.Add(new StationEntry
@@ -156,7 +181,7 @@ namespace SuitNetworks
                     SuitType = assignment.SuitType,
                     X = x,
                     Y = y,
-                    Position = building.transform.position
+                    Position = assignment.transform.position
                 });
             }
             stations.Sort((left, right) =>
@@ -169,6 +194,29 @@ namespace SuitNetworks
                 return byX != 0 ? byX : left.Y.CompareTo(right.Y);
             });
             return stations;
+        }
+
+        private static bool TryGetStation(SuitDockAssignment assignment, string networkId,
+            out string groupId, out WorldContainer world, out int cell)
+        {
+            groupId = null;
+            world = null;
+            cell = Grid.InvalidCell;
+            if (assignment == null)
+                return false;
+            groupId = assignment.GroupId;
+            if (groupId == null || (networkId != null && groupId != networkId) ||
+                assignment.GetComponent<SuitLocker>() == null)
+                return false;
+
+            cell = Grid.PosToCell(assignment.gameObject);
+            if (cell < 0 || cell >= Grid.WorldIdx.Length)
+                return false;
+            int worldId = Grid.WorldIdx[cell];
+            if (worldId == byte.MaxValue)
+                return false;
+            world = ClusterManager.Instance.GetWorld(worldId);
+            return world != null;
         }
     }
 }

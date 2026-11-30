@@ -9,18 +9,24 @@ namespace SuitNetworks
 {
     internal sealed class SuitNetworkDuplicantAccessView
     {
+        private sealed class DuplicantRow
+        {
+            internal string Id;
+            internal string Name;
+            internal MinionAssignablesProxy Identity;
+            internal GameObject Target;
+            internal GameObject Root;
+            internal GameObject NameCell;
+            internal GameObject AccessSource;
+            internal GameObject AccessButton;
+        }
+
         private const float AccessColumnWidth = 112;
         private const float IconColumnWidth = 54;
         private const float RowHeight = 52;
 
-        private readonly SuitNetworkScreenModel model;
         private readonly List<GameObject> rows = new List<GameObject>();
-        private readonly Dictionary<string, GameObject> rowsById = new Dictionary<string, GameObject>();
-        private readonly Dictionary<string, GameObject> nameCellsById = new Dictionary<string, GameObject>();
-        private readonly Dictionary<string, GameObject> accessSourceCellsById =
-            new Dictionary<string, GameObject>();
-        private readonly Dictionary<string, GameObject> accessCellsById = new Dictionary<string, GameObject>();
-        private readonly Dictionary<string, string> namesById = new Dictionary<string, string>();
+        private readonly List<DuplicantRow> roster = new List<DuplicantRow>();
         private readonly List<CrewPortrait> portraits = new List<CrewPortrait>();
 
         private static CrewPortrait crewPortraitPrefab;
@@ -35,11 +41,7 @@ namespace SuitNetworks
         private string networkId;
         private string filter = "";
         private bool portraitsUnavailable;
-
-        internal SuitNetworkDuplicantAccessView(SuitNetworkScreenModel model)
-        {
-            this.model = model;
-        }
+        private bool rosterInitialized;
 
         internal GameObject Section { get; private set; }
         internal ScrollRect ScrollRect { get { return scrollRect; } }
@@ -134,6 +136,8 @@ namespace SuitNetworks
 
         internal void ClearFilter()
         {
+            if (filter.Length == 0)
+                return;
             filter = "";
             SuitNetworkUI.SetNameFieldText(searchField, "");
             ApplyFilter();
@@ -142,18 +146,24 @@ namespace SuitNetworks
         internal void Refresh(string selectedNetworkId)
         {
             networkId = selectedNetworkId;
+            SuitNetwork network = SuitNetworkManager.Instance.Get(networkId);
+            List<MinionAssignablesProxy> identities = network == null || listContents == null
+                ? null
+                : new List<MinionAssignablesProxy>(Components.MinionAssignablesProxy.Items);
+            if (identities != null && rosterInitialized && RosterMatches(identities))
+            {
+                UpdateDefaultPermission(network);
+                return;
+            }
+
             SuitNetworkUI.ClearRows(rows);
-            rowsById.Clear();
-            nameCellsById.Clear();
-            accessSourceCellsById.Clear();
-            accessCellsById.Clear();
-            namesById.Clear();
+            roster.Clear();
             portraits.Clear();
             emptyMessage = null;
             portraitsUnavailable = false;
+            rosterInitialized = false;
 
-            SuitNetwork network = SuitNetworkManager.Instance.Get(networkId);
-            if (network == null || listContents == null)
+            if (identities == null)
             {
                 portraitViewport?.SetPortraits(portraits);
                 return;
@@ -168,26 +178,47 @@ namespace SuitNetworks
                 return;
             }
 
-            int count = 0;
-            var identities = new List<MinionAssignablesProxy>(Components.MinionAssignablesProxy.Items);
             foreach (MinionAssignablesProxy identity in identities)
             {
                 if (identity == null)
                     continue;
                 string name = identity.GetProperName() ?? "";
-                string duplicantId = GetDuplicantId(identity);
+                string duplicantId = GetDuplicantId(identity, out GameObject target);
                 if (duplicantId == null)
                     continue;
 
-                SuitPermission? permission = model.GetDuplicantPermission(network.Id, duplicantId);
-                AddDuplicantRow(portraitPrefab, identity, name, network, duplicantId, permission);
-                count++;
+                SuitPermission? permission = network.GetOverride(duplicantId);
+                roster.Add(AddDuplicantRow(portraitPrefab, identity, target, name, network,
+                    duplicantId, permission));
             }
-            if (count == 0)
+            if (roster.Count == 0)
                 AddEmptyMessage("No living duplicants available.");
             else
                 ApplyFilter();
             portraitViewport?.SetPortraits(portraits);
+            rosterInitialized = true;
+        }
+
+        private bool RosterMatches(List<MinionAssignablesProxy> identities)
+        {
+            int index = 0;
+            foreach (MinionAssignablesProxy identity in identities)
+            {
+                if (identity == null)
+                    continue;
+                string name = identity.GetProperName() ?? "";
+                string duplicantId = GetDuplicantId(identity, out GameObject target);
+                if (duplicantId == null)
+                    continue;
+                if (index >= roster.Count)
+                    return false;
+                DuplicantRow previous = roster[index];
+                if (previous.Id != duplicantId || previous.Name != name ||
+                    !ReferenceEquals(previous.Identity, identity) || previous.Target != target)
+                    return false;
+                index++;
+            }
+            return index == roster.Count;
         }
 
         internal void UpdateDefaultPermission(SuitNetwork network)
@@ -195,18 +226,9 @@ namespace SuitNetworks
             if (network == null)
                 return;
 
-            foreach (KeyValuePair<string, GameObject> row in rowsById)
-            {
-                SuitPermission? overridePermission =
-                    model.GetDuplicantPermission(network.Id, row.Key);
-                string text = GetAccessText(overridePermission, network.DefaultPermission);
-                string source = GetAccessSourceText(overridePermission, network.DefaultPermission);
-                string tooltip = GetPermissionTooltip(overridePermission, network.DefaultPermission);
-                SuitNetworkUI.SetButtonText(accessCellsById[row.Key], text);
-                SuitNetworkUI.SetButtonText(accessSourceCellsById[row.Key], source);
-                SetTooltip(nameCellsById[row.Key], tooltip);
-                SetTooltip(accessCellsById[row.Key], tooltip);
-            }
+            foreach (DuplicantRow row in roster)
+                UpdatePermission(row, network.GetOverride(row.Id),
+                    network.DefaultPermission);
         }
 
         private void OnFilterChanged(string text)
@@ -221,22 +243,29 @@ namespace SuitNetworks
                 return;
 
             int matches = 0;
-            foreach (KeyValuePair<string, GameObject> row in rowsById)
+            bool emptyFilter = string.IsNullOrWhiteSpace(filter);
+            bool visibilityChanged = false;
+            foreach (DuplicantRow row in roster)
             {
-                bool visible = string.IsNullOrWhiteSpace(filter) ||
-                    namesById[row.Key].IndexOf(filter, StringComparison.OrdinalIgnoreCase) >= 0;
-                row.Value.SetActive(visible);
+                bool visible = emptyFilter ||
+                    row.Name.IndexOf(filter, StringComparison.OrdinalIgnoreCase) >= 0;
+                if (row.Root.activeSelf != visible)
+                {
+                    row.Root.SetActive(visible);
+                    visibilityChanged = true;
+                }
                 if (visible)
                     matches++;
             }
 
             if (matches == 0)
-                AddEmptyMessage(string.IsNullOrWhiteSpace(filter)
+                AddEmptyMessage(emptyFilter
                     ? "No living duplicants available."
                     : "No duplicants match this search.");
             else if (emptyMessage != null)
                 emptyMessage.SetActive(false);
-            portraitViewport?.MarkDirty();
+            if (visibilityChanged)
+                portraitViewport?.MarkDirty();
         }
 
         private void SetupScrollPane(GameObject scrollPane)
@@ -251,12 +280,16 @@ namespace SuitNetworks
             portraitViewport.Initialize(scrollRect);
         }
 
-        private void AddDuplicantRow(CrewPortrait portraitPrefab, MinionAssignablesProxy identity,
-            string name, SuitNetwork network, string duplicantId, SuitPermission? permission)
+        private DuplicantRow AddDuplicantRow(CrewPortrait portraitPrefab, MinionAssignablesProxy identity,
+            GameObject target, string name, SuitNetwork network, string duplicantId, SuitPermission? permission)
         {
-            GameObject nameCellObject = null;
-            GameObject accessSourceObject = null;
-            GameObject accessButtonObject = null;
+            var row = new DuplicantRow
+            {
+                Id = duplicantId,
+                Name = name,
+                Identity = identity,
+                Target = target
+            };
             var nameLabel = new PLabel("DuplicantName_" + duplicantId)
             {
                 Text = name,
@@ -279,7 +312,7 @@ namespace SuitNetworks
                 FlexSize = new Vector2(1, 0)
             }.AddOnRealize(go =>
             {
-                accessSourceObject = go;
+                row.AccessSource = go;
                 TMP_Text text = go.GetComponentInChildren<TMP_Text>();
                 if (text != null)
                 {
@@ -295,7 +328,7 @@ namespace SuitNetworks
                 Margin = new RectOffset((int)IconColumnWidth, 0, 0, 0),
                 FlexSize = new Vector2(1, 0)
             }.AddChild(nameLabel).AddChild(accessSourceLabel)
-             .AddOnRealize(go => nameCellObject = go);
+             .AddOnRealize(go => row.NameCell = go);
             var accessButton = new PButton("DuplicantAccess_" + duplicantId)
             {
                 Text = GetAccessText(permission, network.DefaultPermission),
@@ -307,11 +340,10 @@ namespace SuitNetworks
                 FlexSize = Vector2.zero
             }.AddOnRealize(go =>
             {
-                accessButtonObject = go;
+                row.AccessButton = go;
                 SetFixedWidth(go, AccessColumnWidth);
             });
-            accessButton.OnClick += source => CyclePermission(
-                network.Id, duplicantId, nameCellObject, accessSourceObject, accessButtonObject);
+            accessButton.OnClick += source => CyclePermission(duplicantId, row);
 
             GameObject rowObject = new PPanel("Duplicant_" + duplicantId)
             {
@@ -322,6 +354,7 @@ namespace SuitNetworks
             }.AddChild(nameCell).AddChild(accessButton)
              .AddOnRealize(go => SuitNetworkUI.SetFixedHeight(go, RowHeight))
              .Build();
+            row.Root = rowObject;
             CrewPortrait portrait = Util.KInstantiateUI<CrewPortrait>(
                 portraitPrefab.gameObject, rowObject, false);
             portrait.SetIdentityObject(identity, false);
@@ -343,33 +376,30 @@ namespace SuitNetworks
             Button rowButton = rowObject.AddComponent<Button>();
             rowButton.targetGraphic = rowBackground;
             rowButton.transition = Selectable.Transition.None;
-            rowButton.onClick.AddListener(() =>
-                CyclePermission(network.Id, duplicantId, nameCellObject,
-                    accessSourceObject, accessButtonObject));
+            rowButton.onClick.AddListener(() => CyclePermission(duplicantId, row));
 
-            rowsById[duplicantId] = rowObject;
-            nameCellsById[duplicantId] = nameCellObject;
-            accessSourceCellsById[duplicantId] = accessSourceObject;
-            accessCellsById[duplicantId] = accessButtonObject;
-            namesById[duplicantId] = name;
             SuitNetworkUI.AddRow(listContents, rows, rowObject);
+            return row;
         }
 
-        private void CyclePermission(string groupId, string duplicantId,
-            GameObject nameCell, GameObject accessSource, GameObject accessButton)
+        private void CyclePermission(string duplicantId, DuplicantRow row)
         {
-            SuitNetwork network = SuitNetworkManager.Instance.Get(groupId);
+            SuitNetwork network = SuitNetworkManager.Instance.Get(networkId);
             if (network == null)
                 return;
 
-            SuitPermission? next = model.CycleDuplicantPermission(groupId, duplicantId);
-            string tooltip = GetPermissionTooltip(next, network.DefaultPermission);
-            SuitNetworkUI.SetButtonText(accessSource,
-                GetAccessSourceText(next, network.DefaultPermission));
-            SuitNetworkUI.SetButtonText(
-                accessButton, GetAccessText(next, network.DefaultPermission));
-            SetTooltip(nameCell, tooltip);
-            SetTooltip(accessButton, tooltip);
+            SuitPermission? next = SuitNetworkManager.Instance.CycleOverride(networkId, duplicantId);
+            UpdatePermission(row, next, network.DefaultPermission);
+        }
+
+        private static void UpdatePermission(DuplicantRow row, SuitPermission? permission,
+            SuitPermission defaultPermission)
+        {
+            string tooltip = GetPermissionTooltip(permission, defaultPermission);
+            SuitNetworkUI.SetButtonText(row.AccessSource, GetAccessSourceText(permission, defaultPermission));
+            SuitNetworkUI.SetButtonText(row.AccessButton, GetAccessText(permission, defaultPermission));
+            SetTooltip(row.NameCell, tooltip);
+            SetTooltip(row.AccessButton, tooltip);
         }
 
         private void AddEmptyMessage(string message)
@@ -405,8 +435,7 @@ namespace SuitNetworks
         {
             if (!permission.HasValue || permission.Value == defaultPermission)
                 return "-";
-            SuitPermission effectivePermission = permission ?? defaultPermission;
-            return effectivePermission.ToString().ToUpperInvariant();
+            return permission.Value.ToString().ToUpperInvariant();
         }
 
         private static string GetAccessSourceText(SuitPermission? permission,
@@ -432,9 +461,9 @@ namespace SuitNetworks
                     defaultPermission + ".";
         }
 
-        private static string GetDuplicantId(MinionAssignablesProxy identity)
+        private static string GetDuplicantId(MinionAssignablesProxy identity, out GameObject target)
         {
-            GameObject target = identity == null ? null : identity.GetTargetGameObject();
+            target = identity == null ? null : identity.GetTargetGameObject();
             KPrefabID prefabId = target == null ? null : target.GetComponent<KPrefabID>();
             return prefabId == null ? null : SuitNetworkRules.GetDuplicantId(prefabId.InstanceID);
         }
