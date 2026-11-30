@@ -18,7 +18,8 @@ errands or pathfinding, or require Traffic Visualizer.
    or crossings. The dropdown contains at most 25 matches per page.
    **Previous / Next** step through all filtered matches without moving the
    camera. **Locate** explicitly moves to the pinned Duplicant, across worlds
-   if necessary. Search, filters, and paging never unpin them.
+   if necessary, without changing your zoom. Search, filters, and paging never
+   unpin them.
 5. **Refresh rankings** updates names, locations, and statistics. Rankings use
    history in the viewed world and stay stable while browsing. The roster
    defaults to the viewed world; choose **All worlds** to broaden it.

@@ -284,20 +284,26 @@ namespace DuplicantFootprints
 
         private void Locate()
         {
+            CameraController camera = CameraController.Instance;
+            ClusterManager cluster = ClusterManager.Instance;
             if (Model.Selected == null ||
                 !Sampler.Live.TryGetValue(Model.Selected.Id, out Sampler sampler) ||
-                sampler == null || !sampler.IsAlive || CameraController.Instance == null)
+                sampler == null || !sampler.IsAlive || camera == null || cluster == null)
             {
-                Debug.LogWarning("[DuplicantFootprints] The pinned Duplicant or camera is no longer available.");
+                Debug.LogWarning("[DuplicantFootprints] The pinned Duplicant, world manager, or camera is no longer available.");
                 return;
             }
             int cell = Grid.PosToCell(sampler);
-            if (!Grid.IsValidCell(cell) || ClusterManager.Instance.GetWorld(Grid.WorldIdx[cell]) == null)
+            if (!Grid.IsValidCell(cell) || cluster.GetWorld(Grid.WorldIdx[cell]) == null)
             {
                 Debug.LogWarning("[DuplicantFootprints] Cannot locate the Duplicant outside an available world.");
                 return;
             }
-            CameraController.Instance.ActiveWorldStarWipe(Grid.WorldIdx[cell], sampler.transform.position);
+            int destinationWorld = Grid.WorldIdx[cell];
+            if (cluster.activeWorldId == destinationWorld)
+                camera.CameraGoTo(sampler.transform.position);
+            else
+                camera.ActiveWorldStarWipe(destinationWorld, sampler.transform.position, camera.OrthographicSize);
         }
 
         private static List<Choice> Choices(params string[] labels)

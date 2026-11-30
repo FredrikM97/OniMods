@@ -10,6 +10,7 @@ namespace SuitNetworks
     {
         private struct StationEntry
         {
+            internal int WorldId;
             internal string WorldName;
             internal string SuitType;
             internal int X;
@@ -136,7 +137,8 @@ namespace SuitNetworks
             {
                 StationEntry previous = stations[i];
                 StationEntry current = updated[i];
-                if (previous.WorldName != current.WorldName || previous.SuitType != current.SuitType ||
+                if (previous.WorldId != current.WorldId || previous.WorldName != current.WorldName ||
+                    previous.SuitType != current.SuitType ||
                     previous.X != current.X || previous.Y != current.Y || previous.Position != current.Position)
                     return false;
             }
@@ -153,10 +155,17 @@ namespace SuitNetworks
 
         private static void GoToStation(StationEntry station)
         {
-            if (CameraController.Instance != null)
-                CameraController.Instance.CameraGoTo(station.Position);
+            CameraController camera = CameraController.Instance;
+            ClusterManager cluster = ClusterManager.Instance;
+            if (camera == null || cluster == null || cluster.GetWorld(station.WorldId) == null)
+            {
+                Debug.LogWarning("Cannot navigate to the suit dock because its world or camera is unavailable.");
+                return;
+            }
+            if (cluster.activeWorldId == station.WorldId)
+                camera.CameraGoTo(station.Position);
             else
-                Debug.LogWarning("Cannot navigate to the suit dock because the camera is unavailable.");
+                camera.ActiveWorldStarWipe(station.WorldId, station.Position, camera.OrthographicSize);
         }
 
         private static List<StationEntry> GetStations(string networkId)
@@ -177,6 +186,7 @@ namespace SuitNetworks
                 y -= world.WorldOffset.y;
                 stations.Add(new StationEntry
                 {
+                    WorldId = Grid.WorldIdx[cell],
                     WorldName = worldName,
                     SuitType = assignment.SuitType,
                     X = x,

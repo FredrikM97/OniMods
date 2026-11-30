@@ -28,7 +28,7 @@ the manager; it always shows every group and dock, regardless of the selected bu
 create, rename, and delete groups, edit Allow/Disallow defaults and per-duplicant permissions, filter
 duplicants as you type, and use the Duplicants and Docks tabs to switch between access settings and the
 group's assigned docks. Deleting a group unassigns all docks in it. Click a dock row to center the camera
-on it. Duplicant permissions can inherit the
+on it, switching planetoids if needed while preserving your zoom. Duplicant permissions can inherit the
 group default. A duplicant without access to an available suit cannot path through its marker; the path
 remains blocked until an allowed suit becomes available. Existing saved groups are migrated into the shared list; duplicate names from different
 suit types are given a suit-type suffix so their settings remain distinct.
