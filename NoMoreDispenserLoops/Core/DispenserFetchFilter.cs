@@ -13,15 +13,9 @@ internal static class DispenserFetchFilter
     private static readonly AccessTools.FieldRef<FetchManager.FetchablesByPrefabId, Dictionary<int, int>> CellCosts =
         AccessTools.FieldRefAccess<FetchManager.FetchablesByPrefabId, Dictionary<int, int>>("cellCosts");
 
-    internal static bool Applies(Storage destination, ChoreConsumerState consumer)
+    internal static bool Applies(Storage destination)
     {
-        return DropTileRegistry.HasExcludedCells && DropTileRegistry.IsDispenser(destination) &&
-            CanFilterConsumer(consumer);
-    }
-
-    internal static bool CanFilterConsumer(ChoreConsumerState consumer)
-    {
-        return consumer != null;
+        return DropTileRegistry.HasExcludedCells && DropTileRegistry.IsDispenser(destination);
     }
 
     internal static bool IsExcluded(Pickupable pickup, Storage destination)
@@ -189,7 +183,7 @@ internal static class DispenserFindFetchTargetPatch
 {
     internal static bool Prefix(FetchChore __instance, ChoreConsumerState consumer_state, ref Pickupable __result)
     {
-        if (!DispenserFetchFilter.Applies(__instance.destination, consumer_state))
+        if (!DispenserFetchFilter.Applies(__instance.destination))
             return true;
 
         __result = DispenserFetchFilter.FindTarget(Game.Instance.fetchManager, __instance.destination, __instance);
@@ -208,9 +202,23 @@ internal static class DispenserFetchPreconditionPatch
     internal static void Prefix(ref Chore.Precondition.Context context)
     {
         FetchChore chore = context.chore as FetchChore;
-        if (chore != null && DispenserFetchFilter.Applies(chore.destination, context.consumerState) &&
+        if (chore != null && DispenserFetchFilter.Applies(chore.destination) &&
             DispenserFetchFilter.IsExcluded(context.data as Pickupable, chore.destination))
             context.data = null;
+    }
+}
+
+[HarmonyPatch(typeof(FetchManager), nameof(FetchManager.IsFetchablePickup))]
+internal static class DispenserFetchablePickupPatch
+{
+    internal static bool Prefix(Pickupable pickup, FetchChore chore, Storage destination, ref bool __result)
+    {
+        if (!DropTileRegistry.HasExcludedCells || !DropTileRegistry.IsDispenser(destination) ||
+            !DispenserFetchFilter.IsExcluded(pickup, destination))
+            return true;
+
+        __result = false;
+        return false;
     }
 }
 
@@ -220,8 +228,7 @@ internal static class SeparateDispenserDeliveriesPatch
     internal static void Postfix(FetchChore root_chore, Chore.Precondition.Context context,
         List<Chore.Precondition.Context> succeeded_contexts)
     {
-        ChoreConsumerState consumer = context.consumerState;
-        if (!DropTileRegistry.HasExcludedCells || !DispenserFetchFilter.CanFilterConsumer(consumer))
+        if (!DropTileRegistry.HasExcludedCells)
             return;
 
         Pickupable rootPickup = context.data as Pickupable;
@@ -282,8 +289,7 @@ internal static class DispenserFetchAreaScopePatch
     internal static void Prefix(FetchChore ___rootChore, Chore.Precondition.Context context, out ScopeState __state)
     {
         __state = new ScopeState { Active = Active, Destination = Destination, RootChore = RootChore, Destinations = Destinations };
-        ChoreConsumerState consumer = context.consumerState;
-        Active = DropTileRegistry.HasExcludedCells && DispenserFetchFilter.CanFilterConsumer(consumer);
+        Active = DropTileRegistry.HasExcludedCells;
         Destination = Active && DropTileRegistry.IsDispenser(___rootChore.destination)
             ? ___rootChore.destination : null;
         RootChore = Active ? ___rootChore : null;

@@ -5,11 +5,8 @@ public sealed class FetchFilterTests : RegistryTest
     {
         var scenario = new FetchScenario();
 
-        Assert.True(DispenserFetchFilter.Applies(scenario.Dispenser, Duplicant()));
-        Assert.True(DispenserFetchFilter.Applies(scenario.Dispenser, Robot()));
-        Assert.True(DispenserFetchFilter.Applies(scenario.Dispenser, Sweeper()));
-        Assert.False(DispenserFetchFilter.Applies(scenario.Bin, Duplicant()));
-        Assert.False(DispenserFetchFilter.Applies(scenario.Dispenser, null));
+        Assert.True(DispenserFetchFilter.Applies(scenario.Dispenser));
+        Assert.False(DispenserFetchFilter.Applies(scenario.Bin));
     }
 
     [Fact]
@@ -41,6 +38,10 @@ public sealed class FetchFilterTests : RegistryTest
         Assert.False(DispenserFindFetchTargetPatch.Prefix(scenario.Chore, Sweeper(), ref result));
         Assert.Same(scenario.Alternate, result);
 
+        result = scenario.DropPile;
+        Assert.False(DispenserFindFetchTargetPatch.Prefix(scenario.Chore, null, ref result));
+        Assert.Same(scenario.Alternate, result);
+
         var binChore = new FetchChore { destination = scenario.Bin };
         result = scenario.DropPile;
         Assert.True(DispenserFindFetchTargetPatch.Prefix(binChore, Duplicant(), ref result));
@@ -70,5 +71,26 @@ public sealed class FetchFilterTests : RegistryTest
         context.data = scenario.DropPile;
         DispenserFetchPreconditionPatch.Prefix(ref context);
         Assert.Null(context.data);
+    }
+
+    [Fact]
+    public void SharedFetchabilityCheckRejectsProtectedPickupForDispenserOnly()
+    {
+        var scenario = new FetchScenario();
+        bool result = true;
+
+        Assert.False(DispenserFetchablePickupPatch.Prefix(
+            scenario.DropPile, scenario.Chore, scenario.Dispenser, ref result));
+        Assert.False(result);
+
+        result = true;
+        Assert.True(DispenserFetchablePickupPatch.Prefix(
+            scenario.DropPile, scenario.Chore, scenario.Bin, ref result));
+        Assert.True(result);
+
+        result = true;
+        Assert.True(DispenserFetchablePickupPatch.Prefix(
+            scenario.Alternate, scenario.Chore, scenario.Dispenser, ref result));
+        Assert.True(result);
     }
 }
