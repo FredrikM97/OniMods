@@ -9,6 +9,7 @@ refill Automatic Dispensers. Other errands and Auto-Sweepers are unaffected.
 - [Suit Networks](./SuitNetworks/README.md)
 - [No Accidental Uprooting](./NoAccidentalUprooting/README.md)
 - [Duplicant Footprints](./DuplicantFootprints/README.md)
+- [Which Plant Died?](./WhichPlantDied/README.md)
 
 ## Install and use
 
