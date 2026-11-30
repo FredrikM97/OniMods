@@ -69,14 +69,18 @@ jobs:
         with:
           steam-username: ${{ secrets.STEAM_USERNAME }}
           steam-config-vdf: ${{ secrets.STEAM_CONFIG_VDF }}
-      - name: Install Refasmer
-        run: dotnet tool install --tool-path "$RUNNER_TEMP/refasmer" JetBrains.Refasmer.CliTool --version 2.0.2
+      - name: Install reference assembly tools
+        run: |
+          dotnet tool install --tool-path "$RUNNER_TEMP/refasmer" JetBrains.Refasmer.CliTool --version 2.0.2
+          dotnet tool install --tool-path "$RUNNER_TEMP/publicizer" BepInEx.AssemblyPublicizer.Cli --version 0.4.3
       - name: Prepare reference assemblies
         id: assemblies
         env:
           CURRENT_BUILD: ${{ needs.check.outputs.current_build }}
           LATEST_BUILD: ${{ needs.check.outputs.latest_build }}
           REFERENCES_OUT_OF_SYNC: ${{ needs.check.outputs.references_out_of_sync }}
+          # AssemblyPublicizer 0.4.3 targets .NET 6; use the installed .NET 8 runtime.
+          DOTNET_ROLL_FORWARD: Major
         shell: bash
         run: |
           set -euo pipefail
@@ -109,15 +113,16 @@ jobs:
               exit 1
             fi
           done
-          "$RUNNER_TEMP/refasmer/refasmer" --public --omit-non-api-members=false \
+          # Publicize the stripped references; Refasmer's --public filters members instead.
+          "$RUNNER_TEMP/publicizer/assembly-publicizer" \
             --output="$RUNNER_TEMP/oni-libs/Assembly-CSharp_public.dll" \
-            "$ONI_MANAGED_DIR/Assembly-CSharp.dll"
-          "$RUNNER_TEMP/refasmer/refasmer" --public --omit-non-api-members=false \
+            "$RUNNER_TEMP/oni-libs/Assembly-CSharp.dll"
+          "$RUNNER_TEMP/publicizer/assembly-publicizer" \
             --output="$RUNNER_TEMP/oni-libs/Assembly-CSharp-firstpass_public.dll" \
-            "$ONI_MANAGED_DIR/Assembly-CSharp-firstpass.dll"
+            "$RUNNER_TEMP/oni-libs/Assembly-CSharp-firstpass.dll"
           for game_dll in Assembly-CSharp_public.dll Assembly-CSharp-firstpass_public.dll; do
             if [[ ! -s "$RUNNER_TEMP/oni-libs/$game_dll" ]]; then
-              echo "::error::Refasmer did not generate $game_dll."
+              echo "::error::AssemblyPublicizer did not generate $game_dll."
               exit 1
             fi
           done
