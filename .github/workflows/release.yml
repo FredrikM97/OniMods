@@ -65,7 +65,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPOSITORY: ${{ github.repository }}
         shell: bash
-        run: bash scripts/release/draft.sh
+        run: bash .github/scripts/release/draft.sh
 
   prepare:
     if: >-
@@ -75,7 +75,7 @@ jobs:
       (startsWith(github.event.release.tag_name, 'v') || contains(github.event.release.tag_name, '-v'))
     runs-on: ubuntu-latest
     env:
-      RELEASE_SCRIPTS: ${{ github.event_name == 'release' && '.release-workflow/scripts/release' || 'scripts/release' }}
+      RELEASE_SCRIPTS: ${{ github.event_name == 'release' && '.release-workflow/.github/scripts/release' || '.github/scripts/release' }}
     outputs:
       tag: ${{ steps.prepare.outputs.tag }}
       mods: ${{ steps.prepare.outputs.mods }}
@@ -87,7 +87,7 @@ jobs:
           ref: ${{ github.event_name == 'release' && github.event.release.tag_name || github.sha }}
           fetch-depth: 0
           persist-credentials: false
-      # Older release tags may not contain the scripts used by this workflow.
+      # Use the workflow's scripts even when the release tag predates them.
       - name: Check out release scripts
         if: github.event_name == 'release'
         uses: actions/checkout@v7
@@ -161,12 +161,25 @@ jobs:
         env:
           MODS: ${{ needs.prepare.outputs.mods }}
         shell: bash
-        run: bash scripts/release/test.sh
+        run: bash .github/scripts/release/test.sh
       - name: Prepare selected release packages
         env:
           MODS: ${{ needs.prepare.outputs.mods }}
         shell: bash
-        run: bash scripts/release/package.sh
+        run: bash .github/scripts/release/package.sh
+      - name: Determine ONI build
+        id: oni_build
+        shell: bash
+        run: |
+          set -euo pipefail
+          dotnet run --project scripts/OniBuildInfo/OniBuildInfo.csproj -- \
+            "$ONI_MANAGED_DIR/Assembly-CSharp.dll" "$RUNNER_TEMP/oni-build.txt"
+          build=$(<"$RUNNER_TEMP/oni-build.txt")
+          if [[ ! "$build" =~ ^[0-9]+$ ]]; then
+            echo "::error::Unable to determine the ONI build number."
+            exit 1
+          fi
+          echo "build=$build" >> "$GITHUB_OUTPUT"
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -176,8 +189,9 @@ jobs:
           COMMIT: ${{ github.sha }}
           CHANGELOG_COMMIT: ${{ github.sha }}
           REPOSITORY: ${{ github.repository }}
+          ONI_BUILD: ${{ steps.oni_build.outputs.build }}
         shell: bash
-        run: bash scripts/release/publish.sh
+        run: bash .github/scripts/release/publish.sh
 
   workshop:
     needs: [prepare, publish]
@@ -191,7 +205,7 @@ jobs:
     runs-on: ubuntu-24.04
     environment: steam
     env:
-      RELEASE_SCRIPTS: ${{ github.event_name == 'release' && '.release-workflow/scripts/release' || 'scripts/release' }}
+      RELEASE_SCRIPTS: ${{ github.event_name == 'release' && '.release-workflow/.github/scripts/release' || '.github/scripts/release' }}
     permissions:
       contents: read
     strategy:
@@ -215,7 +229,12 @@ jobs:
           STEAM_USERNAME: ${{ secrets.STEAM_USERNAME }}
           STEAM_CONFIG_VDF: ${{ secrets.STEAM_CONFIG_VDF }}
         shell: bash
-        run: bash "$RELEASE_SCRIPTS/check-workshop.sh"
+        run: |
+          set -euo pipefail
+          if [[ -z "$STEAM_USERNAME" || -z "$STEAM_CONFIG_VDF" ]]; then
+            echo "::error::Configure the STEAM_USERNAME and STEAM_CONFIG_VDF secrets."
+            exit 1
+          fi
       - name: Download release package
         if: matrix.mod.workshop_id != ''
         env:

@@ -7,6 +7,11 @@ if ! jq -e 'type == "array" and length > 0 and all(.[]; (.name | type == "string
   exit 1
 fi
 
+if [[ ! "${ONI_BUILD:-}" =~ ^[0-9]+$ ]]; then
+  echo "::error::ONI build metadata is invalid."
+  exit 1
+fi
+
 archives=()
 notes="$RUNNER_TEMP/release-notes.md"
 entries=$(jq -r '.[] | [.name, .version] | @tsv' <<< "$MODS")
@@ -20,13 +25,8 @@ entries=$(jq -r '.[] | [.name, .version] | @tsv' <<< "$MODS")
       echo "::error::Package for '$mod' version '$version' is missing."
       exit 1
     fi
-    oni_build=$(<"$RUNNER_TEMP/package/$mod/oni-build.txt")
-    if [[ ! "$oni_build" =~ ^[0-9]+$ ]]; then
-      echo "::error::ONI build metadata for '$mod' is invalid."
-      exit 1
-    fi
     archives+=("$archive")
-    echo "- **$mod** - version $version (ONI build $oni_build)"
+    echo "- **$mod** - version $version (ONI build $ONI_BUILD)"
   done <<< "$entries"
   echo
   echo '## Changelog'

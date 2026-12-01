@@ -4,10 +4,10 @@ set -euo pipefail
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
-mkdir -p "$tmp/bin" "$tmp/workspace" "$tmp/repo/scripts/release" "$tmp/assets"
-cp "$root/scripts/release/prepare.sh" "$tmp/repo/scripts/release/prepare.sh"
-cat > "$tmp/repo/workshop-ids.json" <<'EOF'
-{"Alpha":"12345","Beta":""}
+mkdir -p "$tmp/bin" "$tmp/workspace" "$tmp/repo/.github/scripts/release" "$tmp/assets"
+cp "$root/.github/scripts/release/prepare.sh" "$tmp/repo/.github/scripts/release/prepare.sh"
+cat > "$tmp/repo/metadata.json" <<'EOF'
+{"workshopIds":{"Alpha":"12345","Beta":""}}
 EOF
 
 cat > "$tmp/bin/gh" <<'EOF'
@@ -52,7 +52,7 @@ printf 'Alpha-1.2.3.zip\n' > "$GH_ASSET_DIR/v1.0.2"
 
 run_prepare() {
   : > "$GITHUB_OUTPUT"
-  (cd "$GITHUB_WORKSPACE" && bash "$tmp/repo/scripts/release/prepare.sh")
+  (cd "$GITHUB_WORKSPACE" && bash "$tmp/repo/.github/scripts/release/prepare.sh")
 }
 
 run_prepare
@@ -110,5 +110,12 @@ export RELEASE_TAG=v1.0.2
 run_prepare
 sed -n 's/^mods=//p' "$GITHUB_OUTPUT" | jq -e \
   'length == 1 and .[0].name == "Alpha" and .[0].version == "1.2.3"' >/dev/null
+
+printf '{"workshopIds":{"Alpha":12345}}\n' > "$tmp/repo/metadata.json"
+if run_prepare > "$tmp/error" 2>&1; then
+  echo "Expected invalid Workshop metadata to fail" >&2
+  exit 1
+fi
+grep -Fq 'valid workshopIds mapping' "$tmp/error"
 
 echo "Generic release preparation tests passed."

@@ -5,10 +5,11 @@ root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 mkdir -p "$tmp/bin" "$tmp/runner/package/TestMod" "$tmp/workspace" "$tmp/source/TestMod/anim"
-mkdir -p "$tmp/package-project/scripts/release"
-cp "$root/scripts/release/package.sh" "$tmp/package-project/scripts/release/package.sh"
+mkdir -p "$tmp/package-project/.github/scripts/release" "$tmp/package-project/scripts"
+cp "$root/.github/scripts/release/package.sh" "$tmp/package-project/.github/scripts/release/package.sh"
 mkdir -p "$tmp/package-script/scripts" "$tmp/package-script/TestMod"
 cp "$root/scripts/package.sh" "$tmp/package-script/scripts/package.sh"
+cp "$root/THIRD-PARTY-NOTICES.txt" "$tmp/package-script/THIRD-PARTY-NOTICES.txt"
 printf 'project\n' > "$tmp/package-script/TestMod/TestMod.csproj"
 for file in mod.yaml mod_info.yaml README.md; do
   printf 'metadata\n' > "$tmp/package-script/TestMod/$file"
@@ -17,6 +18,9 @@ done
 cat > "$tmp/bin/dotnet" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
+if [[ ${DOTNET_FAIL:-0} == 1 ]]; then
+  exit 1
+fi
 for arg in "$@"; do
   case "$arg" in
     -p:ModOutputDir=*) output=${arg#-p:ModOutputDir=} ;;
@@ -24,7 +28,7 @@ for arg in "$@"; do
 done
 mkdir -p "$output"
 printf 'mod\n' > "$output/TestMod.dll"
-printf '123\n' > "$output/oni-build.txt"
+printf 'version: v1\n' > "$output/mod_info.yaml"
 EOF
 chmod +x "$tmp/bin/dotnet"
 
@@ -72,11 +76,28 @@ fi
 grep -Fq 'Unexpected DLL' "$tmp/error"
 test ! -e "$tmp/unsafe-package/TestMod.zip"
 
-if MODS=invalid bash "$root/scripts/release/test.sh" > "$tmp/error" 2>&1; then
+mkdir -p "$tmp/package-script/dist"
+printf 'old\n' > "$tmp/package-script/dist/TestMod-v1.zip"
+printf 'old\n' > "$tmp/package-script/dist/TestMod-1.0.0.zip"
+printf 'unrelated\n' > "$tmp/package-script/dist/TestMod-report.zip"
+bash "$tmp/package-script/scripts/package.sh" TestMod
+test -s "$tmp/package-script/dist/TestMod.zip"
+test ! -e "$tmp/package-script/dist/TestMod"
+test ! -e "$tmp/package-script/dist/TestMod-v1.zip"
+test ! -e "$tmp/package-script/dist/TestMod-1.0.0.zip"
+test -s "$tmp/package-script/dist/TestMod-report.zip"
+cp "$tmp/package-script/dist/TestMod.zip" "$tmp/previous-package.zip"
+if DOTNET_FAIL=1 bash "$tmp/package-script/scripts/package.sh" TestMod > "$tmp/error" 2>&1; then
+  echo "Expected a failed build to stop packaging" >&2
+  exit 1
+fi
+cmp "$tmp/previous-package.zip" "$tmp/package-script/dist/TestMod.zip"
+
+if MODS=invalid bash "$root/.github/scripts/release/test.sh" > "$tmp/error" 2>&1; then
   echo "Expected invalid test matrix to fail" >&2
   exit 1
 fi
-if MODS=invalid bash "$root/scripts/release/package.sh" > "$tmp/error" 2>&1; then
+if MODS=invalid bash "$root/.github/scripts/release/package.sh" > "$tmp/error" 2>&1; then
   echo "Expected invalid package matrix to fail" >&2
   exit 1
 fi
@@ -88,20 +109,18 @@ mod=$1
 version=$2
 output=$3
 mkdir -p "$output/$mod"
-printf '123\n' > "$output/$mod/oni-build.txt"
 printf 'archive\n' > "$output/$mod-$version.zip"
 EOF
 package_mods='[{"name":"Alpha","version":"v1"},{"name":"Beta","version":"2.3.4"}]'
 (cd "$tmp/package-project" && MODS="$package_mods" RUNNER_TEMP="$tmp/runner" \
-  bash scripts/release/package.sh)
+  bash .github/scripts/release/package.sh)
 test -s "$tmp/runner/package/Alpha-v1.zip"
 test -s "$tmp/runner/package/Beta-2.3.4.zip"
 
-printf '123\n' > "$RUNNER_TEMP/package/TestMod/oni-build.txt"
 printf 'archive\n' > "$RUNNER_TEMP/package/TestMod-v1.zip"
 mkdir -p "$RUNNER_TEMP/package/OtherMod"
-printf '456\n' > "$RUNNER_TEMP/package/OtherMod/oni-build.txt"
 printf 'archive\n' > "$RUNNER_TEMP/package/OtherMod-2.0.0.zip"
+export ONI_BUILD=123
 git -C "$GITHUB_WORKSPACE" init -q
 git -C "$GITHUB_WORKSPACE" -c user.name=test -c user.email=test@example.com \
   commit --allow-empty -qm initial
@@ -125,20 +144,28 @@ git -C "$GITHUB_WORKSPACE" add unrelated.txt
 git -C "$GITHUB_WORKSPACE" -c user.name=test -c user.email=test@example.com \
   commit -qm 'Unrelated change'
 mods='[{"name":"TestMod","version":"v1","previous_tag":"v1.0.0"},{"name":"OtherMod","version":"2.0.0","previous_tag":""}]'
+if (cd "$GITHUB_WORKSPACE" && ONI_BUILD=invalid MODS="$mods" TAG=v1.2.3 \
+    CHANGELOG_COMMIT=HEAD COMMIT=HEAD \
+    bash "$root/.github/scripts/release/publish.sh" > "$tmp/error" 2>&1); then
+  echo "Expected invalid ONI build metadata to fail" >&2
+  exit 1
+fi
+grep -Fq 'ONI build metadata is invalid' "$tmp/error"
 if (cd "$GITHUB_WORKSPACE" && GH_FAIL=1 MODS="$mods" TAG=v1.2.3 LAST_TAG='' \
     CHANGELOG_COMMIT=HEAD COMMIT=HEAD \
-    bash "$root/scripts/release/publish.sh" > "$tmp/error" 2>&1); then
+    bash "$root/.github/scripts/release/publish.sh" > "$tmp/error" 2>&1); then
   echo "Expected release publication to fail" >&2
   exit 1
 fi
 grep -Fq 'Simulated release creation failure' "$tmp/error"
 (cd "$GITHUB_WORKSPACE" && MODS="$mods" TAG=v1.2.3 LAST_TAG='' \
   CHANGELOG_COMMIT=HEAD COMMIT=HEAD \
-  bash "$root/scripts/release/publish.sh")
+  bash "$root/.github/scripts/release/publish.sh")
 grep -Fq 'release create v1.2.3' "$GH_CALLS"
 grep -Fq 'TestMod-v1.zip' "$GH_CALLS"
 grep -Fq 'OtherMod-2.0.0.zip' "$GH_CALLS"
 grep -Fq '**TestMod** - version v1' "$RUNNER_TEMP/release-notes.md"
+grep -Fq 'ONI build 123' "$RUNNER_TEMP/release-notes.md"
 grep -Fq '### TestMod' "$RUNNER_TEMP/release-notes.md"
 grep -Fq '### OtherMod' "$RUNNER_TEMP/release-notes.md"
 awk '/^### TestMod$/{in_section=1; next} /^### /{in_section=0} in_section' \
@@ -154,7 +181,7 @@ if grep -Eq 'OtherMod change|Unrelated change' "$tmp/testmod-changelog"; then
 fi
 export GH_BODY_FILE="$RUNNER_TEMP/release-notes.md" GITHUB_OUTPUT="$tmp/note-output"
 : > "$GITHUB_OUTPUT"
-TAG=v2026.11.30.164500 VERSION=v1 MOD=TestMod bash "$root/scripts/release/workshop-notes.sh"
+TAG=v2026.11.30.164500 VERSION=v1 MOD=TestMod bash "$root/.github/scripts/release/workshop-notes.sh"
 grep -Fq 'Release v2026.11.30.164500 (mod v1)' "$GITHUB_OUTPUT"
 grep -Fq -- '- TestMod unreleased change (' "$GITHUB_OUTPUT"
 if grep -Eq 'TestMod change|OtherMod change|Unrelated change' "$GITHUB_OUTPUT"; then
@@ -162,26 +189,26 @@ if grep -Eq 'TestMod change|OtherMod change|Unrelated change' "$GITHUB_OUTPUT"; 
   exit 1
 fi
 if TAG=v2026.11.30.164500 VERSION=v1 MOD=Missing \
-    bash "$root/scripts/release/workshop-notes.sh" > "$tmp/error" 2>&1; then
+    bash "$root/.github/scripts/release/workshop-notes.sh" > "$tmp/error" 2>&1; then
   echo "Expected a missing mod changelog to fail" >&2
   exit 1
 fi
 grep -Fq "has no changelog for 'Missing'" "$tmp/error"
 printf '## Changes\n- Historical change with "quotes" and path\\name\n' > "$tmp/legacy-notes"
 GH_BODY_FILE="$tmp/legacy-notes" TAG=v1.0.0 VERSION=1.0.0 MOD=TestMod \
-  bash "$root/scripts/release/workshop-notes.sh" > "$tmp/warning"
+  bash "$root/.github/scripts/release/workshop-notes.sh" > "$tmp/warning"
 grep -Fq 'complete historical release notes' "$tmp/warning"
 grep -Fq -- "- Historical change with 'quotes' and path/name" "$GITHUB_OUTPUT"
 printf '## Changelog\n### TestMod\n- Short change\n- %0950d\n' 0 > "$tmp/long-notes"
 : > "$GITHUB_OUTPUT"
 GH_BODY_FILE="$tmp/long-notes" TAG=v2026.11.30.164500 VERSION=v1 MOD=TestMod \
-  bash "$root/scripts/release/workshop-notes.sh" > "$tmp/warning"
+  bash "$root/.github/scripts/release/workshop-notes.sh" > "$tmp/warning"
 grep -Fq 'Workshop change note is too long' "$tmp/warning"
 grep -Fq -- '- Short change' "$GITHUB_OUTPUT"
 grep -Fq 'More changes: https://github.com/example/repo/releases/tag/v2026.11.30.164500' "$GITHUB_OUTPUT"
 (cd "$GITHUB_WORKSPACE" && GH_EXISTING=1 MODS="$mods" TAG=v1.2.3 LAST_TAG='' \
   CHANGELOG_COMMIT=HEAD COMMIT=HEAD \
-  bash "$root/scripts/release/publish.sh")
+  bash "$root/.github/scripts/release/publish.sh")
 grep -Fq 'release upload v1.2.3' "$GH_CALLS"
 grep -Fq 'release edit v1.2.3' "$GH_CALLS"
 
@@ -191,12 +218,12 @@ export VERSION=v1
 printf 'version: v1\n' > "$tmp/source/TestMod/mod_info.yaml"
 printf 'resource\n' > "$tmp/source/TestMod/anim/resource.bin"
 (cd "$tmp/source" && zip -qr "$FIXTURE" TestMod)
-bash "$root/scripts/release/download-workshop.sh"
+bash "$root/.github/scripts/release/download-workshop.sh"
 cmp "$tmp/source/TestMod/anim/resource.bin" "$GITHUB_WORKSPACE/workshop-upload/anim/resource.bin"
 grep -Fxq 'RELEASE_VERSION=v1' "$GITHUB_ENV"
 
 export VERSION=v2
-if bash "$root/scripts/release/download-workshop.sh" > "$tmp/error" 2>&1; then
+if bash "$root/.github/scripts/release/download-workshop.sh" > "$tmp/error" 2>&1; then
   echo "Expected a package version mismatch to fail" >&2
   exit 1
 fi
@@ -204,7 +231,7 @@ grep -Fq 'Release package version does not match' "$tmp/error"
 
 export VERSION=v1
 zip -dq "$FIXTURE" TestMod/mod.yaml
-if bash "$root/scripts/release/download-workshop.sh" > "$tmp/error" 2>&1; then
+if bash "$root/.github/scripts/release/download-workshop.sh" > "$tmp/error" 2>&1; then
   echo "Expected a missing package file to fail" >&2
   exit 1
 fi
@@ -212,7 +239,7 @@ grep -Fq 'missing or contains an empty mod.yaml' "$tmp/error"
 (cd "$tmp/source" && zip -q "$FIXTURE" TestMod/mod.yaml)
 printf 'unexpected\n' > "$tmp/source/unexpected"
 (cd "$tmp/source" && zip -q "$FIXTURE" unexpected)
-if bash "$root/scripts/release/download-workshop.sh" > "$tmp/error" 2>&1; then
+if bash "$root/.github/scripts/release/download-workshop.sh" > "$tmp/error" 2>&1; then
   echo "Expected an unexpected package path to fail" >&2
   exit 1
 fi

@@ -13,7 +13,7 @@ refill Automatic Dispensers. Other errands and Auto-Sweepers are unaffected.
 
 ## Install and use
 
-1. Copy the entire `dist/NoMoreDispenserLoops/` folder to Klei's `mods/Local/`
+1. Extract `dist/NoMoreDispenserLoops.zip` into Klei's `mods/Local/`
    folder (create `Local` if needed). The DLL, `mod.yaml`, and `mod_info.yaml`
    must be directly inside `Local/NoMoreDispenserLoops/`.
 2. Enable the mod in the game's Mods menu and restart.
@@ -60,11 +60,14 @@ Run format checks and tests locally with:
 bash scripts/check.sh
 ```
 
-Build with `ONI_MANAGED_DIR` set to your game's Managed directory, or use
-reference assemblies in `lib/`. CI and releases prefer the tracked references
+Builds automatically use assemblies downloaded by `scripts/download-oni-local.sh`,
+or fall back to `lib/`. Set `ONI_MANAGED_DIR` to override either choice.
+CI and releases prefer the tracked references
 there and download pinned references as a fallback if they are missing. The
 weekly **Update ONI libraries** workflow uses Refasmer to generate game
-reference assemblies; other dependency DLLs are retained under their licenses.
+reference assemblies; the reference list comes from mod project references to
+`GameManagedDir`. Other dependency DLLs are retained under their licenses.
+The ONI build, reference revision, and Workshop IDs are in [metadata.json](./metadata.json).
 Game reference assemblies contain stubs, not game implementations. DLLs in
 `lib/` are not included in the built mod. Build with:
 
@@ -72,8 +75,8 @@ Game reference assemblies contain stubs, not game implementations. DLLs in
 bash scripts/package.sh
 ```
 
-The script creates `dist/NoMoreDispenserLoops/` and `dist/NoMoreDispenserLoops.zip`.
-Both are ignored by Git. Tests use game stubs and do not verify in-game behavior.
+The script creates ZIP files in `dist/`, which is ignored by Git.
+Tests use game stubs and do not verify in-game behavior.
 
 ## Releases
 
@@ -83,7 +86,7 @@ successful checks and refreshes the draft notes after a merge. This does not
 start a Dependabot scan.
 
 To publish, first check out the `main` commit to be released and build locally
-with DLLs in `lib/` or `ONI_MANAGED_DIR`. Install the GitHub CLI and
+with local assemblies, DLLs in `lib/`, or `ONI_MANAGED_DIR`. Install the GitHub CLI and
 make sure the **Unreleased** draft exists. With a clean `main` checkout
 matching the pushed GitHub branch, run:
 

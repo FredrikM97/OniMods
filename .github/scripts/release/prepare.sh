@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-release_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
-workshop_ids_file="$release_root/workshop-ids.json"
-if [[ ! -s "$workshop_ids_file" ]] ||
-   ! jq -e 'type == "object" and all(.[]; type == "string")' "$workshop_ids_file" >/dev/null 2>&1; then
-  echo "::error::Create a valid root workshop-ids.json mapping mod names to Steam Workshop item IDs."
+release_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)
+metadata_file="$release_root/metadata.json"
+if [[ ! -s "$metadata_file" ]] ||
+   ! jq -e '.workshopIds | type == "object" and all(.[]; type == "string")' "$metadata_file" >/dev/null 2>&1; then
+  echo "::error::Create a valid workshopIds mapping in root metadata.json."
   exit 1
 fi
 
@@ -218,9 +218,9 @@ for project in "${projects[@]}"; do
     fi
   done
 
-  workshop_id=$(jq -r --arg name "$mod" '.[$name] // ""' "$workshop_ids_file")
+  workshop_id=$(jq -r --arg name "$mod" '.workshopIds[$name] // ""' "$metadata_file")
   if [[ -n "$workshop_id" && ! "$workshop_id" =~ ^0*[1-9][0-9]*$ ]]; then
-    echo "::error::Workshop ID for '$mod' must be numeric in workshop-ids.json."
+    echo "::error::Workshop ID for '$mod' must be numeric in metadata.json."
     exit 1
   fi
 

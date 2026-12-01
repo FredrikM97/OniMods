@@ -33,6 +33,7 @@ for project in "${projects[@]}"; do
     fi
     mods+=("$project_name")
 done
+all_mods=("${mods[@]}")
 
 if [[ -n "$mod_name" && "$mod_name" != "--all" ]]; then
     if [[ ! "$mod_name" =~ ^[A-Za-z0-9][A-Za-z0-9_-]*$ ]]; then
@@ -61,10 +62,27 @@ fi
 mkdir -p "$output_root"
 output_root=$(cd "$output_root" && pwd)
 
+temporary_archive=""
+staging_dir=""
+cleanup() {
+    if [[ -n "$temporary_archive" ]]; then
+        rm -f -- "$temporary_archive"
+    fi
+    if [[ -n "$staging_dir" ]]; then
+        rm -rf -- "$staging_dir"
+    fi
+}
+trap cleanup EXIT
+
 for mod in "${mods[@]}"; do
     source_dir="$root/$mod"
     project="$source_dir/$mod.csproj"
-    mod_dir="$output_root/$mod"
+    package_root="$output_root"
+    if [[ "$output_root" == "$root/dist" ]]; then
+        staging_dir=$(mktemp -d "${TMPDIR:-/tmp}/oni-package.XXXXXXXX")
+        package_root="$staging_dir"
+    fi
+    mod_dir="$package_root/$mod"
     for file in mod.yaml mod_info.yaml README.md; do
         if [[ ! -s "$source_dir/$file" ]]; then
             echo "Mod '$mod' is missing $source_dir/$file." >&2
@@ -73,10 +91,16 @@ for mod in "${mods[@]}"; do
     done
 
     dotnet build "$project" -c Release -p:ModOutputDir="$mod_dir"
-    if [[ ! -s "$mod_dir/$mod.dll" || ! -s "$mod_dir/oni-build.txt" ]]; then
+    if [[ ! -s "$mod_dir/$mod.dll" ]]; then
         echo "Build did not create the expected output for '$mod'." >&2
         exit 1
     fi
+    if [[ ! -s "$root/THIRD-PARTY-NOTICES.txt" ]]; then
+        echo "Third-party notices are missing: $root/THIRD-PARTY-NOTICES.txt" >&2
+        exit 1
+    fi
+    cp -- "$root/THIRD-PARTY-NOTICES.txt" "$mod_dir/"
+    rm -f -- "$mod_dir/oni-build.txt"
 
     unexpected_dll=$(find -L "$mod_dir" -type f -iname '*.dll' ! -path "$mod_dir/$mod.dll" -print -quit)
     if [[ -n "$unexpected_dll" ]]; then
@@ -96,14 +120,49 @@ for mod in "${mods[@]}"; do
     fi
     archive="$archive.zip"
 
+    if [[ -n "$staging_dir" ]]; then
+        for other_mod in "${all_mods[@]}"; do
+            if [[ "$other_mod" != "$mod" && "$archive" == "$output_root/$other_mod.zip" ]]; then
+                echo "Package name conflicts with mod '$other_mod': $archive" >&2
+                exit 1
+            fi
+        done
+    fi
+
     temporary_archive=$(mktemp "$output_root/.$mod.XXXXXXXX.zip")
-    trap 'rm -f -- "$temporary_archive"' EXIT
     rm -f -- "$temporary_archive"
     (
-        cd "$output_root"
-        zip -qr "$temporary_archive" "$mod" -x "$mod/oni-build.txt" "$mod/README.md"
+        cd "$package_root"
+        zip -qr "$temporary_archive" "$mod" -x "$mod/README.md"
     )
     mv -f -- "$temporary_archive" "$archive"
-    trap - EXIT
+    temporary_archive=""
+
+    if [[ -n "$staging_dir" ]]; then
+        for old_archive in "$output_root"/*.zip; do
+            [[ "$old_archive" == "$archive" ]] && continue
+            old_name=${old_archive##*/}
+            belongs_to_other_mod=false
+            for other_mod in "${all_mods[@]}"; do
+                if [[ "$other_mod" != "$mod" && ${#other_mod} -gt ${#mod} &&
+                      ( "$old_name" == "$other_mod.zip" || "$old_name" == "$other_mod-"* ) ]]; then
+                    belongs_to_other_mod=true
+                    break
+                fi
+            done
+            [[ "$belongs_to_other_mod" == true ]] && continue
+            if [[ "$old_name" == "$mod.zip" ]]; then
+                rm -f -- "$old_archive"
+            elif [[ "$old_name" == "$mod-"*.zip ]]; then
+                old_version=${old_name#"$mod"-}
+                old_version=${old_version%.zip}
+                if [[ "$old_version" =~ ^(v[1-9][0-9]*|[0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
+                    rm -f -- "$old_archive"
+                fi
+            fi
+        done
+        rm -rf -- "$staging_dir"
+        staging_dir=""
+    fi
     echo "Package created: $archive"
 done
