@@ -7,7 +7,7 @@ errands or pathfinding, or require Traffic Visualizer.
 
 ## Use
 
-1. Extract `dist/DuplicantFootprints.zip` under Klei's `mods/Local/`, enable the mod,
+1. Extract the DuplicantFootprints ZIP from `dist/` under Klei's `mods/Local/`, enable the mod,
    and restart. Remove any earlier development version before installing.
 2. Select a Duplicant and click **View footprints** in their lower-right
    **Errands** details panel, or open **Duplicant Footprints** in the overlay menu

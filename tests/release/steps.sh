@@ -21,6 +21,14 @@ set -euo pipefail
 if [[ ${DOTNET_FAIL:-0} == 1 ]]; then
   exit 1
 fi
+if [[ "$1" == msbuild ]]; then
+  echo /game/Managed
+  exit
+fi
+if [[ "$1" == run ]]; then
+  printf '123\n' > "${@: -1}"
+  exit
+fi
 for arg in "$@"; do
   case "$arg" in
     -p:ModOutputDir=*) output=${arg#-p:ModOutputDir=} ;;
@@ -35,10 +43,21 @@ chmod +x "$tmp/bin/dotnet"
 cat > "$tmp/bin/gh" <<'EOF'
 #!/usr/bin/env bash
 case "$1 $2" in
+  "release list")
+    if [[ "$*" == *'select(.isDraft == false)'* ]]; then
+      printf '%s\n' "${GH_RELEASES:-}"
+    else
+      printf '%s\n' "${GH_DRAFT_STATE:-missing}"
+    fi
+    ;;
   "release view")
     if [[ "${GH_FAIL:-}" == 1 ]]; then
       echo "Simulated release lookup failure" >&2
       exit 1
+    fi
+    if [[ "$*" == *'--json assets'* ]]; then
+      cat "$GH_ASSET_DIR/$3"
+      exit
     fi
     if [[ "${4:-}" == "--repo" ]]; then
       cat "$GH_BODY_FILE"
@@ -55,7 +74,10 @@ case "$1 $2" in
     echo "$*" >> "$GH_CALLS"
     ;;
   "release upload" | "release edit") echo "$*" >> "$GH_CALLS" ;;
-  "release download") cp "$FIXTURE" "$RUNNER_TEMP/$MOD-$VERSION.zip" ;;
+  "release download")
+    while [[ $# -gt 0 && "$1" != --pattern ]]; do shift; done
+    cp "$FIXTURE" "$RUNNER_TEMP/$2"
+    ;;
   *) echo "Unexpected gh command" >&2; exit 1 ;;
 esac
 EOF
@@ -66,7 +88,7 @@ export MOD=TestMod VERSION=1.2.3 TAG=v1.2.3 REPOSITORY=example/repo
 export FIXTURE="$tmp/fixture.zip" GH_CALLS="$tmp/gh-calls"
 
 bash "$tmp/package-script/scripts/package.sh" TestMod "" "$tmp/clean-package"
-test -s "$tmp/clean-package/TestMod.zip"
+test -s "$tmp/clean-package/TestMod-123.zip"
 mkdir -p "$tmp/unsafe-package/TestMod/anim"
 printf 'game\n' > "$tmp/unsafe-package/TestMod/anim/Assembly-CSharp.DLL"
 if bash "$tmp/package-script/scripts/package.sh" TestMod "" "$tmp/unsafe-package" > "$tmp/error" 2>&1; then
@@ -74,24 +96,26 @@ if bash "$tmp/package-script/scripts/package.sh" TestMod "" "$tmp/unsafe-package
   exit 1
 fi
 grep -Fq 'Unexpected DLL' "$tmp/error"
-test ! -e "$tmp/unsafe-package/TestMod.zip"
+test ! -e "$tmp/unsafe-package/TestMod-123.zip"
 
 mkdir -p "$tmp/package-script/dist"
 printf 'old\n' > "$tmp/package-script/dist/TestMod-v1.zip"
 printf 'old\n' > "$tmp/package-script/dist/TestMod-1.0.0.zip"
+printf 'old\n' > "$tmp/package-script/dist/TestMod-122-v1.zip"
 printf 'unrelated\n' > "$tmp/package-script/dist/TestMod-report.zip"
 bash "$tmp/package-script/scripts/package.sh" TestMod
-test -s "$tmp/package-script/dist/TestMod.zip"
+test -s "$tmp/package-script/dist/TestMod-123.zip"
 test ! -e "$tmp/package-script/dist/TestMod"
 test ! -e "$tmp/package-script/dist/TestMod-v1.zip"
 test ! -e "$tmp/package-script/dist/TestMod-1.0.0.zip"
+test ! -e "$tmp/package-script/dist/TestMod-122-v1.zip"
 test -s "$tmp/package-script/dist/TestMod-report.zip"
-cp "$tmp/package-script/dist/TestMod.zip" "$tmp/previous-package.zip"
+cp "$tmp/package-script/dist/TestMod-123.zip" "$tmp/previous-package.zip"
 if DOTNET_FAIL=1 bash "$tmp/package-script/scripts/package.sh" TestMod > "$tmp/error" 2>&1; then
   echo "Expected a failed build to stop packaging" >&2
   exit 1
 fi
-cmp "$tmp/previous-package.zip" "$tmp/package-script/dist/TestMod.zip"
+cmp "$tmp/previous-package.zip" "$tmp/package-script/dist/TestMod-123.zip"
 
 if MODS=invalid bash "$root/.github/scripts/release/test.sh" > "$tmp/error" 2>&1; then
   echo "Expected invalid test matrix to fail" >&2
@@ -109,18 +133,18 @@ mod=$1
 version=$2
 output=$3
 mkdir -p "$output/$mod"
-printf 'archive\n' > "$output/$mod-$version.zip"
+printf 'archive\n' > "$output/$mod-$ONI_BUILD-$version.zip"
 EOF
+export ONI_BUILD=123
 package_mods='[{"name":"Alpha","version":"v1"},{"name":"Beta","version":"2.3.4"}]'
 (cd "$tmp/package-project" && MODS="$package_mods" RUNNER_TEMP="$tmp/runner" \
   bash .github/scripts/release/package.sh)
-test -s "$tmp/runner/package/Alpha-v1.zip"
-test -s "$tmp/runner/package/Beta-2.3.4.zip"
+test -s "$tmp/runner/package/Alpha-123-v1.zip"
+test -s "$tmp/runner/package/Beta-123-2.3.4.zip"
 
-printf 'archive\n' > "$RUNNER_TEMP/package/TestMod-v1.zip"
+printf 'archive\n' > "$RUNNER_TEMP/package/TestMod-123-v1.zip"
 mkdir -p "$RUNNER_TEMP/package/OtherMod"
-printf 'archive\n' > "$RUNNER_TEMP/package/OtherMod-2.0.0.zip"
-export ONI_BUILD=123
+printf 'archive\n' > "$RUNNER_TEMP/package/OtherMod-123-2.0.0.zip"
 git -C "$GITHUB_WORKSPACE" init -q
 git -C "$GITHUB_WORKSPACE" -c user.name=test -c user.email=test@example.com \
   commit --allow-empty -qm initial
@@ -162,8 +186,8 @@ grep -Fq 'Simulated release creation failure' "$tmp/error"
   CHANGELOG_COMMIT=HEAD COMMIT=HEAD \
   bash "$root/.github/scripts/release/publish.sh")
 grep -Fq 'release create v1.2.3' "$GH_CALLS"
-grep -Fq 'TestMod-v1.zip' "$GH_CALLS"
-grep -Fq 'OtherMod-2.0.0.zip' "$GH_CALLS"
+grep -Fq 'TestMod-123-v1.zip' "$GH_CALLS"
+grep -Fq 'OtherMod-123-2.0.0.zip' "$GH_CALLS"
 grep -Fq '**TestMod** - version v1' "$RUNNER_TEMP/release-notes.md"
 grep -Fq 'ONI build 123' "$RUNNER_TEMP/release-notes.md"
 grep -Fq '### TestMod' "$RUNNER_TEMP/release-notes.md"
@@ -179,6 +203,50 @@ if grep -Eq 'OtherMod change|Unrelated change' "$tmp/testmod-changelog"; then
   echo "TestMod changelog included unrelated commits" >&2
   exit 1
 fi
+
+mkdir -p "$tmp/assets" "$GITHUB_WORKSPACE/UnchangedMod"
+for mod in TestMod OtherMod UnchangedMod; do
+  printf 'project\n' > "$GITHUB_WORKSPACE/$mod/$mod.csproj"
+done
+printf 'OtherMod-123-v1.zip\n' > "$tmp/assets/v1.0.1"
+printf 'TestMod-v1.zip\n' > "$tmp/assets/v1.0.0"
+export GH_ASSET_DIR="$tmp/assets" GH_RELEASES=$'v1.0.1\nv1.0.0' GH_DRAFT_STATE=draft
+(cd "$GITHUB_WORKSPACE" && bash "$root/.github/scripts/release/draft.sh")
+grep -Fq 'release edit unreleased' "$GH_CALLS"
+grep -Fq '### TestMod' "$GITHUB_WORKSPACE/release-notes.md"
+grep -Fq '### OtherMod' "$GITHUB_WORKSPACE/release-notes.md"
+grep -Fq '### Other changes' "$GITHUB_WORKSPACE/release-notes.md"
+awk '/^### TestMod$/{in_section=1; next} /^### /{in_section=0} in_section' \
+  "$GITHUB_WORKSPACE/release-notes.md" > "$tmp/draft-testmod"
+awk '/^### OtherMod$/{in_section=1; next} /^### /{in_section=0} in_section' \
+  "$GITHUB_WORKSPACE/release-notes.md" > "$tmp/draft-othermod"
+awk '/^### Other changes$/{in_section=1; next} /^### /{in_section=0} in_section' \
+  "$GITHUB_WORKSPACE/release-notes.md" > "$tmp/draft-other"
+grep -Fq -- '- TestMod unreleased change (' "$tmp/draft-testmod"
+grep -Fq -- '- OtherMod change (' "$tmp/draft-othermod"
+grep -Fq -- '- Unrelated change (' "$tmp/draft-other"
+if grep -Eq 'OtherMod change|Unrelated change' "$tmp/draft-testmod"; then
+  echo "Draft mixed unrelated changes into the TestMod section" >&2
+  exit 1
+fi
+if grep -Eq '### UnchangedMod|- TestMod change \(' "$GITHUB_WORKSPACE/release-notes.md"; then
+  echo "Draft included an unchanged mod or a previously released change" >&2
+  exit 1
+fi
+
+mkdir -p "$tmp/draft-empty/NoChanges"
+git -C "$tmp/draft-empty" init -q
+printf 'project\n' > "$tmp/draft-empty/NoChanges/NoChanges.csproj"
+git -C "$tmp/draft-empty" add NoChanges/NoChanges.csproj
+git -C "$tmp/draft-empty" -c user.name=test -c user.email=test@example.com \
+  commit -qm 'Initial mod'
+git -C "$tmp/draft-empty" tag v1.0.0
+printf 'NoChanges-v1.zip\n' > "$tmp/assets/v1.0.0"
+(cd "$tmp/draft-empty" && GITHUB_WORKSPACE="$tmp/draft-empty" GH_RELEASES=v1.0.0 \
+  GH_DRAFT_STATE=missing bash "$root/.github/scripts/release/draft.sh")
+grep -Fq 'release create unreleased' "$GH_CALLS"
+grep -Fq 'No unreleased changes.' "$tmp/draft-empty/release-notes.md"
+
 export GH_BODY_FILE="$RUNNER_TEMP/release-notes.md" GITHUB_OUTPUT="$tmp/note-output"
 : > "$GITHUB_OUTPUT"
 TAG=v2026.11.30.164500 VERSION=v1 MOD=TestMod bash "$root/.github/scripts/release/workshop-notes.sh"
@@ -218,11 +286,13 @@ export VERSION=v1
 printf 'version: v1\n' > "$tmp/source/TestMod/mod_info.yaml"
 printf 'resource\n' > "$tmp/source/TestMod/anim/resource.bin"
 (cd "$tmp/source" && zip -qr "$FIXTURE" TestMod)
+printf 'TestMod-123-v1.zip\n' > "$GH_ASSET_DIR/$TAG"
 bash "$root/.github/scripts/release/download-workshop.sh"
 cmp "$tmp/source/TestMod/anim/resource.bin" "$GITHUB_WORKSPACE/workshop-upload/anim/resource.bin"
 grep -Fxq 'RELEASE_VERSION=v1' "$GITHUB_ENV"
 
 export VERSION=v2
+printf 'TestMod-123-v2.zip\n' > "$GH_ASSET_DIR/$TAG"
 if bash "$root/.github/scripts/release/download-workshop.sh" > "$tmp/error" 2>&1; then
   echo "Expected a package version mismatch to fail" >&2
   exit 1
@@ -230,6 +300,7 @@ fi
 grep -Fq 'Release package version does not match' "$tmp/error"
 
 export VERSION=v1
+printf 'TestMod-v1.zip\n' > "$GH_ASSET_DIR/$TAG"
 zip -dq "$FIXTURE" TestMod/mod.yaml
 if bash "$root/.github/scripts/release/download-workshop.sh" > "$tmp/error" 2>&1; then
   echo "Expected a missing package file to fail" >&2

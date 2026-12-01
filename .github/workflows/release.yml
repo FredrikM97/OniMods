@@ -162,11 +162,6 @@ jobs:
           MODS: ${{ needs.prepare.outputs.mods }}
         shell: bash
         run: bash .github/scripts/release/test.sh
-      - name: Prepare selected release packages
-        env:
-          MODS: ${{ needs.prepare.outputs.mods }}
-        shell: bash
-        run: bash .github/scripts/release/package.sh
       - name: Determine ONI build
         id: oni_build
         shell: bash
@@ -180,6 +175,12 @@ jobs:
             exit 1
           fi
           echo "build=$build" >> "$GITHUB_OUTPUT"
+      - name: Prepare selected release packages
+        env:
+          MODS: ${{ needs.prepare.outputs.mods }}
+          ONI_BUILD: ${{ steps.oni_build.outputs.build }}
+        shell: bash
+        run: bash .github/scripts/release/package.sh
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}

@@ -20,7 +20,7 @@ entries=$(jq -r '.[] | [.name, .version] | @tsv' <<< "$MODS")
   echo
   echo '## Included mods'
   while IFS=$'\t' read -r mod version; do
-    archive="$RUNNER_TEMP/package/$mod-$version.zip"
+    archive="$RUNNER_TEMP/package/$mod-$ONI_BUILD-$version.zip"
     if [[ ! -s "$archive" ]]; then
       echo "::error::Package for '$mod' version '$version' is missing."
       exit 1

@@ -5,7 +5,7 @@ root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 mkdir -p "$tmp/bin" "$tmp/workspace" "$tmp/repo/.github/scripts/release" "$tmp/assets"
-cp "$root/.github/scripts/release/prepare.sh" "$tmp/repo/.github/scripts/release/prepare.sh"
+cp "$root/.github/scripts/release/prepare.sh" "$root/.github/scripts/release/mod-versions.sh" "$tmp/repo/.github/scripts/release/"
 cat > "$tmp/repo/metadata.json" <<'EOF'
 {"workshopIds":{"Alpha":"12345","Beta":""}}
 EOF
@@ -67,7 +67,7 @@ grep -Fxq 'version: 1.0.0' "$GITHUB_WORKSPACE/Alpha/mod_info.yaml"
 grep -Fxq 'version: 1.0.0' "$GITHUB_WORKSPACE/Beta/mod_info.yaml"
 
 git -C "$GITHUB_WORKSPACE" tag v2026.11.30.164500
-printf 'Alpha-v1.zip\nBeta-v1.zip\n' > "$GH_ASSET_DIR/v2026.11.30.164500"
+printf 'Alpha-764961-v1.zip\nBeta-v1.zip\n' > "$GH_ASSET_DIR/v2026.11.30.164500"
 export GH_RELEASES=$'v2026.11.30.164500\nv1.0.2'
 export RELEASE_ACTION=publish_selected SELECTED_MODS=Alpha RELEASE_TIME=2026.11.30.164501
 run_prepare
@@ -76,7 +76,7 @@ sed -n 's/^mods=//p' "$GITHUB_OUTPUT" | jq -e \
   'length == 1 and .[0].name == "Alpha" and .[0].version == "v2" and .[0].previous_tag == "v2026.11.30.164500"' >/dev/null
 
 git -C "$GITHUB_WORKSPACE" tag v2026.11.30.164501
-printf 'Alpha-v2.zip\n' > "$GH_ASSET_DIR/v2026.11.30.164501"
+printf 'Alpha-764961-v2.zip\n' > "$GH_ASSET_DIR/v2026.11.30.164501"
 export GH_RELEASES=$'v2026.11.30.164501\nv2026.11.30.164500\nv1.0.2'
 export SELECTED_MODS=Beta RELEASE_TIME=2026.11.30.164502
 run_prepare
@@ -99,7 +99,7 @@ fi
 grep -Fq "Unknown mod 'Missing'" "$tmp/error"
 
 git -C "$GITHUB_WORKSPACE" tag v2026.11.30.164502
-printf 'Beta-v2.zip\n' > "$GH_ASSET_DIR/v2026.11.30.164502"
+printf 'Beta-764961-v2.zip\n' > "$GH_ASSET_DIR/v2026.11.30.164502"
 export EVENT_NAME=release RELEASE_TAG=v2026.11.30.164502
 run_prepare
 grep -Fxq 'ref=v2026.11.30.164502' "$GITHUB_OUTPUT"

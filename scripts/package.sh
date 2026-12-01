@@ -64,12 +64,16 @@ output_root=$(cd "$output_root" && pwd)
 
 temporary_archive=""
 staging_dir=""
+build_info=""
 cleanup() {
     if [[ -n "$temporary_archive" ]]; then
         rm -f -- "$temporary_archive"
     fi
     if [[ -n "$staging_dir" ]]; then
         rm -rf -- "$staging_dir"
+    fi
+    if [[ -n "$build_info" ]]; then
+        rm -f -- "$build_info"
     fi
 }
 trap cleanup EXIT
@@ -102,6 +106,25 @@ for mod in "${mods[@]}"; do
     cp -- "$root/THIRD-PARTY-NOTICES.txt" "$mod_dir/"
     rm -f -- "$mod_dir/oni-build.txt"
 
+    managed_dir=$(dotnet msbuild "$project" -nologo -getProperty:GameManagedDir -p:Configuration=Release)
+    if [[ "$managed_dir" != /* ]]; then
+        managed_dir="$source_dir/$managed_dir"
+    fi
+    build_info=$(mktemp "${TMPDIR:-/tmp}/oni-build.XXXXXXXX")
+    dotnet run --project "$root/scripts/OniBuildInfo/OniBuildInfo.csproj" -- \
+        "$managed_dir/Assembly-CSharp.dll" "$build_info"
+    oni_build=$(<"$build_info")
+    rm -f -- "$build_info"
+    build_info=""
+    if [[ ! "$oni_build" =~ ^[0-9]+$ ]]; then
+        echo "Unable to determine the ONI build for '$mod'." >&2
+        exit 1
+    fi
+    if [[ -n "${ONI_BUILD:-}" && "$oni_build" != "$ONI_BUILD" ]]; then
+        echo "ONI build for '$mod' does not match the release build." >&2
+        exit 1
+    fi
+
     unexpected_dll=$(find -L "$mod_dir" -type f -iname '*.dll' ! -path "$mod_dir/$mod.dll" -print -quit)
     if [[ -n "$unexpected_dll" ]]; then
         echo "Unexpected DLL in '$mod' package: $unexpected_dll" >&2
@@ -114,7 +137,7 @@ for mod in "${mods[@]}"; do
         grep -Fx "version: $version" "$mod_dir/mod_info.yaml"
     fi
 
-    archive="$output_root/$mod"
+    archive="$output_root/$mod-$oni_build"
     if [[ -n "$version" ]]; then
         archive="$archive-$version"
     fi
@@ -156,7 +179,7 @@ for mod in "${mods[@]}"; do
             elif [[ "$old_name" == "$mod-"*.zip ]]; then
                 old_version=${old_name#"$mod"-}
                 old_version=${old_version%.zip}
-                if [[ "$old_version" =~ ^(v[1-9][0-9]*|[0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
+                if [[ "$old_version" =~ ^([0-9]+(-((v[1-9][0-9]*)|([0-9]+\.[0-9]+\.[0-9]+)))?|v[1-9][0-9]*|[0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
                     rm -f -- "$old_archive"
                 fi
             fi

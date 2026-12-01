@@ -2,6 +2,7 @@
 set -euo pipefail
 
 release_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)
+source "$release_root/.github/scripts/release/mod-versions.sh"
 metadata_file="$release_root/metadata.json"
 if [[ ! -s "$metadata_file" ]] ||
    ! jq -e '.workshopIds | type == "object" and all(.[]; type == "string")' "$metadata_file" >/dev/null 2>&1; then
@@ -22,54 +23,6 @@ latest_release_tag() {
   fi
   tags=$(printf '%s\n' "$tags" | sort -V)
   printf '%s\n' "$tags" | tail -n 1
-}
-
-load_latest_mod_versions() {
-  local release_tags release_tag assets asset mod found_all
-  release_tags=$(gh release list --limit 1000 --json tagName,isDraft \
-    --jq '.[] | select(.isDraft == false) | .tagName') || {
-    echo "::error::Could not list published releases to determine mod versions."
-    return 1
-  }
-
-  while IFS= read -r release_tag; do
-    [[ -n "$release_tag" ]] || continue
-    assets=$(gh release view "$release_tag" --json assets --jq '.assets[].name') || {
-      echo "::error::Could not read package assets for release '$release_tag'."
-      return 1
-    }
-
-    declare -A seen_assets=()
-    while IFS= read -r asset; do
-      [[ "$asset" == *.zip ]] || continue
-      for mod in "${selected_mods[@]}"; do
-        [[ "$asset" == "$mod-"* ]] || continue
-        if [[ ! "$asset" =~ ^${mod}-(v[1-9][0-9]*|[0-9]+\.[0-9]+\.[0-9]+)\.zip$ ]]; then
-          echo "::error::Unexpected package asset '$asset' for mod '$mod' in release '$release_tag'."
-          return 1
-        fi
-        if [[ -n "${seen_assets["$mod"]+present}" ]]; then
-          echo "::error::Release '$release_tag' contains multiple packages for '$mod'."
-          return 1
-        fi
-        seen_assets["$mod"]=1
-        if [[ -z "${asset_versions["$mod"]+present}" ]]; then
-          asset_versions["$mod"]="${BASH_REMATCH[1]}"
-          asset_tags["$mod"]="$release_tag"
-        fi
-      done
-    done <<< "$assets"
-
-    found_all=true
-    for mod in "${selected_mods[@]}"; do
-      if [[ -z "${asset_versions["$mod"]+present}" ]]; then
-        found_all=false
-        break
-      fi
-    done
-    [[ "$found_all" == true ]] && break
-  done <<< "$release_tags"
-  return 0
 }
 
 shopt -s nullglob
@@ -156,21 +109,19 @@ elif [[ "$RELEASE_TAG" =~ ^v([0-9]{4}\.[0-9]{2}\.[0-9]{2}\.[0-9]{6}|[0-9]+\.[0-9
   declare -A included_mods=()
   while IFS= read -r asset; do
     [[ "$asset" == *.zip ]] || continue
-    if [[ ! "$asset" =~ ^(.+)-(v[1-9][0-9]*|[0-9]+\.[0-9]+\.[0-9]+)\.zip$ ]]; then
-      echo "::error::Unexpected package asset '$asset' in release '$RELEASE_TAG'."
-      exit 1
-    fi
-    asset_mod="${BASH_REMATCH[1]}"
-    asset_version="${BASH_REMATCH[2]}"
-    found=false
+    asset_mod=""
     for project_mod in "${project_mods[@]}"; do
-      if [[ "$project_mod" == "$asset_mod" ]]; then
-        found=true
-        break
+      if [[ "$asset" =~ ^${project_mod}-([0-9]+-)?(v[1-9][0-9]*|[0-9]+\.[0-9]+\.[0-9]+)\.zip$ ]]; then
+        if [[ -n "$asset_mod" ]]; then
+          echo "::error::Package asset '$asset' matches multiple mods."
+          exit 1
+        fi
+        asset_mod="$project_mod"
+        asset_version="${BASH_REMATCH[2]}"
       fi
     done
-    if [[ "$found" != true ]]; then
-      echo "::error::Release '$RELEASE_TAG' contains a package for unknown mod '$asset_mod'."
+    if [[ -z "$asset_mod" ]]; then
+      echo "::error::Unexpected package asset '$asset' in release '$RELEASE_TAG'."
       exit 1
     fi
     if [[ -n "${included_mods["$asset_mod"]+present}" ]]; then
