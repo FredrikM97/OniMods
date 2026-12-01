@@ -136,10 +136,14 @@ for mod in "${mods[@]}"; do
         exit 1
     fi
 
-    if [[ -n "$version" ]]; then
-        sed "s/^version: .*/version: $version/" "$mod_dir/mod_info.yaml" > "$mod_dir/mod_info.yaml.tmp"
+    package_version=$version
+    if [[ -z "$package_version" && "$directory_output" == true ]]; then
+        package_version=dev
+    fi
+    if [[ -n "$package_version" ]]; then
+        sed "s/^version: .*/version: $package_version/" "$mod_dir/mod_info.yaml" > "$mod_dir/mod_info.yaml.tmp"
         mv "$mod_dir/mod_info.yaml.tmp" "$mod_dir/mod_info.yaml"
-        grep -Fx "version: $version" "$mod_dir/mod_info.yaml"
+        grep -Fx "version: $package_version" "$mod_dir/mod_info.yaml"
     fi
 
     if [[ "$directory_output" == true ]]; then

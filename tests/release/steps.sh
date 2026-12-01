@@ -107,6 +107,7 @@ printf 'old\n' > "$tmp/package-script/dist/TestMod-121-v1/old.txt"
 printf 'unrelated\n' > "$tmp/package-script/dist/TestMod-report.zip"
 bash "$tmp/package-script/scripts/package.sh" TestMod
 test -s "$tmp/package-script/dist/TestMod/TestMod.dll"
+grep -Fxq 'version: dev' "$tmp/package-script/dist/TestMod/mod_info.yaml"
 test ! -e "$tmp/package-script/dist/TestMod-123"
 test ! -e "$tmp/package-script/dist/TestMod-v1.zip"
 test ! -e "$tmp/package-script/dist/TestMod-1.0.0.zip"

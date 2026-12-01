@@ -17,7 +17,6 @@ namespace SuitNetworks
             internal GameObject Target;
             internal GameObject Root;
             internal GameObject NameCell;
-            internal GameObject AccessSource;
             internal GameObject AccessButton;
         }
 
@@ -27,7 +26,6 @@ namespace SuitNetworks
 
         private readonly List<GameObject> rows = new List<GameObject>();
         private readonly List<DuplicantRow> roster = new List<DuplicantRow>();
-        private readonly List<CrewPortrait> portraits = new List<CrewPortrait>();
 
         private static CrewPortrait crewPortraitPrefab;
         private static ColorStyleSetting transparentButtonStyle;
@@ -36,7 +34,6 @@ namespace SuitNetworks
         private GameObject listContents;
         private GameObject searchField;
         private GameObject emptyMessage;
-        private SuitNetworkPortraitViewport portraitViewport;
         private ScrollRect scrollRect;
         private string networkId;
         private string filter = "";
@@ -84,7 +81,7 @@ namespace SuitNetworks
                     {
                         placeholder.alignment = TextAlignmentOptions.MidlineLeft;
                         placeholder.margin = new Vector4(8, 0, 8, 0);
-                        placeholder.color = new Color32(78, 89, 106, 255);
+                        placeholder.color = new Color32(126, 136, 151, 255);
                     }
                 }
             });
@@ -158,23 +155,18 @@ namespace SuitNetworks
 
             SuitNetworkUI.ClearRows(rows);
             roster.Clear();
-            portraits.Clear();
             emptyMessage = null;
             portraitsUnavailable = false;
             rosterInitialized = false;
 
             if (identities == null)
-            {
-                portraitViewport?.SetPortraits(portraits);
                 return;
-            }
 
             CrewPortrait portraitPrefab = GetCrewPortraitPrefab();
             if (portraitPrefab == null)
             {
                 portraitsUnavailable = true;
                 AddEmptyMessage("Duplicant portraits are unavailable.");
-                portraitViewport?.SetPortraits(portraits);
                 return;
             }
 
@@ -195,7 +187,6 @@ namespace SuitNetworks
                 AddEmptyMessage("No living duplicants available.");
             else
                 ApplyFilter();
-            portraitViewport?.SetPortraits(portraits);
             rosterInitialized = true;
         }
 
@@ -244,16 +235,12 @@ namespace SuitNetworks
 
             int matches = 0;
             bool emptyFilter = string.IsNullOrWhiteSpace(filter);
-            bool visibilityChanged = false;
             foreach (DuplicantRow row in roster)
             {
                 bool visible = emptyFilter ||
                     row.Name.IndexOf(filter, StringComparison.OrdinalIgnoreCase) >= 0;
                 if (row.Root.activeSelf != visible)
-                {
                     row.Root.SetActive(visible);
-                    visibilityChanged = true;
-                }
                 if (visible)
                     matches++;
             }
@@ -264,8 +251,6 @@ namespace SuitNetworks
                     : "No duplicants match this search.");
             else if (emptyMessage != null)
                 emptyMessage.SetActive(false);
-            if (visibilityChanged)
-                portraitViewport?.MarkDirty();
         }
 
         private void SetupScrollPane(GameObject scrollPane)
@@ -274,10 +259,6 @@ namespace SuitNetworks
             scrollRect = scrollPane.GetComponent<ScrollRect>();
             if (scrollRect == null)
                 throw new System.InvalidOperationException("PLib scroll pane has no ScrollRect.");
-            portraitViewport = scrollPane.GetComponent<SuitNetworkPortraitViewport>();
-            if (portraitViewport == null)
-                portraitViewport = scrollPane.AddComponent<SuitNetworkPortraitViewport>();
-            portraitViewport.Initialize(scrollRect);
         }
 
         private DuplicantRow AddDuplicantRow(CrewPortrait portraitPrefab, MinionAssignablesProxy identity,
@@ -304,22 +285,6 @@ namespace SuitNetworks
                 text.textWrappingMode = TextWrappingModes.NoWrap;
                 text.overflowMode = TextOverflowModes.Ellipsis;
             });
-            var accessSourceLabel = new PLabel("DuplicantAccessSource_" + duplicantId)
-            {
-                Text = GetAccessSourceText(permission, network.DefaultPermission),
-                TextAlignment = TextAnchor.MiddleLeft,
-                TextStyle = PUITuning.Fonts.TextDarkStyle,
-                FlexSize = new Vector2(1, 0)
-            }.AddOnRealize(go =>
-            {
-                row.AccessSource = go;
-                TMP_Text text = go.GetComponentInChildren<TMP_Text>();
-                if (text != null)
-                {
-                    text.fontSize = 12;
-                    text.color = new Color32(60, 68, 80, 255);
-                }
-            });
             var nameCell = new PPanel("DuplicantNameCell_" + duplicantId)
             {
                 Direction = PanelDirection.Vertical,
@@ -327,7 +292,7 @@ namespace SuitNetworks
                 Spacing = 0,
                 Margin = new RectOffset((int)IconColumnWidth, 0, 0, 0),
                 FlexSize = new Vector2(1, 0)
-            }.AddChild(nameLabel).AddChild(accessSourceLabel)
+            }.AddChild(nameLabel)
              .AddOnRealize(go => row.NameCell = go);
             var accessButton = new PButton("DuplicantAccess_" + duplicantId)
             {
@@ -369,7 +334,6 @@ namespace SuitNetworks
             portraitRect.pivot = new Vector2(0, 0.5f);
             portraitRect.anchoredPosition = new Vector2(7, 0);
             portraitRect.sizeDelta = new Vector2(32, 32);
-            portraits.Add(portrait);
 
             Image rowBackground = SuitNetworkUI.AddDoorStyleRowBackground(
                 rowObject, rows.Count % 2 != 0);
@@ -396,7 +360,6 @@ namespace SuitNetworks
             SuitPermission defaultPermission)
         {
             string tooltip = GetPermissionTooltip(permission, defaultPermission);
-            SuitNetworkUI.SetButtonText(row.AccessSource, GetAccessSourceText(permission, defaultPermission));
             SuitNetworkUI.SetButtonText(row.AccessButton, GetAccessText(permission, defaultPermission));
             SetTooltip(row.NameCell, tooltip);
             SetTooltip(row.AccessButton, tooltip);
@@ -436,14 +399,6 @@ namespace SuitNetworks
             if (!permission.HasValue || permission.Value == defaultPermission)
                 return "-";
             return permission.Value.ToString().ToUpperInvariant();
-        }
-
-        private static string GetAccessSourceText(SuitPermission? permission,
-            SuitPermission defaultPermission)
-        {
-            return !permission.HasValue || permission.Value == defaultPermission
-                ? "Default Access"
-                : "Custom Override";
         }
 
         private static string GetPermissionTooltip(SuitPermission? permission,
