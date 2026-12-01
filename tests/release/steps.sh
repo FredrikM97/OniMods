@@ -82,8 +82,17 @@ case "$1 $2" in
       echo "HTTP 500 (https://api.github.com/repos/example/repo/releases/assets/123)" >&2
       exit 1
     fi
-    while [[ $# -gt 0 && "$1" != --pattern ]]; do shift; done
-    cp "$FIXTURE" "$RUNNER_TEMP/$2"
+    pattern=""
+    target_dir="$RUNNER_TEMP"
+    while [[ $# -gt 0 ]]; do
+      case "$1" in
+        --pattern) pattern=$2; shift 2 ;;
+        --dir) target_dir=$2; shift 2 ;;
+        *) shift ;;
+      esac
+    done
+    mkdir -p "$target_dir"
+    cp "$FIXTURE" "$target_dir/$pattern"
     ;;
   *) echo "Unexpected gh command" >&2; exit 1 ;;
 esac
@@ -308,6 +317,11 @@ rm -f "$GH_DOWNLOAD_FAILED"
 GH_DOWNLOAD_FAIL_ONCE=1 bash "$root/.github/scripts/release/download-workshop.sh" > "$tmp/download-output" 2>&1
 grep -Fq 'transient HTTP error (attempt 1/4); retrying.' "$tmp/download-output"
 cmp "$tmp/source/TestMod/anim/resource.bin" "$GITHUB_WORKSPACE/workshop-upload/anim/resource.bin"
+rm "$RUNNER_TEMP/package/TestMod-123-v1.zip"
+rm -rf "$GITHUB_WORKSPACE/workshop-upload"
+STAGE_ONLY=true bash "$root/.github/scripts/release/download-workshop.sh"
+test -s "$RUNNER_TEMP/package/TestMod-123-v1.zip"
+test ! -e "$GITHUB_WORKSPACE/workshop-upload"
 mkdir -p "$RUNNER_TEMP/package"
 cp "$FIXTURE" "$RUNNER_TEMP/package/TestMod-123-v1.zip"
 download_attempts_before=$(wc -l < "$GH_DOWNLOAD_CALLS")

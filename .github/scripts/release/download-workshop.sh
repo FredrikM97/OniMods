@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 set -euo pipefail
-mkdir -p "$GITHUB_WORKSPACE/workshop-upload"
 package_source="${PACKAGE_SOURCE:-release}"
 case "$package_source" in
   artifact)
@@ -46,14 +45,15 @@ case "$package_source" in
     fi
     ;;
   release)
-    archive="$RUNNER_TEMP/$archive_name"
+      mkdir -p "$RUNNER_TEMP/package"
+      archive="$RUNNER_TEMP/package/$archive_name"
     download_error=$(mktemp "$RUNNER_TEMP/gh-release-download.XXXXXX")
     trap 'rm -f -- "$download_error"' EXIT
     download_attempt=1
     max_download_attempts=4
     while true; do
       if gh release download "$TAG" --repo "$REPOSITORY" \
-        --pattern "$archive_name" --dir "$RUNNER_TEMP" 2>"$download_error"; then
+        --pattern "$archive_name" --dir "$RUNNER_TEMP/package" 2>"$download_error"; then
         break
       fi
       if (( download_attempt >= max_download_attempts )) ||
@@ -71,6 +71,14 @@ case "$package_source" in
     exit 1
     ;;
 esac
+if [[ "${STAGE_ONLY:-false}" == true ]]; then
+  if [[ "$package_source" != release ]]; then
+    echo "::error::STAGE_ONLY requires a release package source."
+    exit 1
+  fi
+  exit 0
+fi
+mkdir -p "$GITHUB_WORKSPACE/workshop-upload"
 entries=$(unzip -Z1 "$archive")
 declare -A extracted=()
 while IFS= read -r entry; do

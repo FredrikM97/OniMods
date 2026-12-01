@@ -139,6 +139,29 @@ jobs:
           GITHUB_SHA: ${{ github.sha }}
         shell: bash
         run: bash "$RELEASE_SCRIPTS/prepare.sh"
+      - name: Stage published packages for Workshop
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          MODS: ${{ steps.prepare.outputs.mods }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          while IFS=$'\t' read -r mod workshop_id version tag; do
+            [[ -n "$mod" && -n "$workshop_id" ]] || continue
+            PACKAGE_SOURCE=release STAGE_ONLY=true \
+              TAG="$tag" VERSION="$version" MOD="$mod" \
+              bash "$RELEASE_SCRIPTS/download-workshop.sh"
+          done < <(jq -r '.[] | [.name, .workshop_id, .version, .tag] | @tsv' <<< "$MODS")
+      - name: Share staged packages with Workshop job
+        if: github.event_name == 'release'
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-packages
+          path: ${{ runner.temp }}/package/*.zip
+          if-no-files-found: ignore
+          retention-days: 1
 
   publish:
     needs: prepare
@@ -214,7 +237,7 @@ jobs:
     environment: steam
     env:
       RELEASE_SCRIPTS: ${{ github.event_name == 'release' && '.release-workflow/.github/scripts/release' || '.github/scripts/release' }}
-      PACKAGE_SOURCE: ${{ github.event_name == 'workflow_dispatch' && 'artifact' || 'release' }}
+      PACKAGE_SOURCE: artifact
     permissions:
       contents: read
     strategy:
@@ -244,17 +267,15 @@ jobs:
             echo "::error::Configure the STEAM_USERNAME and STEAM_CONFIG_VDF secrets."
             exit 1
           fi
-      - name: Download generated release packages
-        if: github.event_name == 'workflow_dispatch' && matrix.mod.workshop_id != ''
+      - name: Download Workshop package artifact
+        if: matrix.mod.workshop_id != ''
         uses: actions/download-artifact@v4
         with:
           name: release-packages
           path: ${{ runner.temp }}/package
-      - name: Download release package
+      - name: Extract Workshop package
         if: matrix.mod.workshop_id != ''
         env:
-          GH_TOKEN: ${{ github.token }}
-          REPOSITORY: ${{ github.repository }}
           TAG: ${{ matrix.mod.tag }}
           VERSION: ${{ matrix.mod.version }}
           MOD: ${{ matrix.mod.name }}
