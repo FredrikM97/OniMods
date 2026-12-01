@@ -2,7 +2,7 @@ using System.Collections.Generic;
 
 namespace DuplicantFootprints
 {
-    public sealed class Sampler : KMonoBehaviour, ISim200ms
+    public sealed class Sampler : KMonoBehaviour, ISim1000ms
     {
         private static readonly Dictionary<int, Sampler> live = new Dictionary<int, Sampler>();
         private Navigator navigator;
@@ -38,7 +38,7 @@ namespace DuplicantFootprints
             base.OnCleanUp();
         }
 
-        public void Sim200ms(float dt)
+        public void Sim1000ms(float dt)
         {
             if (!CanRecord() || dt <= 0f)
                 return;

@@ -5,6 +5,8 @@ namespace DuplicantFootprints
 {
     internal sealed class Overlay : OverlayModes.Mode
     {
+        private const float SnapshotRefreshInterval = 2f;
+
         internal static readonly HashedString ID = "DuplicantFootprints";
         private static readonly Dictionary<int, Color> EmptyColors = new Dictionary<int, Color>();
 
@@ -82,7 +84,7 @@ namespace DuplicantFootprints
 
         private bool Rebuild()
         {
-            nextRefresh = Time.unscaledTime + 1f;
+            nextRefresh = Time.unscaledTime + SnapshotRefreshInterval;
             int world = ClusterManager.Instance.activeWorldId;
             RosterEntry selected = Controls.Model.Selected;
             FootprintsHistory history = FootprintsHistory.Instance;
@@ -143,7 +145,8 @@ namespace DuplicantFootprints
                     "Stored tile records across all Duplicants, worlds, and retained cycles. This is not a byte-size estimate. " +
                     "Shorter history reduces memory and save size.", Color.white, displaySprite: false),
                 new LegendEntry("Low activity / black: no data",
-                    "Green through yellow to red. Hover tiles for counts and seconds.", HeatColor(0f)),
+                    "Green through yellow to red. Hover tiles for counts and seconds. Time spent samples each Duplicant's tile once per second; crossings are recorded as path cells are reached.",
+                    HeatColor(0f)),
                 new LegendEntry(scale + ": " + peak.ToString("F1") + (TimeSpent ? " s" : " crossings"),
                     SharedScale ? "Uses the same colony-wide maximum for every individual in this world." :
                     "Each view rescales independently. Choose Shared colony peak to compare individuals.",

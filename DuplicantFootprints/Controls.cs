@@ -1,12 +1,16 @@
 using System;
 using System.Collections.Generic;
 using PeterHan.PLib.UI;
+using TMPro;
 using UnityEngine;
+using UnityEngine.UI;
 
 namespace DuplicantFootprints
 {
     internal sealed class Controls
     {
+        private const float RosterRefreshInterval = 5f;
+
         private sealed class Choice : IListableOption
         {
             internal int Value;
@@ -14,32 +18,25 @@ namespace DuplicantFootprints
             public string GetProperName() => Text;
         }
 
-        private sealed class RosterChoice : IListableOption
-        {
-            internal RosterEntry Entry;
-            public string GetProperName() => Entry == null ? "Choose a Duplicant" :
-                Entry.Name + " - " + Entry.WorldName + " (#" + Entry.Id + ")";
-        }
-
         private readonly Overlay overlay;
         private readonly List<Choice> scopeChoices = Choices("Scope: Colony", "Scope: Individual");
-        private readonly List<Choice> metricChoices = Choices("Heatmap: Traffic", "Heatmap: Time spent");
-        private readonly List<Choice> scaleChoices = Choices("Scale: This view", "Scale: Shared colony peak");
-        private readonly List<Choice> worldChoices = Choices("Roster: Viewed world", "Roster: All worlds");
+        private readonly List<Choice> metricChoices = Choices("Traffic (crossings)", "Time on tiles (seconds)");
+        private readonly List<Choice> scaleChoices = Choices("Per-view peak", "Shared colony peak");
+        private readonly List<Choice> sortChoices = Choices("Name", "Moving time %", "Crossings");
         private GameObject root;
-        private GameObject picker;
         private GameObject scope;
-        private GameObject pageLabel;
-        private GameObject previousPage;
-        private GameObject nextPage;
+        private GameObject selectedName;
         private GameObject previous;
         private GameObject next;
         private GameObject locate;
+        private Image selectedIcon;
         private bool searchPending;
         private float searchAt;
+        private float nextRosterRefresh;
         private int rosterRevision = -1;
         private int worldId = -1;
-        private bool currentWorldOnly = true;
+
+        private static Sprite footprintIcon;
 
         internal RosterModel Model { get; } = new RosterModel();
 
@@ -66,19 +63,25 @@ namespace DuplicantFootprints
         {
             if (root == null || !root.activeInHierarchy)
                 return;
-            if (worldId != ClusterManager.Instance.activeWorldId || rosterRevision != Sampler.RosterRevision)
+            if (worldId != ClusterManager.Instance.activeWorldId ||
+                rosterRevision != Sampler.RosterRevision ||
+                Time.unscaledTime >= nextRosterRefresh)
+            {
                 RefreshRoster();
-            else if (searchPending && Time.unscaledTime >= searchAt)
+                return;
+            }
+            if (searchPending && Time.unscaledTime >= searchAt)
             {
                 ApplySearch();
-                RefreshPicker();
+                UpdateSelectionDisplay();
             }
         }
 
         internal void Pin(MinionIdentity identity)
         {
             int id = identity.GetComponent<KPrefabID>().InstanceID;
-            Pin(Capture(id, identity, ClusterManager.Instance.activeWorldId));
+            Pin(Capture(id, identity, ClusterManager.Instance.activeWorldId,
+                Model.Sort != RosterSort.Name));
         }
 
         private void Pin(RosterEntry entry)
@@ -88,15 +91,15 @@ namespace DuplicantFootprints
             if (scope != null)
                 PComboBox<Choice>.SetSelectedItem(scope, scopeChoices[1]);
             overlay.Invalidate();
-            RefreshPicker();
+            UpdateSelectionDisplay();
         }
 
         private void Build(GameObject parent)
         {
             var search = new PTextField("FootprintsSearch")
             {
-                PlaceholderText = "Search name or world",
-                ToolTip = "Search without changing the pinned Duplicant. Rankings update with Refresh or a sort change.",
+                PlaceholderText = "Search duplicants",
+                ToolTip = "Filter by name or current world. Previous and Next cycle matches without changing selection until pressed.",
                 MinWidth = 180,
                 MaxLength = 100,
                 FlexSize = new Vector2(1, 0),
@@ -106,39 +109,85 @@ namespace DuplicantFootprints
                     searchPending = true;
                     searchAt = Time.unscaledTime + 0.2f;
                 }
-            }.SetKleiBlueStyle();
-            var rosterSlot = new PPanel("FootprintsPickerSlot")
+            }.SetKleiBlueStyle().AddOnRealize(go =>
             {
-                Direction = PanelDirection.Vertical,
+                TMP_InputField input = go.GetComponent<TMP_InputField>();
+                if (input == null)
+                    return;
+                if (input.textComponent != null)
+                    input.textComponent.color = Color.white;
+                TMP_Text placeholder = input.placeholder as TMP_Text;
+                if (placeholder != null)
+                    placeholder.color = new Color32(220, 228, 240, 255);
+            });
+
+            var searchAndSort = Row("FootprintsSearchAndSort")
+                .AddChild(search)
+                .AddChild(Combo("FootprintsSort", sortChoices, 0,
+                    value =>
+                    {
+                        Model.Sort = (RosterSort)value;
+                        RefreshRoster();
+                    },
+                    tooltip: "Order matching duplicants by name, moving-time percentage, or tile crossings. Activity rankings refresh every five seconds.",
+                    flexWidth: 0.4f));
+
+            var portraitSlot = new PPanel("SelectedDuplicantPortrait")
+            {
+                FlexSize = Vector2.zero
+            }.AddOnRealize(go =>
+            {
+                LayoutElement layout = go.GetComponent<LayoutElement>();
+                if (layout == null)
+                    layout = go.AddComponent<LayoutElement>();
+                layout.minWidth = 36;
+                layout.preferredWidth = 36;
+                layout.minHeight = 36;
+                layout.preferredHeight = 36;
+                var iconObject = new GameObject("FootprintIcon", typeof(RectTransform), typeof(Image));
+                iconObject.transform.SetParent(go.transform, false);
+                RectTransform iconRect = iconObject.GetComponent<RectTransform>();
+                iconRect.anchorMin = Vector2.zero;
+                iconRect.anchorMax = Vector2.one;
+                iconRect.offsetMin = Vector2.zero;
+                iconRect.offsetMax = Vector2.zero;
+                selectedIcon = iconObject.GetComponent<Image>();
+                selectedIcon.sprite = GetFootprintIcon();
+                selectedIcon.preserveAspect = true;
+                selectedIcon.raycastTarget = false;
+                selectedIcon.enabled = false;
+            });
+            var selectedNameLabel = new PLabel("SelectedDuplicantName")
+            {
+                Text = "No Duplicant selected",
+                TextStyle = PUITuning.Fonts.TextDarkStyle,
                 FlexSize = new Vector2(1, 0)
             }.AddOnRealize(go =>
             {
-                picker = new PComboBox<RosterChoice>("FootprintsPicker")
+                selectedName = go;
+                TMP_Text text = go.GetComponentInChildren<TMP_Text>();
+                if (text != null)
                 {
-                    Content = new[] { new RosterChoice() },
-                    DynamicSize = true,
-                    FlexSize = new Vector2(1, 0)
-                }.Build();
-                picker.transform.SetParent(go.transform, false);
+                    text.color = Color.white;
+                    text.textWrappingMode = TextWrappingModes.NoWrap;
+                    text.overflowMode = TextOverflowModes.Ellipsis;
+                }
             });
-            var pages = Row("FootprintsPages")
-                .AddChild(Button("EarlierPage", "<", () => ChangePage(-1),
-                    go => previousPage = go, "Previous page of matches"))
-                .AddChild(new PLabel("FootprintsPageCount")
-                {
-                    Text = "No matches",
-                    DynamicSize = true,
-                    FlexSize = new Vector2(1, 0)
-                }.AddOnRealize(go => pageLabel = go))
-                .AddChild(Button("LaterPage", ">", () => ChangePage(1),
-                    go => nextPage = go, "Next page of matches"));
+            var selectedDuplicant = new PPanel("SelectedDuplicant")
+            {
+                Direction = PanelDirection.Horizontal,
+                Alignment = TextAnchor.MiddleLeft,
+                Spacing = 6,
+                FlexSize = new Vector2(1, 0)
+            }.AddChild(portraitSlot).AddChild(selectedNameLabel);
             var navigation = Row("FootprintsNavigation")
-                .AddChild(Button("PreviousDuplicant", "Previous", () => Move(-1),
-                    go => previous = go, "Previous Duplicant in the filtered, sorted list"))
-                .AddChild(Button("NextDuplicant", "Next", () => Move(1),
-                    go => next = go, "Next Duplicant in the filtered, sorted list"))
+                .AddChild(Button("PreviousDuplicant", "<", () => Move(-1),
+                    go => previous = go, "Previous matching Duplicant", 0))
+                .AddChild(selectedDuplicant)
+                .AddChild(Button("NextDuplicant", ">", () => Move(1),
+                    go => next = go, "Next matching Duplicant", 0))
                 .AddChild(Button("LocateDuplicant", "Locate", Locate,
-                    go => locate = go, "Move the camera to the pinned Duplicant, switching worlds if needed"));
+                    go => locate = go, "Move the camera to this Duplicant, switching worlds if needed", 0));
 
             root = new PPanel("Controls")
             {
@@ -150,19 +199,16 @@ namespace DuplicantFootprints
             }
                 .AddChild(Combo("FootprintsScope", scopeChoices, overlay.Individual ? 1 : 0,
                     value => { overlay.Individual = value == 1; overlay.Invalidate(); },
-                    go => scope = go))
+                    go => scope = go,
+                    "Show activity for the whole colony or only the selected Duplicant."))
                 .AddChild(Combo("FootprintsMetric", metricChoices, overlay.TimeSpent ? 1 : 0,
-                    value => { overlay.TimeSpent = value == 1; overlay.Invalidate(); }))
+                    value => { overlay.TimeSpent = value == 1; overlay.Invalidate(); },
+                    tooltip: "Traffic counts tile crossings. Time on tiles shows one-second samples, refreshed every two seconds."))
                 .AddChild(Combo("FootprintsScale", scaleChoices, overlay.SharedScale ? 1 : 0,
-                    value => { overlay.SharedScale = value == 1; overlay.Invalidate(); }))
-                .AddChild(Combo("FootprintsWorlds", worldChoices, 0,
-                    value => { currentWorldOnly = value == 0; Model.Page = 0; RefreshRoster(); }))
-                .AddChild(search)
-                .AddChild(Combo("FootprintsSort", Choices("Sort: Name", "Sort: Moving time %", "Sort: Crossings"), 0,
-                    value => { Model.Sort = (RosterSort)value; Model.Page = 0; RefreshRoster(); }))
-                .AddChild(rosterSlot).AddChild(pages).AddChild(navigation)
-                .AddChild(Button("RefreshFootprintsRoster", "Refresh rankings", RefreshRoster, null,
-                    "Update names, worlds, and rankings for the viewed world. Selection never moves the camera."))
+                    value => { overlay.SharedScale = value == 1; overlay.Invalidate(); },
+                    tooltip: "Per-view peak scales each heatmap independently. Shared colony peak uses one maximum to compare duplicants."))
+                .AddChild(searchAndSort)
+                .AddChild(navigation)
                 .Build();
             root.transform.SetParent(parent.transform, false);
             root.transform.SetAsFirstSibling();
@@ -174,30 +220,33 @@ namespace DuplicantFootprints
             rosterRevision = Sampler.RosterRevision;
             var entries = new List<RosterEntry>(Sampler.Live.Count);
             FootprintsHistory.Instance?.Prune();
+            bool includeRankings = Model.Sort != RosterSort.Name;
             foreach (KeyValuePair<int, Sampler> sampler in Sampler.Live)
             {
                 if (sampler.Value != null && sampler.Value.IsAlive)
-                    entries.Add(Capture(sampler.Key, sampler.Value.Identity, worldId));
+                    entries.Add(Capture(sampler.Key, sampler.Value.Identity, worldId, includeRankings));
             }
-            Model.WorldFilter = currentWorldOnly ? (int?)worldId : null;
             Model.Refresh(entries);
             searchPending = false;
-            RefreshPicker();
+            nextRosterRefresh = Time.unscaledTime + RosterRefreshInterval;
+            UpdateSelectionDisplay();
             overlay.Invalidate();
         }
 
-        private static RosterEntry Capture(int id, MinionIdentity identity, int viewedWorld)
+        private static RosterEntry Capture(int id, MinionIdentity identity, int viewedWorld,
+            bool includeRankings)
         {
             int cell = Grid.PosToCell(identity);
             int world = Grid.IsValidCell(cell) ? Grid.WorldIdx[cell] : -1;
+            FootprintsHistory history = FootprintsHistory.Instance;
             return new RosterEntry
             {
                 Id = id,
                 Name = identity.GetProperName(),
-                WorldId = world,
                 WorldName = GetWorldName(world),
-                Totals = FootprintsHistory.Instance == null ? default :
-                    FootprintsHistory.Instance.Store.GetSummary(id, viewedWorld)
+                Totals = includeRankings && history != null
+                    ? history.Store.GetSummary(id, viewedWorld)
+                    : default
             };
         }
 
@@ -210,54 +259,85 @@ namespace DuplicantFootprints
             return asteroid == null ? world.GetProperName() : asteroid.Name;
         }
 
-        private void RefreshPicker()
+        private void UpdateSelectionDisplay()
         {
-            if (picker == null)
+            if (root == null)
                 return;
-            var choices = new List<RosterChoice> { new RosterChoice() };
-            RosterChoice selected = choices[0];
-            foreach (RosterEntry entry in Model.GetPage())
+
+            RosterEntry selected = Model.Selected;
+            if (selectedName != null)
             {
-                var choice = new RosterChoice { Entry = entry };
-                choices.Add(choice);
-                if (Model.Selected != null && choice.Entry.Id == Model.Selected.Id)
-                    selected = choice;
+                TMP_Text text = selectedName.GetComponentInChildren<TMP_Text>();
+                if (text != null)
+                    text.text = selected == null
+                        ? "No Duplicant selected"
+                        : selected.Name + " (" + selected.WorldName + ")";
             }
-            GameObject replacement = new PComboBox<RosterChoice>("FootprintsPicker")
-            {
-                Content = choices,
-                InitialItem = selected,
-                DynamicSize = true,
-                FlexSize = new Vector2(1, 0),
-                MaxRowsShown = 6,
-                ToolTip = "Names and current worlds. Rankings use history in the viewed world; search and paging do not unpin the inspected Duplicant.",
-                OnOptionSelected = (go, choice) =>
-                {
-                    if (choice?.Entry != null)
-                        Pin(choice.Entry);
-                }
-            }.Build();
-            replacement.transform.SetParent(picker.transform.parent, false);
-            picker.SetActive(false);
-            UnityEngine.Object.Destroy(picker);
-            picker = replacement;
-            pageLabel.GetComponentInChildren<LocText>().text = Model.Filtered.Count + " matches | " +
-                (Model.Page + 1) + "/" + Model.PageCount;
-            PButton.SetButtonEnabled(previousPage, Model.Page > 0);
-            PButton.SetButtonEnabled(nextPage, Model.Page + 1 < Model.PageCount);
-            PButton.SetButtonEnabled(previous, Model.Filtered.Count > 0);
-            PButton.SetButtonEnabled(next, Model.Filtered.Count > 0);
-            bool canLocate = Model.Selected != null &&
-                Sampler.Live.TryGetValue(Model.Selected.Id, out Sampler sampler) &&
+            if (selectedIcon != null)
+                selectedIcon.enabled = selected != null;
+
+            bool canNavigate = Model.Filtered.Count > 0;
+            PButton.SetButtonEnabled(previous, canNavigate);
+            PButton.SetButtonEnabled(next, canNavigate);
+            Sampler sampler = null;
+            bool canLocate = selected != null &&
+                Sampler.Live.TryGetValue(selected.Id, out sampler) &&
                 sampler != null && sampler.IsAlive;
             PButton.SetButtonEnabled(locate, canLocate);
         }
 
-        private void ChangePage(int direction)
+        private static Sprite GetFootprintIcon()
         {
-            ApplySearch();
-            Model.Page = Math.Min(Math.Max(Model.Page + direction, 0), Model.PageCount - 1);
-            RefreshPicker();
+            if (footprintIcon != null)
+                return footprintIcon;
+
+            const int size = 32;
+            var pixels = new Color32[size * size];
+            var outline = new Color32(42, 52, 68, 255);
+            var orange = new Color32(249, 157, 72, 255);
+            var highlight = new Color32(255, 215, 146, 255);
+
+            void Fill(int left, int bottom, int right, int top, Color32 color)
+            {
+                for (int y = bottom; y < top; y++)
+                {
+                    for (int x = left; x < right; x++)
+                        pixels[y * size + x] = color;
+                }
+            }
+
+            void Footprint(int x, int y)
+            {
+                Fill(x + 3, y, x + 8, y + 3, outline);
+                Fill(x + 2, y + 2, x + 9, y + 8, outline);
+                Fill(x + 1, y + 7, x + 10, y + 12, outline);
+                Fill(x + 4, y + 1, x + 7, y + 3, orange);
+                Fill(x + 3, y + 3, x + 8, y + 8, orange);
+                Fill(x + 2, y + 8, x + 9, y + 11, orange);
+                Fill(x, y + 11, x + 3, y + 14, outline);
+                Fill(x + 3, y + 13, x + 6, y + 16, outline);
+                Fill(x + 6, y + 13, x + 9, y + 16, outline);
+                Fill(x + 9, y + 11, x + 12, y + 14, outline);
+                Fill(x + 1, y + 12, x + 3, y + 13, orange);
+                Fill(x + 4, y + 14, x + 5, y + 15, orange);
+                Fill(x + 7, y + 14, x + 8, y + 15, orange);
+                Fill(x + 10, y + 12, x + 11, y + 13, orange);
+                Fill(x + 5, y + 4, x + 6, y + 7, highlight);
+            }
+
+            Footprint(1, 1);
+            Footprint(17, 14);
+            var texture = new Texture2D(size, size, TextureFormat.RGBA32, false)
+            {
+                name = "DuplicantFootprintsIcon",
+                filterMode = FilterMode.Point
+            };
+            texture.SetPixels32(pixels);
+            texture.Apply(false, true);
+            footprintIcon = Sprite.Create(texture, new Rect(0, 0, size, size),
+                new Vector2(0.5f, 0.5f), 100f);
+            footprintIcon.name = "DuplicantFootprintsIcon";
+            return footprintIcon;
         }
 
         private void Move(int direction)
@@ -265,7 +345,7 @@ namespace DuplicantFootprints
             ApplySearch();
             if (Model.Filtered.Count == 0)
             {
-                RefreshPicker();
+                UpdateSelectionDisplay();
                 return;
             }
             Model.Move(direction);
@@ -278,7 +358,6 @@ namespace DuplicantFootprints
             if (!searchPending)
                 return;
             searchPending = false;
-            Model.Page = 0;
             Model.Filter();
         }
 
@@ -315,31 +394,33 @@ namespace DuplicantFootprints
         }
 
         private static PComboBox<Choice> Combo(string name, List<Choice> choices, int initial,
-            System.Action<int> changed, System.Action<GameObject> realized = null)
+            System.Action<int> changed, System.Action<GameObject> realized = null,
+            string tooltip = null, float flexWidth = 1f)
         {
             return new PComboBox<Choice>(name)
             {
                 Content = choices,
                 InitialItem = choices[initial],
                 DynamicSize = true,
-                FlexSize = new Vector2(1, 0),
-                MaxRowsShown = 3,
+                FlexSize = new Vector2(flexWidth, 0),
+                MaxRowsShown = 4,
+                ToolTip = tooltip,
                 OnOptionSelected = (go, choice) =>
                 {
                     if (choice != null)
                         changed(choice.Value);
                 }
-            }.AddOnRealize(go => realized?.Invoke(go));
+            }.SetKleiBlueStyle().AddOnRealize(go => realized?.Invoke(go));
         }
 
         private static PButton Button(string name, string text, System.Action clicked,
-            System.Action<GameObject> realized = null, string tooltip = null)
+            System.Action<GameObject> realized = null, string tooltip = null, float flexWidth = 1f)
         {
             return new PButton(name)
             {
                 Text = text,
                 ToolTip = tooltip,
-                FlexSize = new Vector2(1, 0),
+                FlexSize = new Vector2(flexWidth, 0),
                 OnClick = go => clicked()
             }.SetKleiBlueStyle().AddOnRealize(go => realized?.Invoke(go));
         }

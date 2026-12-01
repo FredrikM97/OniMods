@@ -15,40 +15,24 @@ namespace DuplicantFootprints
         internal int Id;
         internal string Name;
         internal string WorldName;
-        internal int WorldId;
         internal Totals Totals;
     }
 
     internal sealed class RosterModel
     {
-        internal const int PageSize = 25;
         private readonly List<RosterEntry> entries = new List<RosterEntry>();
 
         internal List<RosterEntry> Filtered { get; } = new List<RosterEntry>();
         internal RosterEntry Selected { get; private set; }
         internal string Search { get; set; } = "";
-        internal int? WorldFilter { get; set; }
         internal RosterSort Sort { get; set; }
-        internal int Page { get; set; }
-        internal int PageCount => Math.Max(1, (Filtered.Count + PageSize - 1) / PageSize);
-
-        internal IEnumerable<RosterEntry> GetPage()
-        {
-            int end = Math.Min(Filtered.Count, (Page + 1) * PageSize);
-            for (int i = Page * PageSize; i < end; i++)
-                yield return Filtered[i];
-        }
 
         internal void Refresh(IEnumerable<RosterEntry> source)
         {
             entries.Clear();
             entries.AddRange(source);
             if (Selected != null)
-            {
-                RosterEntry updated = entries.Find(entry => entry.Id == Selected.Id);
-                if (updated != null)
-                    Selected = updated;
-            }
+                Selected = entries.Find(entry => entry.Id == Selected.Id);
             Filter();
         }
 
@@ -57,8 +41,6 @@ namespace DuplicantFootprints
             Filtered.Clear();
             foreach (RosterEntry entry in entries)
             {
-                if (WorldFilter.HasValue && entry.WorldId != WorldFilter.Value)
-                    continue;
                 if (Search.Length > 0 &&
                     entry.Name.IndexOf(Search, StringComparison.CurrentCultureIgnoreCase) < 0 &&
                     entry.WorldName.IndexOf(Search, StringComparison.CurrentCultureIgnoreCase) < 0)
@@ -66,15 +48,11 @@ namespace DuplicantFootprints
                 Filtered.Add(entry);
             }
             Filtered.Sort(Compare);
-            Page = Math.Min(Math.Max(Page, 0), PageCount - 1);
         }
 
         internal void Select(RosterEntry entry)
         {
             Selected = entry;
-            int index = Filtered.FindIndex(candidate => candidate.Id == entry.Id);
-            if (index >= 0)
-                Page = index / PageSize;
         }
 
         internal void Move(int direction)
