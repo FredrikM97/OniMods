@@ -11,16 +11,23 @@
     <Reference Include="Newtonsoft.Json" HintPath="$(GameManagedDir)/Newtonsoft.Json.dll" Private="false" />
   </ItemGroup>
 
-  <Target Name="ValidateGameAssemblies" BeforeTargets="ResolveReferences" Condition="'$(IsOniMod)' == 'true'">
-    <Error Condition="!Exists('$(GameManagedDir)/Assembly-CSharp.dll')" Text="ONI Managed assemblies not found. Set ONI_MANAGED_DIR to the game's Managed directory or place the assemblies in the repository's lib directory." />
-    <Error Condition="!Exists('$(GameManagedDir)/Assembly-CSharp-firstpass.dll')" Text="Assembly-CSharp-firstpass.dll not found in $(GameManagedDir)." />
-    <Error Condition="!Exists('$(GameManagedDir)/0Harmony.dll')" Text="0Harmony.dll not found in $(GameManagedDir)." />
-    <Error Condition="!Exists('$(GameManagedDir)/UnityEngine.dll')" Text="UnityEngine.dll not found in $(GameManagedDir)." />
-    <Error Condition="!Exists('$(GameManagedDir)/UnityEngine.CoreModule.dll')" Text="UnityEngine.CoreModule.dll not found in $(GameManagedDir)." />
-    <Error Condition="!Exists('$(GameManagedDir)/UnityEngine.TextRenderingModule.dll')" Text="UnityEngine.TextRenderingModule.dll not found in $(GameManagedDir)." />
-    <Error Condition="!Exists('$(GameManagedDir)/Unity.TextMeshPro.dll')" Text="Unity.TextMeshPro.dll not found in $(GameManagedDir)." />
-    <Error Condition="!Exists('$(GameManagedDir)/UnityEngine.UI.dll')" Text="UnityEngine.UI.dll not found in $(GameManagedDir)." />
-    <Error Condition="!Exists('$(GameManagedDir)/Newtonsoft.Json.dll')" Text="Newtonsoft.Json.dll not found in $(GameManagedDir)." />
+  <Target Name="CollectOniReferences" Condition="'$(IsOniMod)' == 'true'">
+    <PropertyGroup>
+      <_OniManagedDir>$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '$(GameManagedDir)'))</_OniManagedDir>
+    </PropertyGroup>
+    <ItemGroup>
+      <_OniReference Include="@(Reference->'%(HintPath)')" />
+      <_OniReference Remove="@(_OniReference)" Condition="'%(_OniReference.RootDir)%(_OniReference.Directory)' != '$(_OniManagedDir)'" />
+    </ItemGroup>
+  </Target>
+
+  <Target Name="WriteOniReferenceFiles" DependsOnTargets="CollectOniReferences" Condition="'$(IsOniMod)' == 'true'">
+    <Error Condition="'$(OniReferenceListFile)' == ''" Text="OniReferenceListFile must be set." />
+    <WriteLinesToFile File="$(OniReferenceListFile)" Lines="@(_OniReference->'%(Filename)%(Extension)')" Overwrite="false" />
+  </Target>
+
+  <Target Name="ValidateGameAssemblies" BeforeTargets="ResolveReferences" DependsOnTargets="CollectOniReferences" Condition="'$(IsOniMod)' == 'true'">
+    <Error Condition="!Exists('%(_OniReference.Identity)')" Text="ONI Managed assembly '%(_OniReference.Identity)' was not found. Set ONI_MANAGED_DIR to the game's Managed directory or place the assemblies in the repository's lib directory." />
   </Target>
 
   <Target Name="WriteOniBuildInfo" Condition="'$(IsOniMod)' == 'true'">

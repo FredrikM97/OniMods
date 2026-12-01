@@ -9,6 +9,7 @@
     <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
 
     <GameManagedDir Condition="'$(GameManagedDir)' == '' and '$(ONI_MANAGED_DIR)' != ''">$(ONI_MANAGED_DIR)</GameManagedDir>
+    <GameManagedDir Condition="'$(GameManagedDir)' == '' and Exists('/opt/oni-data/game/OxygenNotIncluded_Data/Managed/Assembly-CSharp.dll')">/opt/oni-data/game/OxygenNotIncluded_Data/Managed</GameManagedDir>
     <GameManagedDir Condition="'$(GameManagedDir)' == ''">$(MSBuildThisFileDirectory)lib</GameManagedDir>
     <ModOutputDir Condition="'$(ModOutputDir)' == '' and '$(ONI_MODS_DIR)' != ''">$(ONI_MODS_DIR)\$(MSBuildProjectName)</ModOutputDir>
     <ModOutputDir Condition="'$(ModOutputDir)' == ''">$(MSBuildThisFileDirectory)dist/$(MSBuildProjectName)</ModOutputDir>
