@@ -48,6 +48,8 @@ namespace DuplicantFootprints
                 Filtered.Add(entry);
             }
             Filtered.Sort(Compare);
+            if (Selected == null || !Filtered.Exists(entry => entry.Id == Selected.Id))
+                Selected = Filtered.Count > 0 ? Filtered[0] : null;
         }
 
         internal void Select(RosterEntry entry)

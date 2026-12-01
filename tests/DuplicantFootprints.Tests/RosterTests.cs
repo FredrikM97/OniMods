@@ -7,12 +7,12 @@ public sealed class RosterTests
     {
         var ada = Entry(1, "Ada", "Terra");
         var model = new RosterModel();
-        model.Refresh(new[] { ada, Entry(2, "Meep", "Frozen") });
-        model.Select(ada);
+        model.Refresh(new[] { Entry(2, "Meep", "Frozen"), ada });
+        Assert.Equal(1, model.Selected.Id);
         model.Search = "fRoZeN";
         model.Filter();
         Assert.Equal(2, Assert.Single(model.Filtered).Id);
-        Assert.Same(ada, model.Selected);
+        Assert.Equal(2, model.Selected.Id);
 
         model.Move(1);
         Assert.Equal(2, model.Selected.Id);

@@ -26,17 +26,21 @@ namespace DuplicantFootprints
         private GameObject root;
         private GameObject scope;
         private GameObject selectedName;
+        private GameObject portraitSlot;
         private GameObject previous;
         private GameObject next;
         private GameObject locate;
-        private Image selectedIcon;
+        private CrewPortrait selectedPortrait;
+        private MinionIdentity selectedPortraitIdentity;
+        private int selectedPortraitId = -1;
         private bool searchPending;
         private float searchAt;
         private float nextRosterRefresh;
         private int rosterRevision = -1;
         private int worldId = -1;
 
-        private static Sprite footprintIcon;
+        private static CrewPortrait crewPortraitPrefab;
+        private static bool portraitPrefabSearched;
 
         internal RosterModel Model { get; } = new RosterModel();
 
@@ -111,6 +115,11 @@ namespace DuplicantFootprints
                 }
             }.SetKleiBlueStyle().AddOnRealize(go =>
             {
+                LayoutElement layout = go.GetComponent<LayoutElement>();
+                if (layout == null)
+                    layout = go.AddComponent<LayoutElement>();
+                layout.minHeight = 36;
+                layout.preferredHeight = 36;
                 TMP_InputField input = go.GetComponent<TMP_InputField>();
                 if (input == null)
                     return;
@@ -121,8 +130,7 @@ namespace DuplicantFootprints
                     placeholder.color = new Color32(220, 228, 240, 255);
             });
 
-            var searchAndSort = Row("FootprintsSearchAndSort")
-                .AddChild(search)
+            var sortAndLocate = Row("FootprintsSortAndLocate")
                 .AddChild(Combo("FootprintsSort", sortChoices, 0,
                     value =>
                     {
@@ -130,13 +138,17 @@ namespace DuplicantFootprints
                         RefreshRoster();
                     },
                     tooltip: "Order matching duplicants by name, moving-time percentage, or tile crossings. Activity rankings refresh every five seconds.",
-                    flexWidth: 0.4f));
+                    flexWidth: 0.5f))
+                .AddChild(Button("LocateDuplicant", "Locate", Locate,
+                    go => locate = go, "Move the camera to this Duplicant, switching worlds if needed", 0.5f));
+            var searchRow = Row("FootprintsSearchRow").AddChild(search);
 
             var portraitSlot = new PPanel("SelectedDuplicantPortrait")
             {
                 FlexSize = Vector2.zero
             }.AddOnRealize(go =>
             {
+                this.portraitSlot = go;
                 LayoutElement layout = go.GetComponent<LayoutElement>();
                 if (layout == null)
                     layout = go.AddComponent<LayoutElement>();
@@ -144,27 +156,23 @@ namespace DuplicantFootprints
                 layout.preferredWidth = 36;
                 layout.minHeight = 36;
                 layout.preferredHeight = 36;
-                var iconObject = new GameObject("FootprintIcon", typeof(RectTransform), typeof(Image));
-                iconObject.transform.SetParent(go.transform, false);
-                RectTransform iconRect = iconObject.GetComponent<RectTransform>();
-                iconRect.anchorMin = Vector2.zero;
-                iconRect.anchorMax = Vector2.one;
-                iconRect.offsetMin = Vector2.zero;
-                iconRect.offsetMax = Vector2.zero;
-                selectedIcon = iconObject.GetComponent<Image>();
-                selectedIcon.sprite = GetFootprintIcon();
-                selectedIcon.preserveAspect = true;
-                selectedIcon.raycastTarget = false;
-                selectedIcon.enabled = false;
+                if (go.GetComponent<RectMask2D>() == null)
+                    go.AddComponent<RectMask2D>();
             });
             var selectedNameLabel = new PLabel("SelectedDuplicantName")
             {
                 Text = "No Duplicant selected",
+                TextAlignment = TextAnchor.MiddleLeft,
                 TextStyle = PUITuning.Fonts.TextDarkStyle,
                 FlexSize = new Vector2(1, 0)
             }.AddOnRealize(go =>
             {
                 selectedName = go;
+                LayoutElement layout = go.GetComponent<LayoutElement>();
+                if (layout == null)
+                    layout = go.AddComponent<LayoutElement>();
+                layout.minWidth = 0;
+                layout.flexibleWidth = 1;
                 TMP_Text text = go.GetComponentInChildren<TMP_Text>();
                 if (text != null)
                 {
@@ -173,21 +181,21 @@ namespace DuplicantFootprints
                     text.overflowMode = TextOverflowModes.Ellipsis;
                 }
             });
-            var selectedDuplicant = new PPanel("SelectedDuplicant")
+            var selectedInfo = new PPanel("SelectedDuplicantInfo")
             {
                 Direction = PanelDirection.Horizontal,
                 Alignment = TextAnchor.MiddleLeft,
-                Spacing = 6,
+                Spacing = 10,
+                Margin = new RectOffset(0, 0, 8, 0),
                 FlexSize = new Vector2(1, 0)
-            }.AddChild(portraitSlot).AddChild(selectedNameLabel);
+            }
+                .AddChild(portraitSlot)
+                .AddChild(selectedNameLabel);
             var navigation = Row("FootprintsNavigation")
-                .AddChild(Button("PreviousDuplicant", "<", () => Move(-1),
-                    go => previous = go, "Previous matching Duplicant", 0))
-                .AddChild(selectedDuplicant)
-                .AddChild(Button("NextDuplicant", ">", () => Move(1),
-                    go => next = go, "Next matching Duplicant", 0))
-                .AddChild(Button("LocateDuplicant", "Locate", Locate,
-                    go => locate = go, "Move the camera to this Duplicant, switching worlds if needed", 0));
+                .AddChild(Button("PreviousDuplicant", "Previous", () => Move(-1),
+                    go => previous = go, "Previous matching Duplicant", 0.5f))
+                .AddChild(Button("NextDuplicant", "Next", () => Move(1),
+                    go => next = go, "Next matching Duplicant", 0.5f));
 
             root = new PPanel("Controls")
             {
@@ -207,7 +215,9 @@ namespace DuplicantFootprints
                 .AddChild(Combo("FootprintsScale", scaleChoices, overlay.SharedScale ? 1 : 0,
                     value => { overlay.SharedScale = value == 1; overlay.Invalidate(); },
                     tooltip: "Per-view peak scales each heatmap independently. Shared colony peak uses one maximum to compare duplicants."))
-                .AddChild(searchAndSort)
+                .AddChild(sortAndLocate)
+                .AddChild(searchRow)
+                .AddChild(selectedInfo)
                 .AddChild(navigation)
                 .Build();
             root.transform.SetParent(parent.transform, false);
@@ -273,9 +283,6 @@ namespace DuplicantFootprints
                         ? "No Duplicant selected"
                         : selected.Name + " (" + selected.WorldName + ")";
             }
-            if (selectedIcon != null)
-                selectedIcon.enabled = selected != null;
-
             bool canNavigate = Model.Filtered.Count > 0;
             PButton.SetButtonEnabled(previous, canNavigate);
             PButton.SetButtonEnabled(next, canNavigate);
@@ -284,60 +291,65 @@ namespace DuplicantFootprints
                 Sampler.Live.TryGetValue(selected.Id, out sampler) &&
                 sampler != null && sampler.IsAlive;
             PButton.SetButtonEnabled(locate, canLocate);
+            if (!canLocate || sampler.Identity == null)
+            {
+                ClearSelectedPortrait();
+                return;
+            }
+            if (selectedPortrait != null && selectedPortraitId == selected.Id)
+            {
+                if (!ReferenceEquals(selectedPortraitIdentity, sampler.Identity))
+                {
+                    selectedPortrait.SetIdentityObject(sampler.Identity, false);
+                    selectedPortrait.SetAlpha(1f);
+                    selectedPortraitIdentity = sampler.Identity;
+                }
+                return;
+            }
+
+            ClearSelectedPortrait();
+            CrewPortrait prefab = GetCrewPortraitPrefab();
+            if (portraitSlot == null || prefab == null)
+                return;
+            selectedPortrait = Util.KInstantiateUI<CrewPortrait>(
+                prefab.gameObject, portraitSlot, false);
+            selectedPortrait.SetIdentityObject(sampler.Identity, false);
+            selectedPortrait.SetAlpha(1f);
+            selectedPortraitIdentity = sampler.Identity;
+            selectedPortraitId = selected.Id;
+            LayoutElement portraitLayout = selectedPortrait.GetComponent<LayoutElement>();
+            if (portraitLayout == null)
+                portraitLayout = selectedPortrait.gameObject.AddComponent<LayoutElement>();
+            portraitLayout.ignoreLayout = true;
+            RectTransform portraitRect = Util.rectTransform(selectedPortrait.gameObject);
+            portraitRect.anchorMin = new Vector2(0.5f, 0.5f);
+            portraitRect.anchorMax = new Vector2(0.5f, 0.5f);
+            portraitRect.pivot = new Vector2(0.5f, 0.5f);
+            portraitRect.anchoredPosition = Vector2.zero;
+            portraitRect.sizeDelta = new Vector2(32, 32);
         }
 
-        private static Sprite GetFootprintIcon()
+        private void ClearSelectedPortrait()
         {
-            if (footprintIcon != null)
-                return footprintIcon;
+            if (selectedPortrait != null)
+                UnityEngine.Object.Destroy(selectedPortrait.gameObject);
+            selectedPortrait = null;
+            selectedPortraitIdentity = null;
+            selectedPortraitId = -1;
+        }
 
-            const int size = 32;
-            var pixels = new Color32[size * size];
-            var outline = new Color32(42, 52, 68, 255);
-            var orange = new Color32(249, 157, 72, 255);
-            var highlight = new Color32(255, 215, 146, 255);
-
-            void Fill(int left, int bottom, int right, int top, Color32 color)
+        private static CrewPortrait GetCrewPortraitPrefab()
+        {
+            if (!portraitPrefabSearched)
             {
-                for (int y = bottom; y < top; y++)
-                {
-                    for (int x = left; x < right; x++)
-                        pixels[y * size + x] = color;
-                }
+                portraitPrefabSearched = true;
+                CrewPortrait[] portraits = Resources.FindObjectsOfTypeAll<CrewPortrait>();
+                if (portraits.Length > 0)
+                    crewPortraitPrefab = portraits[0];
+                else
+                    Debug.LogError("[DuplicantFootprints] Could not find the Duplicant portrait prefab.");
             }
-
-            void Footprint(int x, int y)
-            {
-                Fill(x + 3, y, x + 8, y + 3, outline);
-                Fill(x + 2, y + 2, x + 9, y + 8, outline);
-                Fill(x + 1, y + 7, x + 10, y + 12, outline);
-                Fill(x + 4, y + 1, x + 7, y + 3, orange);
-                Fill(x + 3, y + 3, x + 8, y + 8, orange);
-                Fill(x + 2, y + 8, x + 9, y + 11, orange);
-                Fill(x, y + 11, x + 3, y + 14, outline);
-                Fill(x + 3, y + 13, x + 6, y + 16, outline);
-                Fill(x + 6, y + 13, x + 9, y + 16, outline);
-                Fill(x + 9, y + 11, x + 12, y + 14, outline);
-                Fill(x + 1, y + 12, x + 3, y + 13, orange);
-                Fill(x + 4, y + 14, x + 5, y + 15, orange);
-                Fill(x + 7, y + 14, x + 8, y + 15, orange);
-                Fill(x + 10, y + 12, x + 11, y + 13, orange);
-                Fill(x + 5, y + 4, x + 6, y + 7, highlight);
-            }
-
-            Footprint(1, 1);
-            Footprint(17, 14);
-            var texture = new Texture2D(size, size, TextureFormat.RGBA32, false)
-            {
-                name = "DuplicantFootprintsIcon",
-                filterMode = FilterMode.Point
-            };
-            texture.SetPixels32(pixels);
-            texture.Apply(false, true);
-            footprintIcon = Sprite.Create(texture, new Rect(0, 0, size, size),
-                new Vector2(0.5f, 0.5f), 100f);
-            footprintIcon.name = "DuplicantFootprintsIcon";
-            return footprintIcon;
+            return crewPortraitPrefab;
         }
 
         private void Move(int direction)
