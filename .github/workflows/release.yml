@@ -14,27 +14,27 @@ on:
         default: update_draft
         options: [update_draft, publish_all, publish_selected]
       release_no_more_dispenser_loops:
-        description: Select this mod when using publish_selected
+        description: No More Dispenser Loops
         type: boolean
         required: false
         default: false
       release_suit_networks:
-        description: Select this mod when using publish_selected
+        description: Suit Networks
         type: boolean
         required: false
         default: false
       release_no_accidental_uprooting:
-        description: Select this mod when using publish_selected
+        description: No Accidental Uprooting
         type: boolean
         required: false
         default: false
       release_duplicant_footprints:
-        description: Select this mod when using publish_selected
+        description: Duplicant Footprints
         type: boolean
         required: false
         default: false
       release_which_plant_died:
-        description: Select this mod when using publish_selected
+        description: Which Plant Died?
         type: boolean
         required: false
         default: false
