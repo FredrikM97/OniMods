@@ -23,6 +23,6 @@ Builds use the downloaded assemblies or fall back to `lib/`. Set
 `ONI_MANAGED_DIR` to use another Managed directory. Build packages or run checks:
 
 ```bash
-bash scripts/package.sh  # ZIPs in dist/
+bash scripts/package.sh  # mod-named folders in dist/
 bash scripts/check.sh    # formatting and tests
 ```

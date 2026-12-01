@@ -33,8 +33,6 @@ for project in "${projects[@]}"; do
     fi
     mods+=("$project_name")
 done
-all_mods=("${mods[@]}")
-
 if [[ -n "$mod_name" && "$mod_name" != "--all" ]]; then
     if [[ ! "$mod_name" =~ ^[A-Za-z0-9][A-Za-z0-9_-]*$ ]]; then
         echo "Invalid mod name '$mod_name'." >&2
@@ -54,13 +52,20 @@ if [[ -n "$mod_name" && "$mod_name" != "--all" ]]; then
     mods=("$mod_name")
 fi
 
-if ! command -v zip >/dev/null; then
+mkdir -p "$output_root"
+output_root=$(cd "$output_root" && pwd)
+
+directory_output=false
+if [[ "$output_root" == "$root/dist" ]]; then
+    directory_output=true
+    rm -rf -- "$output_root"
+    mkdir -p -- "$output_root"
+fi
+
+if [[ "$directory_output" != true ]] && ! command -v zip >/dev/null; then
     echo "zip is required to create mod packages." >&2
     exit 1
 fi
-
-mkdir -p "$output_root"
-output_root=$(cd "$output_root" && pwd)
 
 temporary_archive=""
 staging_dir=""
@@ -82,7 +87,7 @@ for mod in "${mods[@]}"; do
     source_dir="$root/$mod"
     project="$source_dir/$mod.csproj"
     package_root="$output_root"
-    if [[ "$output_root" == "$root/dist" ]]; then
+    if [[ "$directory_output" == true ]]; then
         staging_dir=$(mktemp -d "${TMPDIR:-/tmp}/oni-package.XXXXXXXX")
         package_root="$staging_dir"
     fi
@@ -137,55 +142,25 @@ for mod in "${mods[@]}"; do
         grep -Fx "version: $version" "$mod_dir/mod_info.yaml"
     fi
 
-    archive="$output_root/$mod-$oni_build"
-    if [[ -n "$version" ]]; then
-        archive="$archive-$version"
-    fi
-    archive="$archive.zip"
-
-    if [[ -n "$staging_dir" ]]; then
-        for other_mod in "${all_mods[@]}"; do
-            if [[ "$other_mod" != "$mod" && "$archive" == "$output_root/$other_mod.zip" ]]; then
-                echo "Package name conflicts with mod '$other_mod': $archive" >&2
-                exit 1
-            fi
-        done
-    fi
-
-    temporary_archive=$(mktemp "$output_root/.$mod.XXXXXXXX.zip")
-    rm -f -- "$temporary_archive"
-    (
-        cd "$package_root"
-        zip -qr "$temporary_archive" "$mod" -x "$mod/README.md"
-    )
-    mv -f -- "$temporary_archive" "$archive"
-    temporary_archive=""
-
-    if [[ -n "$staging_dir" ]]; then
-        for old_archive in "$output_root"/*.zip; do
-            [[ "$old_archive" == "$archive" ]] && continue
-            old_name=${old_archive##*/}
-            belongs_to_other_mod=false
-            for other_mod in "${all_mods[@]}"; do
-                if [[ "$other_mod" != "$mod" && ${#other_mod} -gt ${#mod} &&
-                      ( "$old_name" == "$other_mod.zip" || "$old_name" == "$other_mod-"* ) ]]; then
-                    belongs_to_other_mod=true
-                    break
-                fi
-            done
-            [[ "$belongs_to_other_mod" == true ]] && continue
-            if [[ "$old_name" == "$mod.zip" ]]; then
-                rm -f -- "$old_archive"
-            elif [[ "$old_name" == "$mod-"*.zip ]]; then
-                old_version=${old_name#"$mod"-}
-                old_version=${old_version%.zip}
-                if [[ "$old_version" =~ ^([0-9]+(-((v[1-9][0-9]*)|([0-9]+\.[0-9]+\.[0-9]+)))?|v[1-9][0-9]*|[0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
-                    rm -f -- "$old_archive"
-                fi
-            fi
-        done
+    if [[ "$directory_output" == true ]]; then
+        package_path="$output_root/$mod"
+        mv -- "$mod_dir" "$package_path"
         rm -rf -- "$staging_dir"
         staging_dir=""
+    else
+        package_name="$mod-$oni_build"
+        if [[ -n "$version" ]]; then
+            package_name="$package_name-$version"
+        fi
+        package_path="$output_root/$package_name.zip"
+        temporary_archive=$(mktemp "$output_root/.$mod.XXXXXXXX.zip")
+        rm -f -- "$temporary_archive"
+        (
+            cd "$package_root"
+            zip -qr "$temporary_archive" "$mod" -x "$mod/README.md"
+        )
+        mv -f -- "$temporary_archive" "$package_path"
+        temporary_archive=""
     fi
-    echo "Package created: $archive"
+    echo "Package created: $package_path"
 done

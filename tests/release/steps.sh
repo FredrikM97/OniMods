@@ -102,20 +102,22 @@ mkdir -p "$tmp/package-script/dist"
 printf 'old\n' > "$tmp/package-script/dist/TestMod-v1.zip"
 printf 'old\n' > "$tmp/package-script/dist/TestMod-1.0.0.zip"
 printf 'old\n' > "$tmp/package-script/dist/TestMod-122-v1.zip"
+mkdir -p "$tmp/package-script/dist/TestMod-121-v1"
+printf 'old\n' > "$tmp/package-script/dist/TestMod-121-v1/old.txt"
 printf 'unrelated\n' > "$tmp/package-script/dist/TestMod-report.zip"
 bash "$tmp/package-script/scripts/package.sh" TestMod
-test -s "$tmp/package-script/dist/TestMod-123.zip"
-test ! -e "$tmp/package-script/dist/TestMod"
+test -s "$tmp/package-script/dist/TestMod/TestMod.dll"
+test ! -e "$tmp/package-script/dist/TestMod-123"
 test ! -e "$tmp/package-script/dist/TestMod-v1.zip"
 test ! -e "$tmp/package-script/dist/TestMod-1.0.0.zip"
 test ! -e "$tmp/package-script/dist/TestMod-122-v1.zip"
-test -s "$tmp/package-script/dist/TestMod-report.zip"
-cp "$tmp/package-script/dist/TestMod-123.zip" "$tmp/previous-package.zip"
+test ! -e "$tmp/package-script/dist/TestMod-121-v1"
+test ! -e "$tmp/package-script/dist/TestMod-report.zip"
 if DOTNET_FAIL=1 bash "$tmp/package-script/scripts/package.sh" TestMod > "$tmp/error" 2>&1; then
   echo "Expected a failed build to stop packaging" >&2
   exit 1
 fi
-cmp "$tmp/previous-package.zip" "$tmp/package-script/dist/TestMod-123.zip"
+test ! -e "$tmp/package-script/dist/TestMod"
 
 if MODS=invalid bash "$root/.github/scripts/release/test.sh" > "$tmp/error" 2>&1; then
   echo "Expected invalid test matrix to fail" >&2
