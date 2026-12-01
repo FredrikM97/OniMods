@@ -1,9 +1,26 @@
 #!/usr/bin/env bash
 set -euo pipefail
 mkdir -p "$GITHUB_WORKSPACE/workshop-upload"
-assets=$(gh release view "$TAG" --repo "$REPOSITORY" --json assets --jq '.assets[].name')
+package_source="${PACKAGE_SOURCE:-release}"
+case "$package_source" in
+  artifact)
+    assets=()
+    for asset_path in "$RUNNER_TEMP/package/"*.zip; do
+      [[ -f "$asset_path" ]] || continue
+      assets+=("${asset_path##*/}")
+    done
+    ;;
+  release)
+    assets_output=$(gh release view "$TAG" --repo "$REPOSITORY" --json assets --jq '.assets[].name')
+    mapfile -t assets <<< "$assets_output"
+    ;;
+  *)
+    echo "::error::Unknown package source '$package_source'."
+    exit 1
+    ;;
+esac
 archive_name=""
-while IFS= read -r asset; do
+for asset in "${assets[@]}"; do
   if [[ "$asset" != "$MOD-$VERSION.zip" ]]; then
     [[ "$asset" == "$MOD-"*"-${VERSION}.zip" ]] || continue
     build=${asset#"$MOD"-}
@@ -15,14 +32,45 @@ while IFS= read -r asset; do
     exit 1
   fi
   archive_name=$asset
-done <<< "$assets"
+done
 if [[ -z "$archive_name" ]]; then
   echo "::error::Release package for '$MOD' version '$VERSION' was not found."
   exit 1
 fi
-archive="$RUNNER_TEMP/$archive_name"
-gh release download "$TAG" --repo "$REPOSITORY" \
-  --pattern "$archive_name" --dir "$RUNNER_TEMP"
+case "$package_source" in
+  artifact)
+    archive="$RUNNER_TEMP/package/$archive_name"
+    if [[ ! -s "$archive" ]]; then
+      echo "::error::Generated release package '$archive_name' was not found."
+      exit 1
+    fi
+    ;;
+  release)
+    archive="$RUNNER_TEMP/$archive_name"
+    download_error=$(mktemp "$RUNNER_TEMP/gh-release-download.XXXXXX")
+    trap 'rm -f -- "$download_error"' EXIT
+    download_attempt=1
+    max_download_attempts=4
+    while true; do
+      if gh release download "$TAG" --repo "$REPOSITORY" \
+        --pattern "$archive_name" --dir "$RUNNER_TEMP" 2>"$download_error"; then
+        break
+      fi
+      if (( download_attempt >= max_download_attempts )) ||
+        ! grep -Eq 'HTTP (408|429|5[0-9][0-9])([[:space:]]|$)' "$download_error"; then
+        cat "$download_error" >&2
+        exit 1
+      fi
+      echo "::warning::Release asset download failed with a transient HTTP error (attempt $download_attempt/$max_download_attempts); retrying."
+      sleep "$((2 ** (download_attempt - 1)))"
+      ((download_attempt += 1))
+    done
+    ;;
+  *)
+    echo "::error::Unknown package source '$package_source'."
+    exit 1
+    ;;
+esac
 entries=$(unzip -Z1 "$archive")
 declare -A extracted=()
 while IFS= read -r entry; do

@@ -181,6 +181,13 @@ jobs:
           ONI_BUILD: ${{ steps.oni_build.outputs.build }}
         shell: bash
         run: bash .github/scripts/release/package.sh
+      - name: Share packages with Workshop job
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-packages
+          path: ${{ runner.temp }}/package/*.zip
+          if-no-files-found: error
+          retention-days: 1
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -207,6 +214,7 @@ jobs:
     environment: steam
     env:
       RELEASE_SCRIPTS: ${{ github.event_name == 'release' && '.release-workflow/.github/scripts/release' || '.github/scripts/release' }}
+      PACKAGE_SOURCE: ${{ github.event_name == 'workflow_dispatch' && 'artifact' || 'release' }}
     permissions:
       contents: read
     strategy:
@@ -236,6 +244,12 @@ jobs:
             echo "::error::Configure the STEAM_USERNAME and STEAM_CONFIG_VDF secrets."
             exit 1
           fi
+      - name: Download generated release packages
+        if: github.event_name == 'workflow_dispatch' && matrix.mod.workshop_id != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: release-packages
+          path: ${{ runner.temp }}/package
       - name: Download release package
         if: matrix.mod.workshop_id != ''
         env:

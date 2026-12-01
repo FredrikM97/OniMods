@@ -56,6 +56,7 @@ case "$1 $2" in
       exit 1
     fi
     if [[ "$*" == *'--json assets'* ]]; then
+      echo "$*" >> "$GH_ASSET_QUERY_CALLS"
       cat "$GH_ASSET_DIR/$3"
       exit
     fi
@@ -75,6 +76,12 @@ case "$1 $2" in
     ;;
   "release upload" | "release edit") echo "$*" >> "$GH_CALLS" ;;
   "release download")
+    echo "$*" >> "$GH_DOWNLOAD_CALLS"
+    if [[ "${GH_DOWNLOAD_FAIL_ONCE:-0}" == 1 && ! -e "$GH_DOWNLOAD_FAILED" ]]; then
+      : > "$GH_DOWNLOAD_FAILED"
+      echo "HTTP 500 (https://api.github.com/repos/example/repo/releases/assets/123)" >&2
+      exit 1
+    fi
     while [[ $# -gt 0 && "$1" != --pattern ]]; do shift; done
     cp "$FIXTURE" "$RUNNER_TEMP/$2"
     ;;
@@ -86,6 +93,9 @@ export PATH="$tmp/bin:$PATH"
 export RUNNER_TEMP="$tmp/runner" GITHUB_WORKSPACE="$tmp/workspace" GITHUB_ENV="$tmp/env"
 export MOD=TestMod VERSION=1.2.3 TAG=v1.2.3 REPOSITORY=example/repo
 export FIXTURE="$tmp/fixture.zip" GH_CALLS="$tmp/gh-calls"
+export GH_DOWNLOAD_FAILED="$tmp/gh-download-failed"
+export GH_DOWNLOAD_CALLS="$tmp/gh-download-calls"
+export GH_ASSET_QUERY_CALLS="$tmp/gh-asset-query-calls"
 
 bash "$tmp/package-script/scripts/package.sh" TestMod "" "$tmp/clean-package"
 test -s "$tmp/clean-package/TestMod-123.zip"
@@ -294,6 +304,18 @@ printf 'TestMod-123-v1.zip\n' > "$GH_ASSET_DIR/$TAG"
 bash "$root/.github/scripts/release/download-workshop.sh"
 cmp "$tmp/source/TestMod/anim/resource.bin" "$GITHUB_WORKSPACE/workshop-upload/anim/resource.bin"
 grep -Fxq 'RELEASE_VERSION=v1' "$GITHUB_ENV"
+rm -f "$GH_DOWNLOAD_FAILED"
+GH_DOWNLOAD_FAIL_ONCE=1 bash "$root/.github/scripts/release/download-workshop.sh" > "$tmp/download-output" 2>&1
+grep -Fq 'transient HTTP error (attempt 1/4); retrying.' "$tmp/download-output"
+cmp "$tmp/source/TestMod/anim/resource.bin" "$GITHUB_WORKSPACE/workshop-upload/anim/resource.bin"
+mkdir -p "$RUNNER_TEMP/package"
+cp "$FIXTURE" "$RUNNER_TEMP/package/TestMod-123-v1.zip"
+download_attempts_before=$(wc -l < "$GH_DOWNLOAD_CALLS")
+asset_queries_before=$(wc -l < "$GH_ASSET_QUERY_CALLS")
+PACKAGE_SOURCE=artifact bash "$root/.github/scripts/release/download-workshop.sh"
+test "$(wc -l < "$GH_DOWNLOAD_CALLS")" -eq "$download_attempts_before"
+test "$(wc -l < "$GH_ASSET_QUERY_CALLS")" -eq "$asset_queries_before"
+cmp "$tmp/source/TestMod/anim/resource.bin" "$GITHUB_WORKSPACE/workshop-upload/anim/resource.bin"
 
 export VERSION=v2
 printf 'TestMod-123-v2.zip\n' > "$GH_ASSET_DIR/$TAG"
