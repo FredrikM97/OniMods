@@ -1,6 +1,7 @@
 .vs/
 .vscode/
 .idea/
+/.githooks/
 **/bin/
 **/obj/
 **/TestResults/
