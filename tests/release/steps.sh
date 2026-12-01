@@ -223,6 +223,7 @@ awk '/^### OtherMod$/{in_section=1; next} /^### /{in_section=0} in_section' \
 awk '/^### Other changes$/{in_section=1; next} /^### /{in_section=0} in_section' \
   "$GITHUB_WORKSPACE/release-notes.md" > "$tmp/draft-other"
 grep -Fq -- '- TestMod unreleased change (' "$tmp/draft-testmod"
+cmp "$tmp/testmod-changelog" "$tmp/draft-testmod"
 grep -Fq -- '- OtherMod change (' "$tmp/draft-othermod"
 grep -Fq -- '- Unrelated change (' "$tmp/draft-other"
 if grep -Eq 'OtherMod change|Unrelated change' "$tmp/draft-testmod"; then
@@ -249,7 +250,7 @@ grep -Fq 'No unreleased changes.' "$tmp/draft-empty/release-notes.md"
 
 export GH_BODY_FILE="$RUNNER_TEMP/release-notes.md" GITHUB_OUTPUT="$tmp/note-output"
 : > "$GITHUB_OUTPUT"
-TAG=v2026.11.30.164500 VERSION=v1 MOD=TestMod bash "$root/.github/scripts/release/workshop-notes.sh"
+TAG=v2026.11.30.164500 VERSION=v1 MOD=TestMod bash "$root/.github/scripts/release/changelog.sh"
 grep -Fq 'Release v2026.11.30.164500 (mod v1)' "$GITHUB_OUTPUT"
 grep -Fq -- '- TestMod unreleased change (' "$GITHUB_OUTPUT"
 if grep -Eq 'TestMod change|OtherMod change|Unrelated change' "$GITHUB_OUTPUT"; then
@@ -257,20 +258,20 @@ if grep -Eq 'TestMod change|OtherMod change|Unrelated change' "$GITHUB_OUTPUT"; 
   exit 1
 fi
 if TAG=v2026.11.30.164500 VERSION=v1 MOD=Missing \
-    bash "$root/.github/scripts/release/workshop-notes.sh" > "$tmp/error" 2>&1; then
+    bash "$root/.github/scripts/release/changelog.sh" > "$tmp/error" 2>&1; then
   echo "Expected a missing mod changelog to fail" >&2
   exit 1
 fi
 grep -Fq "has no changelog for 'Missing'" "$tmp/error"
 printf '## Changes\n- Historical change with "quotes" and path\\name\n' > "$tmp/legacy-notes"
 GH_BODY_FILE="$tmp/legacy-notes" TAG=v1.0.0 VERSION=1.0.0 MOD=TestMod \
-  bash "$root/.github/scripts/release/workshop-notes.sh" > "$tmp/warning"
+  bash "$root/.github/scripts/release/changelog.sh" > "$tmp/warning"
 grep -Fq 'complete historical release notes' "$tmp/warning"
 grep -Fq -- "- Historical change with 'quotes' and path/name" "$GITHUB_OUTPUT"
 printf '## Changelog\n### TestMod\n- Short change\n- %0950d\n' 0 > "$tmp/long-notes"
 : > "$GITHUB_OUTPUT"
 GH_BODY_FILE="$tmp/long-notes" TAG=v2026.11.30.164500 VERSION=v1 MOD=TestMod \
-  bash "$root/.github/scripts/release/workshop-notes.sh" > "$tmp/warning"
+  bash "$root/.github/scripts/release/changelog.sh" > "$tmp/warning"
 grep -Fq 'Workshop change note is too long' "$tmp/warning"
 grep -Fq -- '- Short change' "$GITHUB_OUTPUT"
 grep -Fq 'More changes: https://github.com/example/repo/releases/tag/v2026.11.30.164500' "$GITHUB_OUTPUT"

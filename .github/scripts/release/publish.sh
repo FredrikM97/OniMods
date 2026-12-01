@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+source "$script_dir/changelog.sh"
+
 if ! jq -e 'type == "array" and length > 0 and all(.[]; (.name | type == "string") and (.version | test("^(v[1-9][0-9]*|[0-9]+\\.[0-9]+\\.[0-9]+)$")))' \
   <<< "$MODS" >/dev/null; then
   echo "::error::MODS must contain mod names and valid versions."
@@ -32,18 +35,11 @@ entries=$(jq -r '.[] | [.name, .version] | @tsv' <<< "$MODS")
   echo '## Changelog'
   changelog_entries=$(jq -r '.[] | [.name, (.previous_tag // "")] | @tsv' <<< "$MODS")
   while IFS=$'\t' read -r mod previous_tag; do
-    range="$CHANGELOG_COMMIT"
-    if [[ -n "$previous_tag" ]]; then
-      range="$previous_tag..$CHANGELOG_COMMIT"
+    changes=$(get_mod_changes "$mod" "$CHANGELOG_COMMIT" "$previous_tag")
+    if [[ -z "$changes" ]]; then
+      changes="No commits for $mod since the previous release."
     fi
-    echo "### $mod"
-    changes=$(git log "$range" --no-merges --format='- %s (%h)' -- "$mod/")
-    if [[ -n "$changes" ]]; then
-      printf '%s\n' "$changes"
-    else
-      echo "No commits for $mod since the previous release."
-    fi
-    echo
+    write_mod_changelog "$mod" "$changes"
   done <<< "$changelog_entries"
 } > "$notes"
 

@@ -1,4 +1,24 @@
 #!/usr/bin/env bash
+
+get_mod_changes() {
+  local mod=$1 revision=$2 previous_tag=$3 range=$2
+  if [[ -n "$previous_tag" ]]; then
+    range="$previous_tag..$revision"
+  fi
+  git log "$range" --no-merges --format='- %s (%h)' -- "$mod/"
+}
+
+mod_heading() {
+  printf '### %s' "$1"
+}
+
+write_mod_changelog() {
+  printf '%s\n%s\n\n' "$(mod_heading "$1")" "$2"
+}
+
+if [[ "${BASH_SOURCE[0]}" != "$0" ]]; then
+  return
+fi
 set -euo pipefail
 
 body=$(gh release view "$TAG" --repo "$REPOSITORY" --json body --jq '.body // ""') || {
@@ -10,10 +30,10 @@ if [[ -z "$body" ]]; then
   exit 1
 fi
 
-changes=$(awk -v mod="$MOD" '
+changes=$(awk -v heading="$(mod_heading "$MOD")" '
   $0 == "## Changelog" { in_changelog = 1; next }
   in_changelog && /^## / { exit }
-  in_changelog && $0 == "### " mod { in_mod = 1; next }
+  in_changelog && $0 == heading { in_mod = 1; next }
   in_mod && /^### / { exit }
   in_mod { print }
 ' <<< "$body")

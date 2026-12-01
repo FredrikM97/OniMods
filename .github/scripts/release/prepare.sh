@@ -10,38 +10,7 @@ if [[ ! -s "$metadata_file" ]] ||
   exit 1
 fi
 
-latest_release_tag() {
-  local excluded=$1 tags dated_tags
-  tags=$(git tag --list 'v*' |
-    grep -E '^v([0-9]{4}\.[0-9]{2}\.[0-9]{2}\.[0-9]{6}|[0-9]+\.[0-9]+\.[0-9]+)$' |
-    grep -Fvx "$excluded" || true)
-  dated_tags=$(printf '%s\n' "$tags" |
-    grep -E '^v[0-9]{4}\.[0-9]{2}\.[0-9]{2}\.[0-9]{6}$' | sort || true)
-  if [[ -n "$dated_tags" ]]; then
-    printf '%s\n' "$dated_tags" | tail -n 1
-    return
-  fi
-  tags=$(printf '%s\n' "$tags" | sort -V)
-  printf '%s\n' "$tags" | tail -n 1
-}
-
-shopt -s nullglob
-projects=("$GITHUB_WORKSPACE"/*/*.csproj)
-if [[ ${#projects[@]} -eq 0 ]]; then
-  echo "::error::No top-level mod projects were found."
-  exit 1
-fi
-
-project_mods=()
-for project in "${projects[@]}"; do
-  mod=$(basename "$project" .csproj)
-  if [[ "$(basename "$(dirname "$project")")" != "$mod" ||
-        ! "$mod" =~ ^[A-Za-z0-9][A-Za-z0-9_-]*$ ]]; then
-    echo "::error::Mod project must be in a matching top-level folder: $project"
-    exit 1
-  fi
-  project_mods+=("$mod")
-done
+discover_mod_projects
 
 selected_mods=()
 declare -A asset_versions=()

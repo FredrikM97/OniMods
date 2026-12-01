@@ -256,7 +256,7 @@ jobs:
           VERSION: ${{ matrix.mod.version }}
           MOD: ${{ matrix.mod.name }}
         shell: bash
-        run: bash "$RELEASE_SCRIPTS/workshop-notes.sh"
+        run: bash "$RELEASE_SCRIPTS/changelog.sh"
       - name: Publish to Steam Workshop
         if: matrix.mod.workshop_id != ''
         uses: m00nl1ght-dev/steam-workshop-deploy@7abf9c7628c3bc79229c9bca93f7a7296fa82428 # v4

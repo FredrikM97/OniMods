@@ -2,37 +2,19 @@
 set -euo pipefail
 script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 source "$script_dir/mod-versions.sh"
+source "$script_dir/changelog.sh"
 
-shopt -s nullglob
-projects=("$GITHUB_WORKSPACE"/*/*.csproj)
-if [[ ${#projects[@]} -eq 0 ]]; then
-  echo "::error::No top-level mod projects were found."
-  exit 1
-fi
-selected_mods=()
+discover_mod_projects
+selected_mods=("${project_mods[@]}")
 excluded_mod_paths=()
-for project in "${projects[@]}"; do
-  mod=$(basename "$project" .csproj)
-  if [[ "$(basename "$(dirname "$project")")" != "$mod" ||
-        ! "$mod" =~ ^[A-Za-z0-9][A-Za-z0-9_-]*$ ]]; then
-    echo "::error::Mod project must be in a matching top-level folder: $project"
-    exit 1
-  fi
-  selected_mods+=("$mod")
+for mod in "${selected_mods[@]}"; do
   excluded_mod_paths+=(":(exclude,top)$mod/")
 done
 declare -A asset_versions=()
 declare -A asset_tags=()
 load_latest_mod_versions
 
-last_tag=$(git tag --list 'v*' \
-  | grep -E '^v[0-9]{4}\.[0-9]{2}\.[0-9]{2}\.[0-9]{6}$' \
-  | sort | tail -n 1 || true)
-if [[ -z "$last_tag" ]]; then
-  last_tag=$(git tag --list 'v*' \
-    | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' \
-    | sort -V | tail -n 1 || true)
-fi
+last_tag=$(latest_release_tag '')
 range=HEAD
 if [[ -n "$last_tag" ]]; then
   range="$last_tag..HEAD"
@@ -42,14 +24,9 @@ fi
   echo
   has_changes=false
   for mod in "${selected_mods[@]}"; do
-    mod_range=HEAD
-    if [[ -n "${asset_tags[$mod]:-}" ]]; then
-      mod_range="${asset_tags[$mod]}..HEAD"
-    fi
-    changes=$(git log "$mod_range" --no-merges --format='- %s (%h)' -- "$mod/")
+    changes=$(get_mod_changes "$mod" HEAD "${asset_tags[$mod]:-}")
     if [[ -n "$changes" ]]; then
-      echo "### $mod"
-      printf '%s\n\n' "$changes"
+      write_mod_changelog "$mod" "$changes"
       has_changes=true
     fi
   done
