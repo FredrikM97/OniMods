@@ -25,28 +25,72 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 8.0.x
       - name: Check latest ONI release
         id: version
         shell: bash
         run: |
           set -euo pipefail
+          bash scripts/list-oni-references.sh > "$RUNNER_TEMP/oni-reference-files.txt"
           references_out_of_sync=false
           while IFS= read -r reference; do
             if [[ ! -s "lib/$reference" ]]; then
               references_out_of_sync=true
               break
             fi
-          done < scripts/oni-reference-files.txt
+          done < "$RUNNER_TEMP/oni-reference-files.txt"
           if [[ "$references_out_of_sync" == false ]]; then
             while IFS= read -r -d '' existing; do
-              if ! grep -Fxq -- "${existing##*/}" scripts/oni-reference-files.txt; then
+              if ! grep -Fxq -- "${existing##*/}" "$RUNNER_TEMP/oni-reference-files.txt"; then
                 references_out_of_sync=true
                 break
               fi
             done < <(git ls-files -z -- 'lib/*.dll')
           fi
           echo "references_out_of_sync=$references_out_of_sync" >> "$GITHUB_OUTPUT"
-          bash scripts/check-oni-update.sh "$(<.github/oni-build.txt)" "$references_out_of_sync"
+
+          if ! current_build=$(jq -er '.oni.build | select(type == "number" and . == floor and . >= 0)' metadata.json) ||
+            [[ ! "$current_build" =~ ^[0-9]+$ ]]; then
+            echo "::error::The checked-in ONI build number is invalid."
+            exit 1
+          fi
+          latest_build=""
+          for attempt in 1 2; do
+            if page=$(curl --fail --silent --show-error --location --connect-timeout 10 --max-time 30 \
+              'https://kleiforums.com/game-updates/oni-alpha/'); then
+              if links=$(printf '%s\n' "$page" |
+                grep -oE '<a[[:space:]][^>]*>' |
+                grep -E "class=['\"]cRelease['\"]" |
+                grep -E '[[:space:]]data-currentRelease([[:space:]>]|=)' |
+                sed -nE "s|.*href=['\"]https://kleiforums.com/game-updates/oni-alpha/([0-9]+)-r[0-9]+/['\"].*|\\1|p"); then
+                latest_build=${links%%$'\n'*}
+              fi
+              if [[ "$latest_build" =~ ^[0-9]+$ ]]; then
+                break
+              fi
+              echo "::warning::Could not identify a release build on Klei's update page (attempt $attempt of 2)."
+            else
+              echo "::warning::Could not download Klei's update page (attempt $attempt of 2)."
+            fi
+            if (( attempt == 1 )); then sleep 5; fi
+          done
+          if [[ ! "$latest_build" =~ ^[0-9]+$ ]]; then
+            echo "::error::Could not determine the latest ONI release after two attempts."
+            exit 1
+          fi
+
+          echo "Checked-in ONI build: $current_build; latest Klei release: $latest_build."
+          echo "current_build=$current_build" >> "$GITHUB_OUTPUT"
+          echo "latest_build=$latest_build" >> "$GITHUB_OUTPUT"
+          if [[ "$current_build" == "$latest_build" && "$references_out_of_sync" == false ]]; then
+            echo "ONI libraries are up to date; skipping the download."
+            echo "update_needed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ONI build or reference set changed; checking Steam."
+            echo "update_needed=true" >> "$GITHUB_OUTPUT"
+          fi
 
   download:
     needs: check
@@ -65,22 +109,20 @@ jobs:
         with:
           dotnet-version: 8.0.x
       - name: Download latest ONI build
-        uses: ./.github/actions/download-oni
-        with:
-          steam-username: ${{ secrets.STEAM_USERNAME }}
-          steam-config-vdf: ${{ secrets.STEAM_CONFIG_VDF }}
-      - name: Install reference assembly tools
-        run: |
-          dotnet tool install --tool-path "$RUNNER_TEMP/refasmer" JetBrains.Refasmer.CliTool --version 2.0.2
-          dotnet tool install --tool-path "$RUNNER_TEMP/publicizer" BepInEx.AssemblyPublicizer.Cli --version 0.4.3
+        env:
+          STEAM_USERNAME: ${{ secrets.STEAM_USERNAME }}
+          STEAM_CONFIG_VDF: ${{ secrets.STEAM_CONFIG_VDF }}
+          ONI_INSTALL_DIR: ${{ runner.temp }}/oxygen-not-included
+        shell: bash
+        run: bash .github/scripts/download-oni.sh
+      - name: Install reference assembly tool
+        run: dotnet tool install --tool-path "$RUNNER_TEMP/refasmer" JetBrains.Refasmer.CliTool --version 2.0.2
       - name: Prepare reference assemblies
         id: assemblies
         env:
           CURRENT_BUILD: ${{ needs.check.outputs.current_build }}
           LATEST_BUILD: ${{ needs.check.outputs.latest_build }}
           REFERENCES_OUT_OF_SYNC: ${{ needs.check.outputs.references_out_of_sync }}
-          # AssemblyPublicizer 0.4.3 targets .NET 6; use the installed .NET 8 runtime.
-          DOTNET_ROLL_FORWARD: Major
         shell: bash
         run: |
           set -euo pipefail
@@ -113,24 +155,10 @@ jobs:
               exit 1
             fi
           done
-          # Publicize the stripped references; Refasmer's --public filters members instead.
-          "$RUNNER_TEMP/publicizer/assembly-publicizer" \
-            --output="$RUNNER_TEMP/oni-libs/Assembly-CSharp_public.dll" \
-            "$RUNNER_TEMP/oni-libs/Assembly-CSharp.dll"
-          "$RUNNER_TEMP/publicizer/assembly-publicizer" \
-            --output="$RUNNER_TEMP/oni-libs/Assembly-CSharp-firstpass_public.dll" \
-            "$RUNNER_TEMP/oni-libs/Assembly-CSharp-firstpass.dll"
-          for game_dll in Assembly-CSharp_public.dll Assembly-CSharp-firstpass_public.dll; do
-            if [[ ! -s "$RUNNER_TEMP/oni-libs/$game_dll" ]]; then
-              echo "::error::AssemblyPublicizer did not generate $game_dll."
-              exit 1
-            fi
-          done
-
+          bash scripts/list-oni-references.sh > "$RUNNER_TEMP/oni-reference-files.txt"
           while IFS= read -r reference; do
             case "$reference" in
-              Assembly-CSharp.dll|Assembly-CSharp-firstpass.dll|\
-              Assembly-CSharp_public.dll|Assembly-CSharp-firstpass_public.dll) continue ;;
+              Assembly-CSharp.dll|Assembly-CSharp-firstpass.dll) continue ;;
             esac
             dependency="$ONI_MANAGED_DIR/$reference"
             if [[ ! -s "$dependency" ]]; then
@@ -138,7 +166,7 @@ jobs:
               exit 1
             fi
             cp -- "$dependency" "$RUNNER_TEMP/oni-libs/"
-          done < scripts/oni-reference-files.txt
+          done < "$RUNNER_TEMP/oni-reference-files.txt"
           echo "changed=true" >> "$GITHUB_OUTPUT"
       - name: Transfer reference assemblies
         if: steps.assemblies.outputs.changed == 'true'
@@ -178,16 +206,23 @@ jobs:
             fi
           done < <(git ls-files -z -- 'lib/*.dll')
           cp "$RUNNER_TEMP"/oni-libs/*.dll lib/
-          printf '%s\n' "$BUILD" > .github/oni-build.txt
+          if [[ ! "$BUILD" =~ ^[0-9]+$ ]]; then
+            echo "::error::The ONI build number is invalid."
+            exit 1
+          fi
+          jq -e --argjson build "$BUILD" \
+            'if (.oni | type) == "object" and (.oni.build | type) == "number" then .oni.build = $build else error("Invalid ONI metadata.") end' \
+            metadata.json > "$RUNNER_TEMP/metadata.json"
+          mv "$RUNNER_TEMP/metadata.json" metadata.json
           git add -f -A -- lib
-          git add -- .github/oni-build.txt
+          git add -- metadata.json
       - name: Create or update pull request
         uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8
         with:
           branch: automation/update-oni-libraries
           base: main
           add-paths: |
-            .github/oni-build.txt
+            metadata.json
             lib
           commit-message: |
             Update ONI reference assemblies to build ${{ needs.download.outputs.build }}
