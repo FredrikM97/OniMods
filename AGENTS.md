@@ -11,3 +11,7 @@ Keep all README files concise. Do not automatically add README content for every
 new feature, file, or code change; update a README only when the change makes
 user-facing documentation necessary or the user explicitly asks for it. Avoid
 duplicating details that belong in code, configuration, or another document.
+
+Write mod READMEs for players: explain what the mod solves and the essential
+controls or options. Avoid implementation details, debugging, build instructions,
+and development status; include important gameplay limitations when needed.

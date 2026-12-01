@@ -1,6 +1,10 @@
 # No More Dispenser Loops
 
-Prevents duplicants and other fetch-capable units from repeatedly picking up
-dropped items to refill Automatic Dispensers.
+Stop duplicants from repeatedly picking up items dropped by an Automatic
+Dispenser and putting them back into a dispenser.
 
-Dispensers can fetch stored items only from strictly lower-priority storage.
+Select a dispenser and choose **Prevent Pickup** to protect its drop tile.
+Choose **Allow Higher** to let higher-priority dispensers collect those items.
+Other storage can still collect them.
+
+Dispensers only collect stored items from lower-priority storage.

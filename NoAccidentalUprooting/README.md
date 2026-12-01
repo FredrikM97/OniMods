@@ -1,5 +1,4 @@
 # No Accidental Uprooting
 
-Prevents the Dig tool from uprooting a plant when a solid tile occupies the
-plant's cell. This applies to blocks of any material, not just ice. Plants can
-still be uprooted when their cells are clear.
+Protect plants covered by solid tiles, such as ice, from accidental uprooting
+when you dig out the tile. Plants can still be uprooted once uncovered.
