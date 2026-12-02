@@ -43,6 +43,11 @@ on:
         type: boolean
         required: false
         default: false
+      release_auto_printerceptor:
+        description: Auto Printerceptor
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: write
@@ -110,6 +115,7 @@ jobs:
           RELEASE_DUPLICANT_FOOTPRINTS: ${{ inputs.release_duplicant_footprints }}
           RELEASE_WHICH_PLANT_DIED: ${{ inputs.release_which_plant_died }}
           RELEASE_SOLAR_PANEL_AUTO_CLEARING: ${{ inputs.release_solar_panel_auto_clearing }}
+          RELEASE_AUTO_PRINTERCEPTOR: ${{ inputs.release_auto_printerceptor }}
         shell: bash
         run: |
           selected_mods=()
@@ -130,6 +136,9 @@ jobs:
           fi
           if [[ "$RELEASE_SOLAR_PANEL_AUTO_CLEARING" == "true" ]]; then
             selected_mods+=(SolarPanelAutoClearing)
+          fi
+          if [[ "$RELEASE_AUTO_PRINTERCEPTOR" == "true" ]]; then
+            selected_mods+=(AutoPrinterceptor)
           fi
           if ((${#selected_mods[@]} == 0)); then
             echo "::error::Select at least one mod folder."
