@@ -10,6 +10,7 @@ refill Automatic Dispensers. Other errands and Auto-Sweepers are unaffected.
 - [No Accidental Uprooting](./NoAccidentalUprooting/README.md)
 - [Duplicant Footprints](./DuplicantFootprints/README.md)
 - [Which Plant Died?](./WhichPlantDied/README.md)
+- [Solar Panel Auto Clearing](./SolarPanelAutoClearing/README.md)
 
 ## Build and test
 
