@@ -1,3 +1,3 @@
 title: "Solar Panel Auto Clearing"
-description: "Automatically mark newly formed natural tiles around solar panels for digging."
+description: "Automatically mark all diggable natural tiles around solar panels for digging."
 staticID: "SolarPanelAutoClearing"

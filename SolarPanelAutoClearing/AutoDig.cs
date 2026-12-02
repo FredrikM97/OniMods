@@ -10,7 +10,6 @@ namespace SolarPanelAutoClearing
         [Serialize]
         private bool enabledForPanel;
 
-        private readonly bool[] solid = new bool[21];
         private static StatusItem automationStatus;
         private KSelectable selectable;
         private Guid statusHandle;
@@ -113,7 +112,7 @@ namespace SolarPanelAutoClearing
 
         private void StartWatching()
         {
-            UpdateCells(false);
+            MarkAreaForDig();
             Grid.CellToXY(origin, out int x, out int y);
             int left = Math.Max(0, x - 3);
             int right = Math.Min(Grid.WidthInCells - 1, x + 3);
@@ -133,27 +132,21 @@ namespace SolarPanelAutoClearing
 
         private static void OnTerrainChanged(object context, object data)
         {
-            ((AutoDig)context).UpdateCells(true);
+            ((AutoDig)context).MarkAreaForDig();
         }
 
-        private void UpdateCells(bool markNewTiles)
+        private void MarkAreaForDig()
         {
             for (int y = 1; y <= 3; y++)
             {
                 for (int x = -3; x <= 3; x++)
                 {
-                    int index = (y - 1) * 7 + x + 3;
                     if (!Grid.IsCellOffsetValid(origin, x, y))
-                    {
-                        solid[index] = false;
                         continue;
-                    }
 
                     int cell = Grid.OffsetCell(origin, x, y);
-                    bool isSolid = Grid.IsValidCellInWorld(cell, world) && Grid.Solid[cell];
-                    if (markNewTiles && isSolid && !solid[index])
+                    if (Grid.IsValidCellInWorld(cell, world) && Grid.Solid[cell])
                         MarkForDig(cell);
-                    solid[index] = isSolid;
                 }
             }
         }
@@ -161,6 +154,7 @@ namespace SolarPanelAutoClearing
         private void MarkForDig(int cell)
         {
             if (Grid.Foundation[cell] || !Grid.Element[cell].IsSolid ||
+                Grid.Element[cell].hardness == byte.MaxValue ||
                 Grid.Objects[cell, (int)ObjectLayer.DigPlacer] != null)
                 return;
 
