@@ -165,27 +165,33 @@ namespace SuitNetworks
             float selectedScore = -1f;
             ListPool<SuitLocker, SuitNetwork>.PooledList lockers =
                 ListPool<SuitLocker, SuitNetwork>.Allocate();
-            marker.GetAttachedLockers(lockers);
-            foreach (SuitLocker locker in lockers)
+            try
             {
-                if (locker == null || locker.GetPartiallyChargedOutfit() == null ||
-                    !CanUseLocker(locker, duplicantInstanceId, ref duplicantId))
-                    continue;
+                marker.GetAttachedLockers(lockers);
+                foreach (SuitLocker locker in lockers)
+                {
+                    if (locker == null || locker.GetPartiallyChargedOutfit() == null ||
+                        !CanUseLocker(locker, duplicantInstanceId, ref duplicantId))
+                        continue;
 
-                float score = locker.GetSuitScore();
-                if (score >= 1f)
-                {
-                    selected = locker;
-                    break;
+                    float score = locker.GetSuitScore();
+                    if (score >= 1f)
+                    {
+                        selected = locker;
+                        break;
+                    }
+                    if (selected == null || score > selectedScore)
+                    {
+                        selected = locker;
+                        selectedScore = score;
+                    }
                 }
-                if (selected == null || score > selectedScore)
-                {
-                    selected = locker;
-                    selectedScore = score;
-                }
+                return selected;
             }
-            lockers.Recycle();
-            return selected;
+            finally
+            {
+                lockers.Recycle();
+            }
         }
 
         private static bool HasAllowedSuitLocker(SuitMarker marker, int duplicantInstanceId)
@@ -193,19 +199,21 @@ namespace SuitNetworks
             string duplicantId = null;
             ListPool<SuitLocker, SuitNetwork>.PooledList lockers =
                 ListPool<SuitLocker, SuitNetwork>.Allocate();
-            marker.GetAttachedLockers(lockers);
-            bool found = false;
-            foreach (SuitLocker locker in lockers)
+            try
             {
-                if (locker != null && locker.GetPartiallyChargedOutfit() != null &&
-                    CanUseLocker(locker, duplicantInstanceId, ref duplicantId))
+                marker.GetAttachedLockers(lockers);
+                foreach (SuitLocker locker in lockers)
                 {
-                    found = true;
-                    break;
+                    if (locker != null && locker.GetPartiallyChargedOutfit() != null &&
+                        CanUseLocker(locker, duplicantInstanceId, ref duplicantId))
+                        return true;
                 }
+                return false;
             }
-            lockers.Recycle();
-            return found;
+            finally
+            {
+                lockers.Recycle();
+            }
         }
 
         private static bool CanUseLocker(SuitLocker locker, int duplicantInstanceId, ref string duplicantId)

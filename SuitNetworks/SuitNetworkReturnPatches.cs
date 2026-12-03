@@ -107,15 +107,22 @@ namespace SuitNetworks
             {
                 ListPool<SuitLocker, SuitNetwork>.PooledList lockers =
                     ListPool<SuitLocker, SuitNetwork>.Allocate();
-                marker.GetAttachedLockers(lockers);
-                SuitLocker locker = SuitNetworkRules.FindReturnLocker(lockers, association);
-                if (locker == null && !mayDropSuit &&
-                    Grid.TryGetSuitMarkerFlags(Grid.PosToCell(marker), out Grid.SuitMarker.Flags flags, out _) &&
-                    !SuitNetworkRules.RequiresReturnVacancy(
-                        (flags & Grid.SuitMarker.Flags.OnlyTraverseIfUnequipAvailable) != 0) &&
-                    SuitNetworkRules.FindReturnLocker(lockers, association, requireVacancy: false) != null)
-                    mayDropSuit = true;
-                lockers.Recycle();
+                SuitLocker locker;
+                try
+                {
+                    marker.GetAttachedLockers(lockers);
+                    locker = SuitNetworkRules.FindReturnLocker(lockers, association);
+                    if (locker == null && !mayDropSuit &&
+                        Grid.TryGetSuitMarkerFlags(Grid.PosToCell(marker), out Grid.SuitMarker.Flags flags, out _) &&
+                        !SuitNetworkRules.RequiresReturnVacancy(
+                            (flags & Grid.SuitMarker.Flags.OnlyTraverseIfUnequipAvailable) != 0) &&
+                        SuitNetworkRules.FindReturnLocker(lockers, association, requireVacancy: false) != null)
+                        mayDropSuit = true;
+                }
+                finally
+                {
+                    lockers.Recycle();
+                }
                 if (locker != null)
                 {
                     locker.UnequipFrom(equipment);
