@@ -38,6 +38,12 @@ namespace DuplicantFootprints
             base.OnCleanUp();
         }
 
+        internal static void Reset()
+        {
+            live.Clear();
+            RosterRevision++;
+        }
+
         public void Sim1000ms(float dt)
         {
             if (!CanRecord() || dt <= 0f)

@@ -7,6 +7,18 @@ using UnityEngine;
 
 namespace DuplicantFootprints
 {
+    [HarmonyPatch(typeof(Game), "OnDestroy")]
+    internal static class FootprintsCleanup
+    {
+        private static void Prefix()
+        {
+            // Scene loading skips KMonoBehaviour.OnCleanUp.
+            FootprintsHistory.Reset();
+            Sampler.Reset();
+            Controls.ResetPortraitPrefab();
+        }
+    }
+
     [HarmonyPatch(typeof(SaveGame), "OnPrefabInit")]
     internal static class HistoryRegistration
     {

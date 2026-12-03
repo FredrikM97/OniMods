@@ -338,6 +338,12 @@ namespace DuplicantFootprints
             selectedPortraitId = -1;
         }
 
+        internal static void ResetPortraitPrefab()
+        {
+            crewPortraitPrefab = null;
+            portraitPrefabSearched = false;
+        }
+
         private static CrewPortrait GetCrewPortraitPrefab()
         {
             if (!portraitPrefabSearched)

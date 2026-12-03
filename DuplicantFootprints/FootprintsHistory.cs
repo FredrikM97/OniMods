@@ -24,11 +24,14 @@ namespace DuplicantFootprints
         protected override void OnCleanUp()
         {
             if (Instance == this)
-            {
-                Instance = null;
-                Overlay.Reset();
-            }
+                Reset();
             base.OnCleanUp();
+        }
+
+        internal static void Reset()
+        {
+            Instance = null;
+            Overlay.Reset();
         }
 
         public void Sim1000ms(float dt)
