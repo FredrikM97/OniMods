@@ -1,0 +1,3 @@
+title: "Machine Recipe Priority"
+description: "Reorder a machine's queued recipes to control what it crafts first."
+staticID: "MachineRecipePriority"
