@@ -380,6 +380,11 @@ namespace SuitNetworks
             emptyMessage.SetActive(true);
         }
 
+        internal static void ResetPortraitPrefab()
+        {
+            crewPortraitPrefab = null;
+        }
+
         private static CrewPortrait GetCrewPortraitPrefab()
         {
             if (crewPortraitPrefab == null)

@@ -35,6 +35,12 @@ namespace SuitNetworks
             SuitWorldData.SignalChanged();
         }
 
+        internal static void Reset()
+        {
+            instance = null;
+            SuitNetworkNavigation.Clear();
+        }
+
         public IReadOnlyList<SuitNetwork> Networks
         {
             get { return networks.Values.OrderBy(n => n.Name, StringComparer.OrdinalIgnoreCase).ToList(); }

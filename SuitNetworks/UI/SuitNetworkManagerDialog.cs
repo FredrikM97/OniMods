@@ -59,6 +59,12 @@ namespace SuitNetworks
             get { return managerOpenOrOpening; }
         }
 
+        internal static void Reset()
+        {
+            activeDialogWindow = null;
+            managerOpenOrOpening = false;
+        }
+
         private void Show()
         {
             IReadOnlyList<SuitNetwork> networks = SuitNetworkManager.Instance.Networks;

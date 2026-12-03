@@ -5,6 +5,21 @@ using UnityEngine;
 
 namespace SuitNetworks
 {
+    [HarmonyPatch(typeof(Game), "OnDestroy")]
+    internal static class SuitNetworksCleanupPatch
+    {
+        private static void Prefix()
+        {
+            // Scene loading skips KMonoBehaviour.OnCleanUp.
+            SuitWorldData.Reset();
+            SuitNetworkManager.Reset();
+            SuitDockAssignment.Reset();
+            SuitNetworksSideScreen.Reset();
+            SuitNetworkManagerDialog.Reset();
+            SuitNetworkDuplicantAccessView.ResetPortraitPrefab();
+        }
+    }
+
     [HarmonyPatch(typeof(BaseMinionConfig), nameof(BaseMinionConfig.BaseMinion))]
     internal static class SuitNetworkAssociationRegistrationPatch
     {

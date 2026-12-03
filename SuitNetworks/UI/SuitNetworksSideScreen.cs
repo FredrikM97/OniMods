@@ -100,6 +100,11 @@ namespace SuitNetworks
             base.OnCleanUp();
         }
 
+        internal static void Reset()
+        {
+            NetworkManagerClosed = null;
+        }
+
         public override string GetTitle()
         {
             return "Suit Networks";

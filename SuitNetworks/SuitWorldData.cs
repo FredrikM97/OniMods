@@ -44,6 +44,11 @@ namespace SuitNetworks
             base.OnCleanUp();
         }
 
+        internal static void Reset()
+        {
+            instance = null;
+        }
+
         public static void Ensure()
         {
             if (instance != null)

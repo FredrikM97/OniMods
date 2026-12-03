@@ -65,6 +65,12 @@ namespace SuitNetworks
             Revision++;
         }
 
+        internal static void Reset()
+        {
+            spawnedDocks.Clear();
+            Invalidate();
+        }
+
         internal static void UnassignGroup(string id)
         {
             if (string.IsNullOrEmpty(id))
