@@ -127,7 +127,7 @@ jobs:
           dotnet-version: 8.0.x
       - name: Prepare ONI references
         if: steps.prepare.outputs.build == 'true'
-        run: bash scripts/prepare-oni-references.sh "$RUNNER_TEMP/oni-libs"
+        run: python3 .github/scripts/oni_references.py prepare "$RUNNER_TEMP/oni-libs"
       - name: Test selected mods
         if: steps.prepare.outputs.build == 'true'
         env:

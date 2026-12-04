@@ -4,8 +4,8 @@ set -euo pipefail
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
-mkdir -p "$tmp/repo/scripts" "$tmp/repo/.github" "$tmp/repo/Fixture" "$tmp/bin"
-cp "$root/scripts/prepare-oni-references.sh" "$root/scripts/list-oni-references.sh" "$tmp/repo/scripts/"
+mkdir -p "$tmp/repo/.github/scripts" "$tmp/repo/Fixture" "$tmp/bin"
+cp "$root/.github/scripts/oni_references.py" "$tmp/repo/.github/scripts/"
 cp "$root/Directory.Build.props" "$root/Directory.Build.targets" "$tmp/repo/"
 cat > "$tmp/repo/Fixture/Fixture.csproj" <<'EOF'
 <Project Sdk="Microsoft.NET.Sdk">
@@ -22,7 +22,7 @@ EOF
 revision=2faede0016540dd5bd994558333fb1d4e95148d3
 printf '{"oni":{"referenceRevision":"%s"}}\n' "$revision" > "$tmp/repo/metadata.json"
 
-references=$(bash "$tmp/repo/scripts/list-oni-references.sh")
+references=$(python3 "$tmp/repo/.github/scripts/oni_references.py" list)
 grep -Fxq 'Extra.dll' <<< "$references"
 grep -Fxq 'ReleaseOnly.dll' <<< "$references"
 if grep -Fxq 'Unrelated.dll' <<< "$references"; then
@@ -51,29 +51,36 @@ EOF
 chmod +x "$tmp/bin/curl"
 export PATH="$tmp/bin:$PATH" CALLS_FILE="$tmp/calls" GITHUB_ENV="$tmp/env"
 
-bash "$tmp/repo/scripts/prepare-oni-references.sh" "$tmp/refs"
+python3 "$tmp/repo/.github/scripts/oni_references.py" prepare "$tmp/refs"
 [[ $(wc -l < "$CALLS_FILE") -eq $(wc -l <<< "$references") ]]
 grep -Fxq "https://raw.githubusercontent.com/peterhaneve/ONIMods/$revision/Lib/Assembly-CSharp.dll" "$CALLS_FILE"
 [[ -s "$tmp/refs/Assembly-CSharp.dll" &&
    -s "$tmp/refs/Extra.dll" ]]
 grep -Fxq "ONI_MANAGED_DIR=$tmp/refs" "$GITHUB_ENV"
+python3 "$tmp/repo/.github/scripts/oni_references.py" check "$tmp/refs"
+rm "$tmp/refs/Extra.dll"
+if python3 "$tmp/repo/.github/scripts/oni_references.py" check "$tmp/refs" > "$tmp/error" 2>&1; then
+  echo "Expected a missing local reference to fail" >&2
+  exit 1
+fi
+grep -Fq 'Extra.dll' "$tmp/error"
 
 printf '{"oni":{"referenceRevision":"invalid"}}\n' > "$tmp/repo/metadata.json"
-if bash "$tmp/repo/scripts/prepare-oni-references.sh" "$tmp/invalid" > "$tmp/error" 2>&1; then
+if python3 "$tmp/repo/.github/scripts/oni_references.py" prepare "$tmp/invalid" > "$tmp/error" 2>&1; then
   echo "Expected an invalid reference revision to fail" >&2
   exit 1
 fi
 grep -Fq 'Invalid ONI reference revision' "$tmp/error"
 
 printf '{"oni":{}}\n' > "$tmp/repo/metadata.json"
-if bash "$tmp/repo/scripts/prepare-oni-references.sh" "$tmp/missing" > "$tmp/error" 2>&1; then
+if python3 "$tmp/repo/.github/scripts/oni_references.py" prepare "$tmp/missing" > "$tmp/error" 2>&1; then
   echo "Expected a missing reference revision to fail" >&2
   exit 1
 fi
 grep -Fq 'Invalid ONI reference revision' "$tmp/error"
 
 printf '{"oni":{"referenceRevision":"%s"}}\n' "$revision" > "$tmp/repo/metadata.json"
-if CURL_FAIL=1 bash "$tmp/repo/scripts/prepare-oni-references.sh" "$tmp/failed" > "$tmp/error" 2>&1; then
+if CURL_FAIL=1 python3 "$tmp/repo/.github/scripts/oni_references.py" prepare "$tmp/failed" > "$tmp/error" 2>&1; then
   echo "Expected a download failure to fail" >&2
   exit 1
 fi

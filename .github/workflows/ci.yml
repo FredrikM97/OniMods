@@ -20,7 +20,7 @@ jobs:
         with:
           dotnet-version: 8.0.x
       - name: Prepare ONI references
-        run: bash scripts/prepare-oni-references.sh "$RUNNER_TEMP/oni-libs"
+        run: python3 .github/scripts/oni_references.py prepare "$RUNNER_TEMP/oni-libs"
       - name: Test release scripts
         run: python3 -m unittest discover -s tests/release
       - name: Test ONI reference download
@@ -29,5 +29,5 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          bash scripts/check.sh
+          bash .github/scripts/check.sh
           bash scripts/package.sh --all "" "$RUNNER_TEMP/package"

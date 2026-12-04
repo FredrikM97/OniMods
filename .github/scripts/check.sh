@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 shopt -s nullglob
 
 if [[ $# -gt 1 || ( $# -eq 1 && "$1" != "--without-game" ) ]]; then
-    echo "Usage: scripts/check.sh [--without-game]" >&2
+    echo "Usage: .github/scripts/check.sh [--without-game]" >&2
     exit 1
 fi
 

@@ -20,7 +20,7 @@ refill Automatic Dispensers. Other errands and Auto-Sweepers are unaffected.
 In the dev container, download the ONI assemblies using a Steam account:
 
 ```bash
-bash scripts/download-oni-local.sh
+python3 scripts/download_oni_local.py
 ```
 
 Builds use the downloaded assemblies or fall back to `lib/`. Set
@@ -28,5 +28,5 @@ Builds use the downloaded assemblies or fall back to `lib/`. Set
 
 ```bash
 bash scripts/package.sh  # mod-named folders in dist/
-bash scripts/check.sh    # formatting and tests
+bash .github/scripts/check.sh  # formatting and tests
 ```

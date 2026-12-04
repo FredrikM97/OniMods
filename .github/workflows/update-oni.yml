@@ -33,7 +33,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          bash scripts/list-oni-references.sh > "$RUNNER_TEMP/oni-reference-files.txt"
+          python3 .github/scripts/oni_references.py list > "$RUNNER_TEMP/oni-reference-files.txt"
           references_out_of_sync=false
           while IFS= read -r reference; do
             if [[ ! -s "lib/$reference" ]]; then
@@ -155,7 +155,7 @@ jobs:
               exit 1
             fi
           done
-          bash scripts/list-oni-references.sh > "$RUNNER_TEMP/oni-reference-files.txt"
+          python3 .github/scripts/oni_references.py list > "$RUNNER_TEMP/oni-reference-files.txt"
           while IFS= read -r reference; do
             case "$reference" in
               Assembly-CSharp.dll|Assembly-CSharp-firstpass.dll) continue ;;
