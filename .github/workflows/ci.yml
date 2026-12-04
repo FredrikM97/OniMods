@@ -22,9 +22,7 @@ jobs:
       - name: Prepare ONI references
         run: bash scripts/prepare-oni-references.sh "$RUNNER_TEMP/oni-libs"
       - name: Test release scripts
-        run: |
-          bash tests/release/prepare.sh
-          bash tests/release/steps.sh
+        run: python3 -m unittest discover -s tests/release
       - name: Test ONI reference download
         run: bash tests/oni-references/check.sh
       - name: Run checks

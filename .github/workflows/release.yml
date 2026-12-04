@@ -53,6 +53,11 @@ on:
         type: boolean
         required: false
         default: false
+      release_machine_recipe_priority:
+        description: Machine Recipe Priority
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: write
@@ -79,10 +84,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REPOSITORY: ${{ github.repository }}
-        shell: bash
-        run: bash .github/scripts/release/draft.sh
+        run: python3 .github/scripts/release/release.py draft
 
-  prepare:
+  release:
     if: >-
       github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' &&
       (inputs.action == 'publish_all' || inputs.action == 'publish_selected') ||
@@ -92,10 +96,7 @@ jobs:
     env:
       RELEASE_SCRIPTS: ${{ github.event_name == 'release' && '.release-workflow/.github/scripts/release' || '.github/scripts/release' }}
     outputs:
-      tag: ${{ steps.prepare.outputs.tag }}
-      mods: ${{ steps.prepare.outputs.mods }}
-      last_tag: ${{ steps.prepare.outputs.last_tag }}
-      ref: ${{ steps.prepare.outputs.ref }}
+      workshop_mods: ${{ steps.prepare.outputs.workshop_mods }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -110,217 +111,82 @@ jobs:
           ref: ${{ github.workflow_sha }}
           path: .release-workflow
           persist-credentials: false
-      - name: Select mod folders
-        id: selected_mods
-        if: github.event_name == 'workflow_dispatch' && inputs.action == 'publish_selected'
-        env:
-          RELEASE_NO_MORE_DISPENSER_LOOPS: ${{ inputs.release_no_more_dispenser_loops }}
-          RELEASE_SUIT_NETWORKS: ${{ inputs.release_suit_networks }}
-          RELEASE_NO_ACCIDENTAL_UPROOTING: ${{ inputs.release_no_accidental_uprooting }}
-          RELEASE_DUPLICANT_FOOTPRINTS: ${{ inputs.release_duplicant_footprints }}
-          RELEASE_WHICH_PLANT_DIED: ${{ inputs.release_which_plant_died }}
-          RELEASE_SOLAR_PANEL_AUTO_CLEARING: ${{ inputs.release_solar_panel_auto_clearing }}
-          RELEASE_BUILDING_AUTO_CLEARING: ${{ inputs.release_building_auto_clearing }}
-          RELEASE_AUTO_PRINTERCEPTOR: ${{ inputs.release_auto_printerceptor }}
-        shell: bash
-        run: |
-          selected_mods=()
-          if [[ "$RELEASE_NO_MORE_DISPENSER_LOOPS" == "true" ]]; then
-            selected_mods+=(NoMoreDispenserLoops)
-          fi
-          if [[ "$RELEASE_SUIT_NETWORKS" == "true" ]]; then
-            selected_mods+=(SuitNetworks)
-          fi
-          if [[ "$RELEASE_NO_ACCIDENTAL_UPROOTING" == "true" ]]; then
-            selected_mods+=(NoAccidentalUprooting)
-          fi
-          if [[ "$RELEASE_DUPLICANT_FOOTPRINTS" == "true" ]]; then
-            selected_mods+=(DuplicantFootprints)
-          fi
-          if [[ "$RELEASE_WHICH_PLANT_DIED" == "true" ]]; then
-            selected_mods+=(WhichPlantDied)
-          fi
-          if [[ "$RELEASE_SOLAR_PANEL_AUTO_CLEARING" == "true" ]]; then
-            selected_mods+=(SolarPanelAutoClearing)
-          fi
-          if [[ "$RELEASE_BUILDING_AUTO_CLEARING" == "true" ]]; then
-            selected_mods+=(BuildingAutoClearing)
-          fi
-          if [[ "$RELEASE_AUTO_PRINTERCEPTOR" == "true" ]]; then
-            selected_mods+=(AutoPrinterceptor)
-          fi
-          if ((${#selected_mods[@]} == 0)); then
-            echo "::error::Select at least one mod folder."
-            exit 1
-          fi
-          selected_mods_csv=$(IFS=,; printf '%s' "${selected_mods[*]}")
-          printf 'mods=%s\n' "$selected_mods_csv" >> "$GITHUB_OUTPUT"
       - name: Prepare mod releases
         id: prepare
         env:
           GH_TOKEN: ${{ github.token }}
           EVENT_NAME: ${{ github.event_name }}
           RELEASE_TAG: ${{ github.event.release.tag_name }}
-          RELEASE_ACTION: ${{ inputs.action }}
-          SELECTED_MODS: ${{ steps.selected_mods.outputs.mods }}
+          RELEASE_INPUTS: ${{ toJSON(inputs) }}
           GITHUB_SHA: ${{ github.sha }}
-        shell: bash
-        run: bash "$RELEASE_SCRIPTS/prepare.sh"
-      - name: Stage published packages for Workshop
-        if: github.event_name == 'release'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REPOSITORY: ${{ github.repository }}
-          MODS: ${{ steps.prepare.outputs.mods }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          while IFS=$'\t' read -r mod workshop_id version tag; do
-            [[ -n "$mod" && -n "$workshop_id" ]] || continue
-            PACKAGE_SOURCE=release STAGE_ONLY=true \
-              TAG="$tag" VERSION="$version" MOD="$mod" \
-              bash "$RELEASE_SCRIPTS/download-workshop.sh"
-          done < <(jq -r '.[] | [.name, .workshop_id, .version, .tag] | @tsv' <<< "$MODS")
-      - name: Share staged packages with Workshop job
-        if: github.event_name == 'release'
-        uses: actions/upload-artifact@v4
-        with:
-          name: release-packages
-          path: ${{ runner.temp }}/package/*.zip
-          if-no-files-found: ignore
-          retention-days: 1
+        run: python3 "$RELEASE_SCRIPTS/release.py" prepare
 
-  publish:
-    needs: prepare
-    if: >-
-      github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' &&
-      (inputs.action == 'publish_all' || inputs.action == 'publish_selected')
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ needs.prepare.outputs.ref }}
-          fetch-depth: 0
-          persist-credentials: false
       - uses: actions/setup-dotnet@v6
+        if: steps.prepare.outputs.build == 'true'
         with:
           dotnet-version: 8.0.x
       - name: Prepare ONI references
+        if: steps.prepare.outputs.build == 'true'
         run: bash scripts/prepare-oni-references.sh "$RUNNER_TEMP/oni-libs"
       - name: Test selected mods
+        if: steps.prepare.outputs.build == 'true'
         env:
-          MODS: ${{ needs.prepare.outputs.mods }}
-        shell: bash
-        run: bash .github/scripts/release/test.sh
+          MODS: ${{ steps.prepare.outputs.mods }}
+        run: python3 .github/scripts/release/release.py test
       - name: Determine ONI build
         id: oni_build
-        shell: bash
-        run: |
-          set -euo pipefail
-          dotnet run --project scripts/OniBuildInfo/OniBuildInfo.csproj -- \
-            "$ONI_MANAGED_DIR/Assembly-CSharp.dll" "$RUNNER_TEMP/oni-build.txt"
-          build=$(<"$RUNNER_TEMP/oni-build.txt")
-          if [[ ! "$build" =~ ^[0-9]+$ ]]; then
-            echo "::error::Unable to determine the ONI build number."
-            exit 1
-          fi
-          echo "build=$build" >> "$GITHUB_OUTPUT"
+        if: steps.prepare.outputs.build == 'true'
+        run: python3 .github/scripts/release/release.py oni-build
       - name: Prepare selected release packages
+        if: steps.prepare.outputs.build == 'true'
         env:
-          MODS: ${{ needs.prepare.outputs.mods }}
+          MODS: ${{ steps.prepare.outputs.mods }}
           ONI_BUILD: ${{ steps.oni_build.outputs.build }}
-        shell: bash
-        run: bash .github/scripts/release/package.sh
-      - name: Share packages with Workshop job
-        uses: actions/upload-artifact@v4
-        with:
-          name: release-packages
-          path: ${{ runner.temp }}/package/*.zip
-          if-no-files-found: error
-          retention-days: 1
+        run: python3 .github/scripts/release/release.py package
       - name: Publish release
+        if: steps.prepare.outputs.build == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-          MODS: ${{ needs.prepare.outputs.mods }}
-          TAG: ${{ needs.prepare.outputs.tag }}
-          LAST_TAG: ${{ needs.prepare.outputs.last_tag }}
+          MODS: ${{ steps.prepare.outputs.mods }}
+          TAG: ${{ steps.prepare.outputs.tag }}
           COMMIT: ${{ github.sha }}
-          CHANGELOG_COMMIT: ${{ github.sha }}
-          REPOSITORY: ${{ github.repository }}
           ONI_BUILD: ${{ steps.oni_build.outputs.build }}
-        shell: bash
-        run: bash .github/scripts/release/publish.sh
+        run: python3 .github/scripts/release/release.py publish
 
   workshop:
-    needs: [prepare, publish]
-    if: >-
-      always() && needs.prepare.result == 'success' && (
-        needs.publish.result == 'success' ||
-        (github.event_name == 'release' && github.event.action == 'published' &&
-          (startsWith(github.event.release.tag_name, 'v') || contains(github.event.release.tag_name, '-v')))
-      )
+    needs: release
+    if: needs.release.outputs.workshop_mods != '[]'
     # SteamCMD containers fail on Ubuntu 26.04: steamcmd/docker#93.
     runs-on: ubuntu-24.04
     environment: steam
     env:
-      RELEASE_SCRIPTS: ${{ github.event_name == 'release' && '.release-workflow/.github/scripts/release' || '.github/scripts/release' }}
-      PACKAGE_SOURCE: artifact
+      REPOSITORY: ${{ github.repository }}
+      TAG: ${{ matrix.mod.tag }}
+      VERSION: ${{ matrix.mod.version }}
+      MOD: ${{ matrix.mod.name }}
     permissions:
       contents: read
     strategy:
       matrix:
-        mod: ${{ fromJSON(needs.prepare.outputs.mods || '[{"name":"skip","workshop_id":"0"}]') }}
+        mod: ${{ fromJSON(needs.release.outputs.workshop_mods || '[]') }}
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ needs.prepare.outputs.ref }}
+          ref: ${{ github.event_name == 'release' && github.workflow_sha || github.sha }}
           persist-credentials: false
-      - name: Check out release scripts
-        if: github.event_name == 'release'
-        uses: actions/checkout@v7
-        with:
-          ref: ${{ github.workflow_sha }}
-          path: .release-workflow
-          persist-credentials: false
+      - name: Prepare Workshop upload
+        id: workshop
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .github/scripts/release/workshop.py prepare
       - name: Check Workshop configuration
-        if: matrix.mod.workshop_id != ''
+        if: steps.workshop.outputs.note != ''
         env:
           STEAM_USERNAME: ${{ secrets.STEAM_USERNAME }}
           STEAM_CONFIG_VDF: ${{ secrets.STEAM_CONFIG_VDF }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          if [[ -z "$STEAM_USERNAME" || -z "$STEAM_CONFIG_VDF" ]]; then
-            echo "::error::Configure the STEAM_USERNAME and STEAM_CONFIG_VDF secrets."
-            exit 1
-          fi
-      - name: Download Workshop package artifact
-        if: matrix.mod.workshop_id != ''
-        uses: actions/download-artifact@v4
-        with:
-          name: release-packages
-          path: ${{ runner.temp }}/package
-      - name: Extract Workshop package
-        if: matrix.mod.workshop_id != ''
-        env:
-          TAG: ${{ matrix.mod.tag }}
-          VERSION: ${{ matrix.mod.version }}
-          MOD: ${{ matrix.mod.name }}
-        shell: bash
-        run: bash "$RELEASE_SCRIPTS/download-workshop.sh"
-      - name: Prepare Workshop change note
-        id: workshop_notes
-        if: matrix.mod.workshop_id != ''
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REPOSITORY: ${{ github.repository }}
-          TAG: ${{ matrix.mod.tag }}
-          VERSION: ${{ matrix.mod.version }}
-          MOD: ${{ matrix.mod.name }}
-        shell: bash
-        run: bash "$RELEASE_SCRIPTS/changelog.sh"
+        run: python3 .github/scripts/release/workshop.py check
       - name: Publish to Steam Workshop
-        if: matrix.mod.workshop_id != ''
+        if: steps.workshop.outputs.note != ''
         uses: m00nl1ght-dev/steam-workshop-deploy@7abf9c7628c3bc79229c9bca93f7a7296fa82428 # v4
         with:
           username: ${{ secrets.STEAM_USERNAME }}
@@ -328,4 +194,4 @@ jobs:
           path: workshop-upload
           appId: 457140
           publishedFileId: ${{ matrix.mod.workshop_id }}
-          changeNote: ${{ steps.workshop_notes.outputs.note }}
+          changeNote: ${{ steps.workshop.outputs.note }}
