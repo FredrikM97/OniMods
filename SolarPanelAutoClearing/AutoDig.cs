@@ -1,5 +1,6 @@
 using System;
 using KSerialization;
+using OniModCommon;
 using UnityEngine;
 
 namespace SolarPanelAutoClearing
@@ -17,6 +18,7 @@ namespace SolarPanelAutoClearing
         private int world;
         private Prioritizable priority;
         private HandleVector<int>.Handle terrainChanges;
+        private SchedulerHandle pendingScan;
 
         protected override void OnPrefabInit()
         {
@@ -126,17 +128,32 @@ namespace SolarPanelAutoClearing
 
         private void StopWatching()
         {
+            NaturalTileDigging.CancelScan(ref pendingScan);
             if (terrainChanges.IsValid() && GameScenePartitioner.Instance != null)
                 GameScenePartitioner.Instance.Free(ref terrainChanges);
+            terrainChanges = default;
         }
 
         private static void OnTerrainChanged(object context, object data)
         {
-            ((AutoDig)context).MarkAreaForDig();
+            AutoDig panel = (AutoDig)context;
+            if (panel.enabledForPanel)
+                NaturalTileDigging.QueueScan(ref panel.pendingScan, "Solar Panel Auto Clearing", RunScheduledScan, panel);
+        }
+
+        private static void RunScheduledScan(object context)
+        {
+            AutoDig panel = (AutoDig)context;
+            panel.pendingScan = default;
+            if (panel != null && panel.isSpawned)
+                panel.MarkAreaForDig();
         }
 
         private void MarkAreaForDig()
         {
+            if (!enabledForPanel)
+                return;
+            PrioritySetting scanPriority = priority.GetMasterPriority();
             for (int y = 1; y <= 3; y++)
             {
                 for (int x = -3; x <= 3; x++)
@@ -146,37 +163,9 @@ namespace SolarPanelAutoClearing
 
                     int cell = Grid.OffsetCell(origin, x, y);
                     if (Grid.IsValidCellInWorld(cell, world) && Grid.Solid[cell])
-                        MarkForDig(cell);
+                        NaturalTileDigging.MarkForDig(cell, scanPriority, "SolarPanelAutoClearing");
                 }
             }
-        }
-
-        private void MarkForDig(int cell)
-        {
-            if (Grid.Foundation[cell] || !Grid.Element[cell].IsSolid ||
-                Grid.Element[cell].hardness == byte.MaxValue ||
-                Grid.Objects[cell, (int)ObjectLayer.DigPlacer] != null)
-                return;
-
-            for (int layer = 0; layer < Grid.ObjectLayers.Length; layer++)
-            {
-                GameObject obj = Grid.Objects[cell, layer];
-                if (obj != null && obj.GetComponent<Constructable>() != null)
-                    return;
-            }
-
-            GameObject prefab = Assets.GetPrefab(new Tag("DigPlacer"));
-            if (prefab == null)
-                throw new InvalidOperationException("[SolarPanelAutoClearing] Dig placer prefab is missing.");
-
-            GameObject marker = Util.KInstantiate(prefab);
-            marker.GetComponent<Diggable>().digTypeFlags = (int)Diggable.DiggableType.Tile;
-            Vector3 position = Grid.CellToPosCBC(cell, Grid.SceneLayer.Move);
-            position.z -= 0.15f;
-            marker.transform.SetPosition(position);
-            Grid.Objects[cell, (int)ObjectLayer.DigPlacer] = marker;
-            marker.SetActive(true);
-            marker.GetComponent<Prioritizable>().SetMasterPriority(priority.GetMasterPriority());
         }
     }
 }

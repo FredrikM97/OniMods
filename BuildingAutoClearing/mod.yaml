@@ -1,0 +1,3 @@
+title: "Building Auto Clearing"
+description: "Automatically mark blocking natural tiles inside non-tile buildings for digging."
+staticID: "BuildingAutoClearing"
