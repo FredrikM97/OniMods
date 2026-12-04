@@ -28,11 +28,33 @@ namespace SuitNetworks
             TrackPickup();
         }
 
+        protected override void OnPrefabInit()
+        {
+            base.OnPrefabInit();
+            Subscribe((int)GameHashes.Died, OnDied);
+        }
+
         protected override void OnSpawn()
         {
             base.OnSpawn();
+            KPrefabID prefabId = GetComponent<KPrefabID>();
+            if (prefabId != null)
+            {
+                duplicantId = prefabId.InstanceID;
+                if (prefabId.HasTag(GameTags.Dead))
+                {
+                    OnDied(null);
+                    return;
+                }
+            }
             if (wearingSuit)
                 TrackPickup();
+        }
+
+        private void OnDied(object data)
+        {
+            SuitNetworkManager.ForgetDuplicant(duplicantId);
+            Clear();
         }
 
         private void TrackPickup()

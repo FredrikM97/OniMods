@@ -6,12 +6,15 @@ public abstract class KMonoBehaviour
 {
     public Dictionary<Type, object> Components { get; } = new();
     public int Cell { get; set; }
+    private readonly Dictionary<int, Action<object>> callbacks = new();
 
     public T GetComponent<T>() where T : class =>
         Components.TryGetValue(typeof(T), out object component) ? component as T : null;
 
     protected virtual void OnSpawn() { }
     protected virtual void OnCleanUp() { }
+    protected void Subscribe(int hash, Action<object> callback) => callbacks[hash] = callback;
+    public void Trigger(int hash, object data = null) => callbacks[hash](data);
 
     public void TestSpawn() => OnSpawn();
     public void TestCleanUp() => OnCleanUp();
@@ -54,6 +57,11 @@ public sealed class Navigator
 public static class GameTags
 {
     public static object Dead { get; } = new();
+}
+
+public enum GameHashes
+{
+    Died
 }
 
 public static class Grid

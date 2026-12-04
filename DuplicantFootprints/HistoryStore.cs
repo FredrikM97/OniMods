@@ -97,6 +97,17 @@ namespace DuplicantFootprints
             }
         }
 
+        internal void RemoveDuplicant(int id)
+        {
+            if (!duplicants.TryGetValue(id, out DuplicantFootprintHistory duplicant))
+                return;
+            foreach (CycleFootprints cycle in duplicant.Cycles.Values)
+                RecordCount -= cycle.Cells.Count;
+            duplicants.Remove(id);
+            Changed(id);
+            duplicantRevisions.Remove(id);
+        }
+
         private void Changed(int id)
         {
             duplicantRevisions[id] = ++Revision;

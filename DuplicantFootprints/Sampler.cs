@@ -9,11 +9,12 @@ namespace DuplicantFootprints
         private KPrefabID prefabId;
         private int duplicantId = -1;
         private int lastPathCell;
+        private bool dead;
 
         internal static IReadOnlyDictionary<int, Sampler> Live => live;
         internal static int RosterRevision { get; private set; }
         internal MinionIdentity Identity { get; private set; }
-        internal bool IsAlive => prefabId != null && !prefabId.HasTag(GameTags.Dead);
+        internal bool IsAlive => !dead && prefabId != null && !prefabId.HasTag(GameTags.Dead);
 
         protected override void OnSpawn()
         {
@@ -23,8 +24,27 @@ namespace DuplicantFootprints
             duplicantId = prefabId.InstanceID;
             Identity = GetComponent<MinionIdentity>();
             lastPathCell = Grid.PosToCell(this);
+            Subscribe((int)GameHashes.Died, OnDied);
+            if (!IsAlive)
+            {
+                OnDied(null);
+                return;
+            }
             live[duplicantId] = this;
             RosterRevision++;
+        }
+
+        private void OnDied(object data)
+        {
+            dead = true;
+            if (live.TryGetValue(duplicantId, out Sampler registered))
+            {
+                if (!ReferenceEquals(registered, this))
+                    return;
+                live.Remove(duplicantId);
+                RosterRevision++;
+            }
+            FootprintsHistory.Instance?.Store.RemoveDuplicant(duplicantId);
         }
 
         protected override void OnCleanUp()
@@ -46,6 +66,11 @@ namespace DuplicantFootprints
 
         public void Sim1000ms(float dt)
         {
+            if (dead || (prefabId != null && prefabId.HasTag(GameTags.Dead)))
+            {
+                OnDied(null);
+                return;
+            }
             if (!CanRecord() || dt <= 0f)
                 return;
 

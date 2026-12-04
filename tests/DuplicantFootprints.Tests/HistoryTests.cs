@@ -167,6 +167,57 @@ public sealed class HistoryTests
         GC.KeepAlive(store);
     }
 
+    [Fact]
+    public void RemovingDuplicantDropsRecordsAndCachedSummariesWithoutAffectingSurvivors()
+    {
+        var saved = new Dictionary<int, DuplicantFootprintHistory>();
+        var store = new HistoryStore(saved, _ => 0);
+        store.Record(1, 10, 400, 5, 2f, true, true);
+        store.Record(1, 11, 401, 5, 3f, false, true);
+        store.Record(2, 12, 401, 5, 7f, true, true);
+        store.GetSummary(1, 0);
+        Snapshot colony = store.GetSnapshot(null, 0);
+        Snapshot individual = store.GetSnapshot(1, 0);
+
+        store.RemoveDuplicant(1);
+
+        Assert.False(saved.ContainsKey(1));
+        Assert.Equal(1, store.RecordCount);
+        Assert.Equal(7f, store.GetSnapshot(null, 0).Totals.Seconds);
+        Assert.Empty(store.GetSnapshot(1, 0).Cells);
+        Assert.Equal(0f, store.GetSummary(1, 0).Seconds);
+        Assert.Equal(12f, colony.Totals.Seconds);
+        Assert.Equal(5f, individual.Totals.Seconds);
+        long revision = store.Revision;
+        store.RemoveDuplicant(1);
+        Assert.Equal(revision, store.Revision);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(5)]
+    [InlineData(10)]
+    public void HistoryRemainsBoundedThrough450CyclesAndRepeatedDuplicantDeaths(int window)
+    {
+        var saved = new Dictionary<int, DuplicantFootprintHistory>();
+        var store = new HistoryStore(saved, _ => 0);
+        for (int cycle = 0; cycle < 450; cycle++)
+        {
+            store.Record(1, 10, cycle, window, 1f, false, true);
+            int dyingDuplicant = cycle + 2;
+            store.Record(dyingDuplicant, 11, cycle, window, 1f, false, true);
+            store.RemoveDuplicant(dyingDuplicant);
+
+            Assert.Single(saved);
+            Assert.Equal(Math.Min(cycle + 1, window), store.RecordCount);
+            Assert.Equal(Math.Min(cycle + 1, window), saved[1].Cycles.Count);
+        }
+        store.Prune(450 + window, window);
+        Assert.Empty(saved);
+        Assert.Equal(0, store.RecordCount);
+        Assert.Empty(store.GetSnapshot(null, 0).Cells);
+    }
+
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static WeakReference<Snapshot>[] CacheSnapshots(HistoryStore store)
     {

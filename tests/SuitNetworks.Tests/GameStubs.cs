@@ -48,6 +48,7 @@ namespace UnityEngine
     public abstract class KMonoBehaviour
     {
         public GameObject gameObject = new GameObject();
+        private readonly Dictionary<int, Action<object>> callbacks = new();
 
         public T GetComponent<T>() where T : class => gameObject.GetComponent<T>();
         public T GetSMI<T>() where T : class => gameObject.GetSMI<T>();
@@ -55,6 +56,8 @@ namespace UnityEngine
         protected virtual void OnPrefabInit() { }
         protected virtual void OnSpawn() { }
         protected virtual void OnCleanUp() { }
+        protected void Subscribe(int hash, Action<object> callback) => callbacks[hash] = callback;
+        public void Trigger(int hash, object data = null) => callbacks[hash](data);
 
         public void TestPrefabInit() => OnPrefabInit();
         public void TestSpawn() => OnSpawn();
@@ -144,6 +147,26 @@ namespace SuitNetworks
     public sealed class KPrefabID : UnityEngine.KMonoBehaviour
     {
         public int InstanceID { get; set; }
+        public bool Dead { get; set; }
+        public bool HasTag(object tag) => Dead;
+    }
+
+    public sealed class KPrefabIDTracker
+    {
+        private static readonly KPrefabIDTracker instance = new();
+        public Dictionary<int, KPrefabID> Instances { get; } = new();
+        public static KPrefabIDTracker Get() => instance;
+        public KPrefabID GetInstance(int id) => Instances.GetValueOrDefault(id);
+    }
+
+    public static class GameTags
+    {
+        public static object Dead { get; } = new();
+    }
+
+    public enum GameHashes
+    {
+        Died
     }
 
     public sealed class Assignable : UnityEngine.KMonoBehaviour

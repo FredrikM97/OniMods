@@ -115,6 +115,28 @@ namespace SuitNetworks
         }
 
         [Fact]
+        public void DeathClearsPermissionOverridesEvenWithoutAPreviousSuitPickup()
+        {
+            SuitNetworkManager manager = SuitNetworkManager.Instance;
+            SuitNetwork first = manager.Create("First");
+            SuitNetwork second = manager.Create("Second");
+            manager.SetOverride(first.Id, "42", SuitPermission.Disallow);
+            manager.SetOverride(second.Id, "42", SuitPermission.Disallow);
+            manager.SetOverride(first.Id, "43", SuitPermission.Disallow);
+            var duplicant = new UnityEngine.GameObject();
+            duplicant.SetComponent(new KPrefabID { InstanceID = 42 });
+            SuitNetworkAssociation association = duplicant.AddComponent<SuitNetworkAssociation>();
+            association.TestPrefabInit();
+            association.TestSpawn();
+
+            association.Trigger((int)GameHashes.Died);
+
+            Assert.Null(first.GetOverride("42"));
+            Assert.Null(second.GetOverride("42"));
+            Assert.Equal(SuitPermission.Disallow, first.GetOverride("43"));
+        }
+
+        [Fact]
         public void AssociationNormalizesMissingSuitTypeAndNetwork()
         {
             var association = new SuitNetworkAssociation();

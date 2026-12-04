@@ -27,7 +27,10 @@ namespace SuitNetworks
         [OnSerializing]
         private void OnSerialize()
         {
-            if (loaded && dirty)
+            if (!loaded)
+                return;
+            SuitNetworkManager.Instance.PruneDuplicants();
+            if (dirty)
             {
                 savedGroups = SuitNetworkManager.Instance.Serialize();
                 dirty = false;

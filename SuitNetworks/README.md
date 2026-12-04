@@ -6,6 +6,7 @@ suits where they belong.
 
 Assign a group on a suit dock, then use the suit icon beside the main tools to
 manage groups and duplicant access.
+Access overrides are discarded when a duplicant dies.
 
 At **Vacancy required** checkpoints, duplicants need an available dock in their
 suit's group. At **Always permitted** checkpoints, they can drop a suit if the

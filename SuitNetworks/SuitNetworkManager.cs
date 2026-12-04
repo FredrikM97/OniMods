@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using Newtonsoft.Json;
 
@@ -153,6 +154,47 @@ namespace SuitNetworks
         public string Serialize()
         {
             return JsonConvert.SerializeObject(networks.Values.ToList());
+        }
+
+        internal static void ForgetDuplicant(int duplicantId)
+        {
+            string id = SuitNetworkRules.GetDuplicantId(duplicantId);
+            if (instance == null || id == null)
+                return;
+            bool changed = false;
+            foreach (SuitNetwork network in instance.networks.Values)
+                changed |= network.Overrides.Remove(id);
+            if (changed)
+                instance.Changed(updateAccess: true);
+        }
+
+        internal void PruneDuplicants()
+        {
+            List<string> expired = null;
+            bool changed = false;
+            foreach (SuitNetwork network in networks.Values)
+            {
+                foreach (string id in network.Overrides.Keys)
+                {
+                    if (!int.TryParse(id, NumberStyles.None, CultureInfo.InvariantCulture, out int instanceId) ||
+                        SuitNetworkRules.GetDuplicantId(instanceId) != id)
+                        continue;
+                    KPrefabID prefab = KPrefabIDTracker.Get().GetInstance(instanceId);
+                    if (prefab != null && !prefab.HasTag(GameTags.Dead))
+                        continue;
+                    if (expired == null)
+                        expired = new List<string>();
+                    expired.Add(id);
+                }
+                if (expired == null || expired.Count == 0)
+                    continue;
+                foreach (string id in expired)
+                    network.Overrides.Remove(id);
+                expired.Clear();
+                changed = true;
+            }
+            if (changed)
+                Changed(updateAccess: true);
         }
 
         internal SuitPermission? CycleOverride(string id, string duplicantId)

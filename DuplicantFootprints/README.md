@@ -11,4 +11,4 @@ first matching duplicant is selected by default. Time spent samples the current
 tile once per second, while traffic crossings are recorded as they happen.
 
 Choose a history length of 1, 5, or 10 cycles in the mod options. Reducing it
-permanently removes older history.
+permanently removes older history. A duplicant's history is discarded when they die.

@@ -220,6 +220,40 @@ namespace SuitNetworks
         }
 
         [Fact]
+        public void SavingPrunesLoadedCorpseAndMissingDuplicantOverridesEvenWhenGroupsAreNotDirty()
+        {
+            var world = new SuitWorldData();
+            KPrefabIDTracker tracker = KPrefabIDTracker.Get();
+            try
+            {
+                tracker.Instances[42] = new KPrefabID { InstanceID = 42 };
+                tracker.Instances[43] = new KPrefabID { InstanceID = 43 };
+                tracker.Instances[44] = new KPrefabID { InstanceID = 44 };
+                world.TestSpawn();
+                SuitNetworkManager manager = SuitNetworkManager.Instance;
+                SuitNetwork group = manager.Create("Surface");
+                foreach (int id in new[] { 42, 43, 44 })
+                    manager.SetOverride(group.Id, id.ToString(), SuitPermission.Disallow);
+                SerializeWorld(world);
+
+                tracker.Instances[43].Dead = true;
+                tracker.Instances.Remove(44);
+                SerializeWorld(world);
+                string saved = ReadSavedGroups(world);
+                manager.Deserialize(saved);
+
+                Assert.Equal(SuitPermission.Disallow, manager.Get(group.Id).GetOverride("42"));
+                Assert.Null(manager.Get(group.Id).GetOverride("43"));
+                Assert.Null(manager.Get(group.Id).GetOverride("44"));
+            }
+            finally
+            {
+                tracker.Instances.Clear();
+                world.TestCleanUp();
+            }
+        }
+
+        [Fact]
         public void SerializationMigratesLegacySuitSpecificGroupsIntoOneList()
         {
             const string json = "[{\"Id\":\"atmo-id\",\"Name\":\"Hab\",\"SuitType\":\"Atmo\"," +
