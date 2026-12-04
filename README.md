@@ -11,6 +11,7 @@ refill Automatic Dispensers. Other errands and Auto-Sweepers are unaffected.
 - [Duplicant Footprints](./DuplicantFootprints/README.md)
 - [Which Plant Died?](./WhichPlantDied/README.md)
 - [Solar Panel Auto Clearing](./SolarPanelAutoClearing/README.md)
+- [Building Auto Clearing](./BuildingAutoClearing/README.md)
 - [Auto Printerceptor](./AutoPrinterceptor/README.md)
 - [Machine Recipe Priority](./MachineRecipePriority/README.md)
 
