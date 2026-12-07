@@ -312,6 +312,10 @@ public sealed class Storage : UnityEngine.Component
     public int Id;
     public UnityEngine.Vector2 dropOffset;
     public PrioritySetting masterPriority = new() { Value = 5 };
+    public Storage()
+    {
+        gameObject = new UnityEngine.GameObject { Storage = this };
+    }
     public int GetInstanceID() => Id;
 }
 public sealed class Pickupable

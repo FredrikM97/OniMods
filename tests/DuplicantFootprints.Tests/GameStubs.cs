@@ -6,11 +6,13 @@ public abstract class KMonoBehaviour
 {
     public Dictionary<Type, object> Components { get; } = new();
     public int Cell { get; set; }
+    public object gameObject { get; } = new();
     private readonly Dictionary<int, Action<object>> callbacks = new();
 
     public T GetComponent<T>() where T : class =>
         Components.TryGetValue(typeof(T), out object component) ? component as T : null;
 
+    protected virtual void OnPrefabInit() { }
     protected virtual void OnSpawn() { }
     protected virtual void OnCleanUp() { }
     protected void Subscribe(int hash, Action<object> callback) => callbacks[hash] = callback;
@@ -61,7 +63,27 @@ public static class GameTags
 
 public enum GameHashes
 {
-    Died
+    Died,
+    RefreshUserMenu
+}
+
+public sealed class Game
+{
+    public static Game Instance { get; } = new();
+    public UserMenu userMenu { get; } = new();
+}
+
+public sealed class UserMenu
+{
+    public void AddButton(object gameObject, KIconButtonMenu.ButtonInfo button) { }
+}
+
+public static class KIconButtonMenu
+{
+    public sealed class ButtonInfo
+    {
+        public ButtonInfo(string iconName, string text, Action on_click, string tooltipText) { }
+    }
 }
 
 public static class Grid
@@ -69,6 +91,14 @@ public static class Grid
     public static byte[] WorldIdx { get; } = new byte[100];
     public static bool IsValidCell(int cell) => cell >= 0 && cell < WorldIdx.Length;
     public static int PosToCell(KMonoBehaviour behaviour) => behaviour.Cell;
+}
+
+namespace UnityEngine
+{
+    public static class Debug
+    {
+        public static void LogWarning(object message) { }
+    }
 }
 
 namespace KSerialization
@@ -93,5 +123,11 @@ namespace DuplicantFootprints
     internal static class Overlay
     {
         internal static void Reset() { }
+        internal static OverlayInstance Instance { get; set; }
+    }
+
+    internal sealed class OverlayInstance
+    {
+        internal void Inspect(MinionIdentity identity) { }
     }
 }
