@@ -12,7 +12,14 @@ namespace WhichPlantDied
             if (__result == null)
                 return;
 
-            int cell = Grid.PosToCell(__instance);
+            Attach(__result, Grid.PosToCell(__instance), __instance.transform.position);
+        }
+
+        internal static void Attach(Notification notification, int cell, Vector3 position)
+        {
+            if (notification == null)
+                return;
+
             if (!Grid.IsValidCell(cell))
             {
                 Debug.LogWarning("[WhichPlantDied] Cannot locate a plant outside the game grid.");
@@ -21,9 +28,8 @@ namespace WhichPlantDied
 
             // The plant's transform may be destroyed before the notification is clicked.
             int worldId = Grid.WorldIdx[cell];
-            Vector3 position = __instance.transform.position;
-            Notification.ClickCallback previousCallback = __result.customClickCallback;
-            __result.customClickCallback = data =>
+            Notification.ClickCallback previousCallback = notification.customClickCallback;
+            notification.customClickCallback = data =>
             {
                 previousCallback?.Invoke(data);
                 Focus(worldId, position);

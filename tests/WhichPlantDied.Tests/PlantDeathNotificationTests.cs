@@ -158,4 +158,88 @@ public sealed class PlantDeathNotificationTests : IDisposable
 
         Assert.Single(Debug.Warnings);
     }
+
+    [Fact]
+    public void CritterTrapNotificationFocusesTheCapturedLocation()
+    {
+        var plant = new CritterTrapPlant { Cell = 12 };
+        plant.transform.position = new Vector3(12.5f, 4.5f, 0f);
+        var notification = new Notification();
+
+        CritterTrapDeathNotificationPatch.Postfix(plant, notification);
+        plant.transform = null;
+        notification.customClickCallback(notification.customClickData);
+
+        Assert.Equal(2, camera.WorldId);
+        Assert.Equal(new Vector3(12.5f, 4.5f, 0f), camera.Position);
+    }
+
+    [Fact]
+    public void BranchingPlantNotificationsFocusTheCapturedLocation()
+    {
+        var plant = new StateMachine.Instance { Cell = 12 };
+        plant.transform.position = new Vector3(12.5f, 4.5f, 0f);
+        var notification = new Notification();
+
+        BranchingPlantDeathNotificationPatch.Postfix(plant, notification);
+        plant.transform = null;
+        notification.customClickCallback(notification.customClickData);
+
+        Assert.Equal(2, camera.WorldId);
+        Assert.Equal(new Vector3(12.5f, 4.5f, 0f), camera.Position);
+    }
+
+    [Fact]
+    public void PlantedDecorativePlantDeathCreatesClickableWarning()
+    {
+        var (plant, reporter, notifier) = CreateMonitoredPlant();
+        plant.transform.position = new Vector3(12.5f, 4.5f, 0f);
+
+        reporter.Trigger((int)GameHashes.Died);
+
+        var notification = Assert.Single(notifier.Notifications);
+        notification.customClickCallback(notification.customClickData);
+        Assert.Equal(2, camera.WorldId);
+        Assert.Equal(new Vector3(12.5f, 4.5f, 0f), camera.Position);
+    }
+
+    [Fact]
+    public void ExistingPlantDeathWarningIsNotDuplicated()
+    {
+        var (_, reporter, notifier) = CreateMonitoredPlant();
+        notifier.Add(new Notification(STRINGS.CREATURES.STATUSITEMS.PLANTDEATH.NOTIFICATION));
+
+        reporter.Trigger((int)GameHashes.Died);
+
+        Assert.Single(notifier.Notifications);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    public void WildOrUprootedPlantsDoNotCreateWarnings(bool replanted, bool uprooted)
+    {
+        var (plant, reporter, notifier) = CreateMonitoredPlant();
+        plant.GetComponent<ReceptacleMonitor>().Replanted = replanted;
+        if (uprooted)
+            plant.GetComponent<KPrefabID>().Tags.Add(GameTags.Uprooted);
+
+        reporter.Trigger((int)GameHashes.Died);
+
+        Assert.Empty(notifier.Notifications);
+    }
+
+    private static (GameObject, PlantDeathReporter, Notifier) CreateMonitoredPlant()
+    {
+        var plant = new GameObject { Cell = 12 };
+        var prefab = plant.AddOrGet<KPrefabID>();
+        prefab.Tags.Add(GameTags.Plant);
+        plant.AddOrGet<ReceptacleMonitor>().Replanted = true;
+        var notifier = plant.AddOrGet<Notifier>();
+        PlantReporterRegistration.Postfix(prefab);
+        var reporter = plant.GetComponent<PlantDeathReporter>();
+        Assert.NotNull(reporter);
+        reporter.Initialize();
+        return (plant, reporter, notifier);
+    }
 }

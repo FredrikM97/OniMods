@@ -1,0 +1,75 @@
+using System;
+using System.Collections.Generic;
+using HarmonyLib;
+using UnityEngine;
+
+namespace WhichPlantDied
+{
+    [HarmonyPatch(typeof(Assets), nameof(Assets.AddPrefab))]
+    internal static class PlantReporterRegistration
+    {
+        internal static void Postfix(KPrefabID prefab)
+        {
+            if (prefab != null && prefab.HasTag(GameTags.Plant) && prefab.GetComponent<ReceptacleMonitor>() != null)
+                prefab.gameObject.AddOrGet<PlantDeathReporter>();
+        }
+    }
+
+    [HarmonyPatch(typeof(Notifier), nameof(Notifier.Add))]
+    internal static class ExistingPlantNotificationPatch
+    {
+        internal static void Prefix(Notification notification, out bool __state)
+        {
+            __state = notification != null &&
+                notification.titleText == (string)STRINGS.CREATURES.STATUSITEMS.PLANTDEATH.NOTIFICATION;
+        }
+
+        internal static void Postfix(Notifier __instance, Notification notification, bool __state)
+        {
+            if (!__state || notification.Notifier != __instance)
+                return;
+
+            PlantDeathReporter reporter = __instance.GetComponent<PlantDeathReporter>();
+            if (reporter != null)
+                reporter.MarkNotified();
+        }
+    }
+
+    public sealed class PlantDeathReporter : KMonoBehaviour
+    {
+        private bool notified;
+
+        protected override void OnPrefabInit()
+        {
+            base.OnPrefabInit();
+            Subscribe((int)GameHashes.Died, OnDied);
+        }
+
+        internal void MarkNotified()
+        {
+            notified = true;
+        }
+
+        private void OnDied(object data)
+        {
+            if (notified)
+                return;
+
+            ReceptacleMonitor receptacle = GetComponent<ReceptacleMonitor>();
+            KPrefabID prefab = GetComponent<KPrefabID>();
+            if (receptacle == null || prefab == null)
+                throw new InvalidOperationException("[WhichPlantDied] A monitored plant is missing its receptacle or prefab ID.");
+            if (!receptacle.Replanted || prefab.HasTag(GameTags.Uprooted))
+                return;
+
+            var notification = new Notification(STRINGS.CREATURES.STATUSITEMS.PLANTDEATH.NOTIFICATION,
+                NotificationType.Bad,
+                (List<Notification> notifications, object tooltipData) =>
+                    string.Concat(STRINGS.CREATURES.STATUSITEMS.PLANTDEATH.NOTIFICATION_TOOLTIP,
+                        notifications.ReduceMessages(countNames: false)),
+                "/t\u2022 " + gameObject.GetProperName());
+            PlantDeathNotificationPatch.Attach(notification, Grid.PosToCell(this), transform.position);
+            gameObject.AddOrGet<Notifier>().Add(notification);
+        }
+    }
+}

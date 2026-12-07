@@ -13,5 +13,7 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="../../WhichPlantDied/PlantDeathNotificationPatch.cs" Link="Production/PlantDeathNotificationPatch.cs" />
+    <Compile Include="../../WhichPlantDied/OtherPlantDeathNotificationPatches.cs" Link="Production/OtherPlantDeathNotificationPatches.cs" />
+    <Compile Include="../../WhichPlantDied/PlantDeathReporter.cs" Link="Production/PlantDeathReporter.cs" />
   </ItemGroup>
 </Project>
