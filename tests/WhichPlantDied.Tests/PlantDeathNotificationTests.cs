@@ -26,13 +26,13 @@ public sealed class PlantDeathNotificationTests : IDisposable
     public void ClickUsesCapturedPositionAndWorldWithoutThePlantsTransform()
     {
         var position = new Vector3(12.5f, 4.5f, 0f);
-        var plant = new StandardCropPlant { Cell = 12 };
+        var plant = new GameObject { Cell = 12 };
         plant.transform.position = position;
-        var notification = new Notification();
+        var notification = PlantNotification();
         camera.OrthographicSize = 23f;
 
-        PlantDeathNotificationPatch.Postfix(plant, notification);
-        plant.transform = null;
+        plant.AddOrGet<Notifier>().Add(notification);
+        plant.transform.position = new Vector3(99f, 99f, 0f);
         Grid.WorldIdx[12] = 3;
         notification.customClickCallback(notification.customClickData);
 
@@ -49,18 +49,16 @@ public sealed class PlantDeathNotificationTests : IDisposable
     {
         var data = new object();
         int calls = 0;
-        var notification = new Notification
+        var notification = PlantNotification();
+        notification.customClickData = data;
+        notification.customClickCallback = received =>
         {
-            customClickData = data,
-            customClickCallback = received =>
-            {
-                Assert.Same(data, received);
-                Assert.Null(camera.WorldId);
-                calls++;
-            }
+            Assert.Same(data, received);
+            Assert.Null(camera.WorldId);
+            calls++;
         };
 
-        PlantDeathNotificationPatch.Postfix(new StandardCropPlant { Cell = 12 }, notification);
+        new GameObject { Cell = 12 }.AddOrGet<Notifier>().Add(notification);
         Assert.Same(data, notification.customClickData);
         notification.customClickCallback(notification.customClickData);
 
@@ -73,11 +71,11 @@ public sealed class PlantDeathNotificationTests : IDisposable
     {
         cluster.activeWorldId = 2;
         camera.OrthographicSize = 23f;
-        var plant = new StandardCropPlant { Cell = 12 };
+        var plant = new GameObject { Cell = 12 };
         plant.transform.position = new Vector3(12.5f, 4.5f, 0f);
-        var notification = new Notification();
+        var notification = PlantNotification();
 
-        PlantDeathNotificationPatch.Postfix(plant, notification);
+        plant.AddOrGet<Notifier>().Add(notification);
         notification.customClickCallback(notification.customClickData);
 
         Assert.Equal(plant.transform.position, camera.Position);
@@ -97,15 +95,13 @@ public sealed class PlantDeathNotificationTests : IDisposable
         var notifications = new Notification[2];
         for (int i = 0; i < notifications.Length; i++)
         {
-            var plant = new StandardCropPlant { Cell = 12 + i };
+            var plant = new GameObject { Cell = 12 + i };
             plant.transform.position = positions[i];
-            notifications[i] = new Notification
-            {
-                customClickData = data[i],
-                customClickCallback = value => received.Add(value)
-            };
-            PlantDeathNotificationPatch.Postfix(plant, notifications[i]);
-            plant.transform = null;
+            notifications[i] = PlantNotification();
+            notifications[i].customClickData = data[i];
+            notifications[i].customClickCallback = value => received.Add(value);
+            plant.AddOrGet<Notifier>().Add(notifications[i]);
+            plant.transform.position = new Vector3(99f, 99f, 0f);
         }
 
         Assert.Equal(notifications[0].titleText, notifications[1].titleText);
@@ -126,9 +122,9 @@ public sealed class PlantDeathNotificationTests : IDisposable
     [Fact]
     public void InvalidPlantCellLeavesNotificationUnchangedAndReportsWarning()
     {
-        var notification = new Notification();
+        var notification = PlantNotification();
 
-        PlantDeathNotificationPatch.Postfix(new StandardCropPlant { Cell = -1 }, notification);
+        new GameObject { Cell = -1 }.AddOrGet<Notifier>().Add(notification);
 
         Assert.Null(notification.customClickCallback);
         Assert.Single(Debug.Warnings);
@@ -137,8 +133,8 @@ public sealed class PlantDeathNotificationTests : IDisposable
     [Fact]
     public void RemovedWorldDoesNotAttemptCameraNavigation()
     {
-        var notification = new Notification();
-        PlantDeathNotificationPatch.Postfix(new StandardCropPlant { Cell = 12 }, notification);
+        var notification = PlantNotification();
+        new GameObject { Cell = 12 }.AddOrGet<Notifier>().Add(notification);
         cluster.Worlds.Remove(2);
 
         notification.customClickCallback(notification.customClickData);
@@ -150,8 +146,8 @@ public sealed class PlantDeathNotificationTests : IDisposable
     [Fact]
     public void MissingCameraReportsWarningInsteadOfFailing()
     {
-        var notification = new Notification();
-        PlantDeathNotificationPatch.Postfix(new StandardCropPlant { Cell = 12 }, notification);
+        var notification = PlantNotification();
+        new GameObject { Cell = 12 }.AddOrGet<Notifier>().Add(notification);
         CameraController.Instance = null;
 
         notification.customClickCallback(notification.customClickData);
@@ -160,33 +156,25 @@ public sealed class PlantDeathNotificationTests : IDisposable
     }
 
     [Fact]
-    public void CritterTrapNotificationFocusesTheCapturedLocation()
+    public void OtherNotificationsAreUnchanged()
     {
-        var plant = new CritterTrapPlant { Cell = 12 };
-        plant.transform.position = new Vector3(12.5f, 4.5f, 0f);
         var notification = new Notification();
+        new GameObject { Cell = 12 }.AddOrGet<Notifier>().Add(notification);
 
-        CritterTrapDeathNotificationPatch.Postfix(plant, notification);
-        plant.transform = null;
-        notification.customClickCallback(notification.customClickData);
-
-        Assert.Equal(2, camera.WorldId);
-        Assert.Equal(new Vector3(12.5f, 4.5f, 0f), camera.Position);
+        Assert.Null(notification.customClickCallback);
     }
 
     [Fact]
-    public void BranchingPlantNotificationsFocusTheCapturedLocation()
+    public void ReaddingNotificationDoesNotWrapCallbackAgain()
     {
-        var plant = new StateMachine.Instance { Cell = 12 };
-        plant.transform.position = new Vector3(12.5f, 4.5f, 0f);
-        var notification = new Notification();
+        var notifier = new GameObject { Cell = 12 }.AddOrGet<Notifier>();
+        var notification = PlantNotification();
+        notifier.Add(notification);
+        var callback = notification.customClickCallback;
 
-        BranchingPlantDeathNotificationPatch.Postfix(plant, notification);
-        plant.transform = null;
-        notification.customClickCallback(notification.customClickData);
+        notifier.Add(notification);
 
-        Assert.Equal(2, camera.WorldId);
-        Assert.Equal(new Vector3(12.5f, 4.5f, 0f), camera.Position);
+        Assert.Same(callback, notification.customClickCallback);
     }
 
     [Fact]
@@ -212,6 +200,38 @@ public sealed class PlantDeathNotificationTests : IDisposable
         reporter.Trigger((int)GameHashes.Died);
 
         Assert.Single(notifier.Notifications);
+    }
+
+    [Fact]
+    public void WheezewortWithoutPlantTagGetsADeathWarning()
+    {
+        var plant = new GameObject { Cell = 12 };
+        var prefab = plant.AddOrGet<KPrefabID>();
+        plant.AddOrGet<ColdBreather>();
+        plant.AddOrGet<ReceptacleMonitor>().Replanted = true;
+        var notifier = plant.AddOrGet<Notifier>();
+        PlantReporterRegistration.Postfix(prefab);
+        var reporter = plant.GetComponent<PlantDeathReporter>();
+        Assert.NotNull(reporter);
+        reporter.Initialize();
+
+        reporter.Trigger((int)GameHashes.Died);
+
+        var notification = Assert.Single(notifier.Notifications);
+        notification.customClickCallback(notification.customClickData);
+        Assert.Equal(2, camera.WorldId);
+    }
+
+    [Fact]
+    public void DisabledNotifierDoesNotAttachCallback()
+    {
+        var notifier = new GameObject { Cell = 12 }.AddOrGet<Notifier>();
+        notifier.DisableNotifications = true;
+        var notification = PlantNotification();
+
+        notifier.Add(notification);
+
+        Assert.Null(notification.customClickCallback);
     }
 
     [Theory]
@@ -242,4 +262,7 @@ public sealed class PlantDeathNotificationTests : IDisposable
         reporter.Initialize();
         return (plant, reporter, notifier);
     }
+
+    private static Notification PlantNotification() =>
+        new Notification(STRINGS.CREATURES.STATUSITEMS.PLANTDEATH.NOTIFICATION);
 }

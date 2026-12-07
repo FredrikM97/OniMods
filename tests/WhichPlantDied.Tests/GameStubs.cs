@@ -11,15 +11,6 @@ namespace HarmonyLib
         public HarmonyPatch(Type type, string methodName) { }
     }
 
-    [AttributeUsage(AttributeTargets.Method)]
-    public sealed class HarmonyPostfix : Attribute { }
-
-    public static class AccessTools
-    {
-        public static System.Reflection.MethodInfo DeclaredMethod(Type type, string name) =>
-            type.GetMethod(name, System.Reflection.BindingFlags.DeclaredOnly | System.Reflection.BindingFlags.Public |
-                System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
-    }
 }
 
 namespace UnityEngine
@@ -71,54 +62,6 @@ namespace UnityEngine
     }
 }
 
-public sealed class StandardCropPlant
-{
-    public int Cell;
-    public UnityEngine.Transform transform = new();
-    public Notification CreateDeathNotification() => new();
-}
-
-public sealed class CritterTrapPlant
-{
-    public int Cell;
-    public UnityEngine.Transform transform = new();
-    public Notification CreateDeathNotification() => new();
-}
-
-public static class StateMachine
-{
-    public class Instance
-    {
-        public int Cell;
-        public UnityEngine.Transform transform = new();
-    }
-}
-
-public static class SpaceTreePlant
-{
-    public static Notification CreateDeathNotification(StateMachine.Instance smi) => new();
-}
-
-public static class SeaTreeRoot
-{
-    public static Notification CreateDeathNotification(StateMachine.Instance smi) => new();
-}
-
-public static class SeaTreeBranch
-{
-    private static Notification CreateDeathNotification(StateMachine.Instance smi) => new();
-}
-
-public static class VineMother
-{
-    public static Notification CreateDeathNotification(StateMachine.Instance smi) => new();
-}
-
-public static class VineBranch
-{
-    private static Notification CreateDeathNotification(StateMachine.Instance smi) => new();
-}
-
 public class KMonoBehaviour
 {
     private readonly Dictionary<int, Action<object>> handlers = new();
@@ -154,14 +97,20 @@ public sealed class ReceptacleMonitor : KMonoBehaviour
     public bool Replanted;
 }
 
+public sealed class ColdBreather : KMonoBehaviour { }
+
 public sealed class Notifier : KMonoBehaviour
 {
     public readonly List<Notification> Notifications = new();
+    public bool DisableNotifications;
     public void Add(Notification notification, string suffix = "")
     {
         WhichPlantDied.ExistingPlantNotificationPatch.Prefix(notification, out bool isPlantDeath);
-        notification.Notifier = this;
-        Notifications.Add(notification);
+        if (!DisableNotifications && notification.Notifier == null)
+        {
+            notification.Notifier = this;
+            Notifications.Add(notification);
+        }
         WhichPlantDied.ExistingPlantNotificationPatch.Postfix(this, notification, isPlantDeath);
     }
 }
@@ -205,9 +154,6 @@ public sealed class Notification
 public static class Grid
 {
     public static readonly byte[] WorldIdx = new byte[100];
-    public static int PosToCell(StandardCropPlant plant) => plant.Cell;
-    public static int PosToCell(CritterTrapPlant plant) => plant.Cell;
-    public static int PosToCell(StateMachine.Instance plant) => plant.Cell;
     public static int PosToCell(KMonoBehaviour plant) => plant.gameObject.Cell;
     public static bool IsValidCell(int cell) => cell >= 0 && cell < WorldIdx.Length;
 }

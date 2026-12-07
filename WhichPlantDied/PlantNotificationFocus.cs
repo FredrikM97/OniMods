@@ -1,20 +1,9 @@
-using HarmonyLib;
 using UnityEngine;
 
 namespace WhichPlantDied
 {
-    [HarmonyPatch(typeof(StandardCropPlant), nameof(StandardCropPlant.CreateDeathNotification))]
-    internal static class PlantDeathNotificationPatch
+    internal static class PlantNotificationFocus
     {
-        [HarmonyPostfix]
-        internal static void Postfix(StandardCropPlant __instance, Notification __result)
-        {
-            if (__result == null)
-                return;
-
-            Attach(__result, Grid.PosToCell(__instance), __instance.transform.position);
-        }
-
         internal static void Attach(Notification notification, int cell, Vector3 position)
         {
             if (notification == null)

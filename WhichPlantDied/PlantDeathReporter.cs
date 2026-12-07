@@ -10,7 +10,8 @@ namespace WhichPlantDied
     {
         internal static void Postfix(KPrefabID prefab)
         {
-            if (prefab != null && prefab.HasTag(GameTags.Plant) && prefab.GetComponent<ReceptacleMonitor>() != null)
+            if (prefab != null && (prefab.HasTag(GameTags.Plant) || prefab.GetComponent<ColdBreather>() != null) &&
+                prefab.GetComponent<ReceptacleMonitor>() != null)
                 prefab.gameObject.AddOrGet<PlantDeathReporter>();
         }
     }
@@ -21,6 +22,7 @@ namespace WhichPlantDied
         internal static void Prefix(Notification notification, out bool __state)
         {
             __state = notification != null &&
+                notification.Notifier == null &&
                 notification.titleText == (string)STRINGS.CREATURES.STATUSITEMS.PLANTDEATH.NOTIFICATION;
         }
 
@@ -29,6 +31,7 @@ namespace WhichPlantDied
             if (!__state || notification.Notifier != __instance)
                 return;
 
+            PlantNotificationFocus.Attach(notification, Grid.PosToCell(__instance), __instance.transform.position);
             PlantDeathReporter reporter = __instance.GetComponent<PlantDeathReporter>();
             if (reporter != null)
                 reporter.MarkNotified();
@@ -68,7 +71,6 @@ namespace WhichPlantDied
                     string.Concat(STRINGS.CREATURES.STATUSITEMS.PLANTDEATH.NOTIFICATION_TOOLTIP,
                         notifications.ReduceMessages(countNames: false)),
                 "/t\u2022 " + gameObject.GetProperName());
-            PlantDeathNotificationPatch.Attach(notification, Grid.PosToCell(this), transform.position);
             gameObject.AddOrGet<Notifier>().Add(notification);
         }
     }
