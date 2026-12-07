@@ -8,3 +8,8 @@ Choose **Allow Higher** to let higher-priority dispensers collect those items.
 Other storage can still collect them.
 
 Dispensers only collect stored items from lower-priority storage.
+
+The optional **Prevent conveyor chute loops** mod setting also blocks conveyor
+loaders from collecting debris on protected tiles when their rails can reach a
+chute that drops onto the same tile. If the rails branch, the loader is blocked
+even when another destination is available.

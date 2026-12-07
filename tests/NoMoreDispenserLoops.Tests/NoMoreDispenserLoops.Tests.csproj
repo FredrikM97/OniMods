@@ -15,6 +15,7 @@
   <ItemGroup>
     <Compile Include="../../NoMoreDispenserLoops/Core/DropTileRegistry.cs" Link="Production/Core/DropTileRegistry.cs" />
     <Compile Include="../../NoMoreDispenserLoops/Core/DispenserFetchFilter.cs" Link="Production/Core/DispenserFetchFilter.cs" />
+    <Compile Include="../../NoMoreDispenserLoops/Core/ConveyorLoopFilter.cs" Link="Production/Core/ConveyorLoopFilter.cs" />
     <Compile Include="../../NoMoreDispenserLoops/UI/DropTileHighlight.cs" Link="Production/UI/DropTileHighlight.cs" />
     <Compile Include="../../NoMoreDispenserLoops/Core/NoMoreDispenserLoopsComponent.cs" Link="Production/Core/NoMoreDispenserLoopsComponent.cs" />
   </ItemGroup>

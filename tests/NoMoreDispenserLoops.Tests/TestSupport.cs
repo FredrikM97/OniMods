@@ -18,6 +18,7 @@ public abstract class RegistryTest : IDisposable
         DispenserFetchAreaScopePatch.RootChore = null;
         DispenserFetchAreaScopePatch.Destinations = null;
         Game.Instance = new Game();
+        NoMoreDispenserLoops.DispenserOptions.PreventConveyorLoops = false;
     }
 
     public void Dispose()
@@ -29,6 +30,7 @@ public abstract class RegistryTest : IDisposable
         DispenserFetchAreaScopePatch.RootChore = null;
         DispenserFetchAreaScopePatch.Destinations = null;
         Game.Instance = new Game();
+        NoMoreDispenserLoops.DispenserOptions.PreventConveyorLoops = false;
     }
 
     protected static ChoreConsumerState Duplicant() => new() { resume = new object() };

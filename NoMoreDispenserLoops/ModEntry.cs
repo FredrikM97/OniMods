@@ -1,6 +1,7 @@
 using HarmonyLib;
 using KMod;
 using PeterHan.PLib.Core;
+using PeterHan.PLib.Options;
 
 namespace NoMoreDispenserLoops
 {
@@ -11,6 +12,8 @@ namespace NoMoreDispenserLoops
         {
             base.OnLoad(harmony);
             PUtil.InitLibrary(false);
+            new POptions().RegisterOptions(this, typeof(DispenserOptions));
+            (POptions.ReadSettings<DispenserOptions>() ?? new DispenserOptions()).OnOptionsChanged();
         }
     }
 }

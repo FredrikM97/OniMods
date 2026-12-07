@@ -210,8 +210,37 @@ public sealed class NoMoreDispenserLoopsComponent : KMonoBehaviour, ISaveLoadabl
               !Grid.IsSolidCell(dropCell) && Grid.IsSolidCell(watchedBottomCell))))
             return;
 
-        int bottomCell = dropCell;
+        int bottomCell;
+        int landingCell = FindLandingCell(dropCell, out bottomCell);
+
+        if (watchedBottomCell != bottomCell)
+        {
+            if (terrainChanges.IsValid())
+                GameScenePartitioner.Instance.Free(ref terrainChanges);
+            Grid.CellToXY(dropCell, out int x, out int topY);
+            Grid.CellToXY(bottomCell, out _, out int bottomY);
+            terrainChanges = GameScenePartitioner.Instance.Add("No More Dispenser Loops", gameObject,
+                x, bottomY, 1, topY - bottomY + 1, GameScenePartitioner.Instance.solidChangedLayer,
+                TerrainChanged, this);
+            watchedBottomCell = bottomCell;
+        }
+
+        if (registeredCell != landingCell)
+        {
+            if (registeredCell != Grid.InvalidCell)
+                DropTileRegistry.RemoveCell(registeredCell, this);
+            registeredCell = landingCell;
+            if (landingCell != Grid.InvalidCell)
+                DropTileRegistry.AddCell(landingCell, this);
+        }
+    }
+
+    internal static int FindLandingCell(int dropCell, out int bottomCell)
+    {
+        bottomCell = dropCell;
         int landingCell = Grid.InvalidCell;
+        if (!Grid.IsValidCell(dropCell) || Grid.WorldIdx[dropCell] == byte.MaxValue)
+            return landingCell;
         if (Grid.IsSolidCell(dropCell))
             landingCell = dropCell;
         else
@@ -235,26 +264,7 @@ public sealed class NoMoreDispenserLoopsComponent : KMonoBehaviour, ISaveLoadabl
             }
         }
 
-        if (watchedBottomCell != bottomCell)
-        {
-            if (terrainChanges.IsValid())
-                GameScenePartitioner.Instance.Free(ref terrainChanges);
-            Grid.CellToXY(dropCell, out int x, out int topY);
-            Grid.CellToXY(bottomCell, out _, out int bottomY);
-            terrainChanges = GameScenePartitioner.Instance.Add("No More Dispenser Loops", gameObject,
-                x, bottomY, 1, topY - bottomY + 1, GameScenePartitioner.Instance.solidChangedLayer,
-                TerrainChanged, this);
-            watchedBottomCell = bottomCell;
-        }
-
-        if (registeredCell != landingCell)
-        {
-            if (registeredCell != Grid.InvalidCell)
-                DropTileRegistry.RemoveCell(registeredCell, this);
-            registeredCell = landingCell;
-            if (landingCell != Grid.InvalidCell)
-                DropTileRegistry.AddCell(landingCell, this);
-        }
+        return landingCell;
     }
 
     private void UnregisterCell()

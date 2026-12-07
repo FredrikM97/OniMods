@@ -58,13 +58,23 @@ namespace UnityEngine
     {
         public GameObject gameObject;
         public Transform transform => gameObject.transform;
+        public T GetComponent<T>() where T : class => gameObject.GetComponent<T>();
     }
     public sealed class Transform
     {
         public Vector3 position;
         public void SetPosition(Vector3 value) => position = value;
     }
-    public struct Vector3 { public int Cell; }
+    public struct Vector3
+    {
+        public int Cell;
+        public static Vector3 operator +(Vector3 a, Vector3 b) => new() { Cell = a.Cell + b.Cell };
+    }
+    public struct Vector2
+    {
+        public int Cell;
+        public static explicit operator Vector3(Vector2 value) => new() { Cell = value.Cell };
+    }
     public static class Object
     {
         public static void Destroy(GameObject obj) { }
@@ -79,6 +89,14 @@ namespace UnityEngine
         public Rotatable Rotatable;
         public Prioritizable Prioritizable;
         public TreeFilterable Filterable = new();
+        public readonly Dictionary<Type, object> Components = new();
+        public T GetComponent<T>() where T : class
+        {
+            if (typeof(T) == typeof(Storage))
+                return Storage as T;
+            Components.TryGetValue(typeof(T), out object component);
+            return component as T;
+        }
         public T AddOrGet<T>() where T : new() => new T();
         public T AddComponent<T>() where T : Component, new() => new T { gameObject = this };
     }
@@ -106,7 +124,7 @@ public interface ICheckboxControl
 public class KMonoBehaviour : UnityEngine.Component
 {
     private readonly Dictionary<int, Action<object>> callbacks = new Dictionary<int, Action<object>>();
-    public T GetComponent<T>() where T : class
+    public new T GetComponent<T>() where T : class
     {
         if (typeof(T) == typeof(Storage))
             return gameObject.Storage as T;
@@ -180,6 +198,7 @@ public static class Grid
     public static byte[] WorldIdx = new byte[CellCount];
     public static int CellBelowCalls;
     public static int PosToCell(UnityEngine.GameObject go) => go.Cell;
+    public static int PosToCell(UnityEngine.Vector3 position) => position.Cell;
     public static int OffsetCell(int cell, CellOffset offset) => cell + offset.Value;
     public static int CellBelow(int cell)
     {
@@ -262,6 +281,7 @@ public sealed class Game
     public static Game Instance = new Game();
     public FetchManager fetchManager;
     public UserMenu userMenu = new();
+    public SolidConduitFlow solidConduitFlow = new();
 }
 public sealed class UserMenu
 {
@@ -287,9 +307,10 @@ public sealed class KIconButtonMenu
         }
     }
 }
-public sealed class Storage
+public sealed class Storage : UnityEngine.Component
 {
     public int Id;
+    public UnityEngine.Vector2 dropOffset;
     public PrioritySetting masterPriority = new() { Value = 5 };
     public int GetInstanceID() => Id;
 }

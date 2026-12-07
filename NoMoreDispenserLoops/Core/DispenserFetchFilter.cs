@@ -18,7 +18,7 @@ internal static class DispenserFetchFilter
         if (pickup == null)
             return false;
         if (!DropTileRegistry.IsDispenser(destination))
-            return false;
+            return ConveyorLoopFilter.IsExcluded(pickup, destination);
         Storage source = pickup.storage;
         int cell = pickup.cachedCell;
         if (source == null && !DropTileRegistry.IsCellExcluded(cell))
@@ -54,6 +54,11 @@ internal static class DispenserFetchFilter
         return false;
     }
 
+    internal static bool IsFilteredDestination(Storage destination)
+    {
+        return DropTileRegistry.IsDispenser(destination) || ConveyorLoopFilter.IsLoader(destination);
+    }
+
     private static bool CanShareDelivery(FetchChore root, FetchChore other)
     {
         // Keep this in sync with FetchAreaChore.StatesInstance.Begin.
@@ -66,10 +71,11 @@ internal static class DispenserFetchFilter
         List<Chore.Precondition.Context> contexts)
     {
         bool rootIsDispenser = pickup == null && DropTileRegistry.IsDispenser(root.destination);
+        bool rootIsFiltered = pickup == null && IsFilteredDestination(root.destination);
         bool separatePriorities = pickup == null && rootIsDispenser && DropTileRegistry.HasPriorityExceptions;
         PrioritySetting rootPriority = default(PrioritySetting);
         bool hasRootPriority = !separatePriorities || DropTileRegistry.TryGetPriority(root.destination, out rootPriority);
-        bool hasDispenserDelivery = false;
+        bool hasFilteredDelivery = false;
         int retained = 0;
         for (int i = 0; i < contexts.Count; i++)
         {
@@ -78,15 +84,18 @@ internal static class DispenserFetchFilter
             if (CanShareDelivery(root, chore))
             {
                 bool isDispenser = DropTileRegistry.IsDispenser(chore.destination);
+                bool isFiltered = isDispenser || ConveyorLoopFilter.IsLoader(chore.destination);
                 PrioritySetting priority;
                 bool remove = pickup != null
                     ? IsExcluded(pickup, chore.destination)
-                    : isDispenser != rootIsDispenser ||
+                    : isFiltered != rootIsFiltered ||
+                        (isFiltered && (!isDispenser || !rootIsDispenser) &&
+                            chore.destination != root.destination) ||
                         (separatePriorities && (!hasRootPriority ||
                             !DropTileRegistry.TryGetPriority(chore.destination, out priority) || priority != rootPriority));
                 if (remove)
                     continue;
-                hasDispenserDelivery |= isDispenser;
+                hasFilteredDelivery |= isFiltered;
             }
             if (retained != i)
                 contexts[retained] = context;
@@ -94,7 +103,7 @@ internal static class DispenserFetchFilter
         }
         if (retained < contexts.Count)
             contexts.RemoveRange(retained, contexts.Count - retained);
-        return hasDispenserDelivery;
+        return hasFilteredDelivery;
     }
 
     private static bool IsBetter(FetchManager.Pickup candidate, FetchManager.Pickup current)
@@ -249,7 +258,7 @@ internal static class DispenserFindFetchTargetPatch
 {
     internal static bool Prefix(FetchChore __instance, ChoreConsumerState consumer_state, ref Pickupable __result)
     {
-        if (!DropTileRegistry.HasExcludedCells || !DropTileRegistry.IsDispenser(__instance.destination))
+        if (!DropTileRegistry.HasExcludedCells || !DispenserFetchFilter.IsFilteredDestination(__instance.destination))
             return true;
 
         __result = DispenserFetchFilter.FindTarget(Game.Instance.fetchManager, __instance.destination, __instance);
@@ -296,10 +305,10 @@ internal static class SeparateDispenserDeliveriesPatch
         if (!DropTileRegistry.HasDispensers)
             return;
 
-        bool hasDispenserDelivery = DispenserFetchFilter.FilterDeliveries(
+        bool hasFilteredDelivery = DispenserFetchFilter.FilterDeliveries(
             root_chore, context.data as Pickupable, succeeded_contexts);
         if (DispenserFetchAreaScopePatch.Active)
-            DispenserFetchAreaScopePatch.Destinations = hasDispenserDelivery ? succeeded_contexts : null;
+            DispenserFetchAreaScopePatch.Destinations = hasFilteredDelivery ? succeeded_contexts : null;
     }
 }
 
@@ -327,7 +336,7 @@ internal static class DispenserFetchAreaScopePatch
     {
         __state = new ScopeState { Active = Active, Destination = Destination, RootChore = RootChore, Destinations = Destinations };
         Active = DropTileRegistry.HasDispensers;
-        Destination = Active && DropTileRegistry.IsDispenser(___rootChore.destination)
+        Destination = Active && DispenserFetchFilter.IsFilteredDestination(___rootChore.destination)
             ? ___rootChore.destination : null;
         RootChore = Active ? ___rootChore : null;
         Destinations = null;
@@ -412,9 +421,9 @@ internal static class DispenserFetchAreaPickupPatch
         if (!DispenserFetchAreaScopePatch.Active || contexts == null)
             return;
 
-        bool hasDispenserDelivery = DispenserFetchFilter.FilterDeliveries(
+        bool hasFilteredDelivery = DispenserFetchFilter.FilterDeliveries(
             DispenserFetchAreaScopePatch.RootChore, pickup, contexts);
-        if (!hasDispenserDelivery)
+        if (!hasFilteredDelivery)
             DispenserFetchAreaScopePatch.Destinations = null;
     }
 }
