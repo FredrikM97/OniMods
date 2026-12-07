@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using UnityEngine;
 
 namespace DuplicantFootprints
 {
@@ -16,6 +17,12 @@ namespace DuplicantFootprints
         internal MinionIdentity Identity { get; private set; }
         internal bool IsAlive => !dead && prefabId != null && !prefabId.HasTag(GameTags.Dead);
 
+        protected override void OnPrefabInit()
+        {
+            base.OnPrefabInit();
+            Subscribe((int)GameHashes.RefreshUserMenu, OnRefreshUserMenu);
+        }
+
         protected override void OnSpawn()
         {
             base.OnSpawn();
@@ -32,6 +39,25 @@ namespace DuplicantFootprints
             }
             live[duplicantId] = this;
             RosterRevision++;
+        }
+
+        private void OnRefreshUserMenu(object data)
+        {
+            Game.Instance.userMenu.AddButton(gameObject, new KIconButtonMenu.ButtonInfo(
+                iconName: "action_navigable_regions",
+                text: "View footprints",
+                on_click: Inspect,
+                tooltipText: "Open Duplicant Footprints and pin this Duplicant. Does not move the camera."));
+        }
+
+        private void Inspect()
+        {
+            if (Identity == null || Overlay.Instance == null)
+            {
+                Debug.LogWarning("[DuplicantFootprints] Cannot inspect footprints: Duplicant or overlay is unavailable.");
+                return;
+            }
+            Overlay.Instance.Inspect(Identity);
         }
 
         private void OnDied(object data)

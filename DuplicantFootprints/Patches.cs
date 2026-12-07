@@ -91,15 +91,6 @@ namespace DuplicantFootprints
         }
     }
 
-    [HarmonyPatch(typeof(DetailsScreen), "OnPrefabInit")]
-    internal static class SideScreenRegistration
-    {
-        private static void Postfix(DetailsScreen __instance, List<DetailsScreen.SideScreenRef> ___sideScreens)
-        {
-            SideScreen.Register(__instance, ___sideScreens);
-        }
-    }
-
     [HarmonyPatch(typeof(OverlayLegend), "OnSpawn")]
     internal static class LegendRegistration
     {
