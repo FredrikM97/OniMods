@@ -30,7 +30,7 @@ class ReleaseTests(unittest.TestCase):
         self.runner = self.root / "runner"
         self.runner.mkdir()
         self.metadata = self.root / "metadata.json"
-        self.metadata.write_text('{"workshopIds":{"Alpha":"12345","Beta":""}}')
+        self.metadata.write_text('{"workshopIds":{"Alpha":"12345","Beta":"n/a"}}')
         self.output = self.root / "output"
         self.environment = mock.patch.dict(os.environ, {
             "GITHUB_WORKSPACE": str(self.workspace), "GITHUB_OUTPUT": str(self.output),
@@ -163,6 +163,39 @@ class ReleaseTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "must be boolean"):
             release.prepare()
 
+    def test_release_eligibility_controls_draft_and_publish(self):
+        self.metadata.write_text('{"workshopIds":{"Alpha":"12345","Beta":""}}')
+        release.prepare()
+        self.assertEqual([mod["name"] for mod in json.loads(self.result()["mods"])], ["Alpha"])
+        self.output.unlink()
+        release.draft()
+        notes = (self.workspace / "release-notes.md").read_text()
+        self.assertIn("### Alpha", notes)
+        self.assertNotIn("### Beta", notes)
+
+        os.environ["RELEASE_INPUTS"] = '{"action":"publish_selected","release_beta":true}'
+        release.prepare()
+        self.assertEqual(json.loads(self.result()["mods"]), [])
+        self.assertEqual(self.result()["build"], "false")
+        self.output.unlink()
+
+        os.environ.update(EVENT_NAME="release", RELEASE_TAG="v2026.11.30.164500")
+        self.assets[os.environ["RELEASE_TAG"]] = ["Beta-v1.zip"]
+        release.prepare()
+        self.assertEqual(json.loads(self.result()["mods"]), [])
+        self.assertEqual(json.loads(self.result()["workshop_mods"]), [])
+
+    def test_github_only_opt_in_and_invalid_workshop_id(self):
+        release.prepare()
+        self.assertEqual([mod["name"] for mod in json.loads(self.result()["mods"])], ["Alpha", "Beta"])
+        self.assertEqual([mod["name"] for mod in json.loads(self.result()["workshop_mods"])], ["Alpha"])
+        release.draft()
+        self.assertIn("### Beta", (self.workspace / "release-notes.md").read_text())
+
+        self.metadata.write_text('{"workshopIds":{"Alpha":"12345","Beta":"typo"}}')
+        with self.assertRaisesRegex(ValueError, "numeric or 'n/a'"):
+            release.prepare()
+
     def test_previous_releases_only_checks_unresolved_mods(self):
         self.assets["v2.0.0"] = ["Alpha-v2.zip"]
         self.assets["v1.0.0"] = ["Alpha-bad.zip", "Beta-v1.zip"]
@@ -189,6 +222,7 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual(self.result()["build"], "false")
         self.assertEqual([(mod["name"], mod["version"]) for mod in json.loads(self.result()["mods"])],
                          [("Beta", "v4")])
+        self.assertEqual(json.loads(self.result()["workshop_mods"]), [])
         self.output.unlink()
         os.environ["RELEASE_TAG"] = "Alpha-v1.2.3"
         release.prepare()

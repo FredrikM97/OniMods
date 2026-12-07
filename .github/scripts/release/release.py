@@ -129,6 +129,18 @@ def workshop_ids():
     return ids
 
 
+def release_eligible(mod, ids):
+    workshop_id = ids.get(mod, "")
+    if workshop_id == "n/a":
+        return True
+    if workshop_id and not re.fullmatch(r"0*[1-9][0-9]*", workshop_id):
+        raise ValueError(f"Workshop ID for '{mod}' must be numeric or 'n/a' in metadata.json.")
+    if workshop_id:
+        return True
+    print(f"Skipping '{mod}': no Workshop ID or 'n/a' GitHub-only opt-in.")
+    return False
+
+
 def mod_info(mod, ids):
     folder = WORKSPACE / mod
     metadata = (folder / "mod_info.yaml").read_text(encoding="utf-8")
@@ -136,9 +148,7 @@ def mod_info(mod, ids):
     if not current:
         raise ValueError(f"No valid version in {mod}/mod_info.yaml.")
     workshop_id = ids.get(mod, "")
-    if workshop_id and not re.fullmatch(r"0*[1-9][0-9]*", workshop_id):
-        raise ValueError(f"Workshop ID for '{mod}' must be numeric in metadata.json.")
-    return current.group(1), workshop_id
+    return current.group(1), "" if workshop_id == "n/a" else workshop_id
 
 
 def next_version(previous):
@@ -171,7 +181,9 @@ def prepare():
                 raise ValueError("Select at least one mod.")
         elif action != "publish_all":
             raise ValueError("Expected publish_all or publish_selected.")
-        previous = previous_releases(mods, release_list())
+        mods = [mod for mod in mods if release_eligible(mod, ids)]
+        if mods:
+            previous = previous_releases(mods, release_list())
         tag = datetime.now(timezone.utc).strftime("v%Y.%m.%d.%H%M%S")
         ref = os.environ["GITHUB_SHA"]
     else:
@@ -187,6 +199,7 @@ def prepare():
         mods = [mod for mod in mods if mod in versions]
         if not mods:
             raise ValueError(f"No mod packages were found in release '{tag}'.")
+        mods = [mod for mod in mods if release_eligible(mod, ids)]
 
     plan = []
     for mod in mods:
@@ -202,17 +215,19 @@ def prepare():
     if manual and plan and tag in command("git", "tag", "--list", tag).splitlines():
         raise ValueError(f"Release tag {tag} already exists.")
     if not plan:
-        print("No selected mods have unreleased commits; nothing to publish.")
+        print("No eligible selected mods have unreleased commits; nothing to publish.")
     output(tag=tag, mods=plan, workshop_mods=[mod for mod in plan if mod["workshop_id"]],
            build=manual and bool(plan))
 
 
 def draft():
     mods = projects()
+    ids = workshop_ids()
+    eligible_mods = [mod for mod in mods if release_eligible(mod, ids)]
     releases = release_list()
-    previous = previous_releases(mods, releases)
+    previous = previous_releases(eligible_mods, releases) if eligible_mods else {}
     last_tag = latest_tag()
-    sections = [heading(mod, text) for mod in mods
+    sections = [heading(mod, text) for mod in eligible_mods
                 if (text := changes(mod, "HEAD", previous.get(mod, ("", ""))[0]))]
     revision = f"{last_tag}..HEAD" if last_tag else "HEAD"
     other = git_changes(revision, ".", *(f":(exclude,top){mod}/" for mod in mods))
