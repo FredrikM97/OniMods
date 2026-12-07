@@ -14,6 +14,7 @@ refill Automatic Dispensers. Other errands and Auto-Sweepers are unaffected.
 - [Building Auto Clearing](./BuildingAutoClearing/README.md)
 - [Auto Printerceptor](./AutoPrinterceptor/README.md)
 - [Machine Recipe Priority](./MachineRecipePriority/README.md)
+- [Liquid Mass Guard](./LiquidMassGuard/README.md)
 
 ## Build and test
 

@@ -12,6 +12,7 @@
     "SolarPanelAutoClearing": "",
     "BuildingAutoClearing": "",
     "AutoPrinterceptor": "",
-    "MachineRecipePriority": ""
+    "MachineRecipePriority": "",
+    "LiquidMassGuard": ""
   }
 }
