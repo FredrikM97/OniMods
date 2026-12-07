@@ -13,6 +13,23 @@ public sealed class FetchFilterTests : RegistryTest
     }
 
     [Fact]
+    public void ExcludedCellsDoNotBlockPickupForNormalStorageOrBuilding()
+    {
+        var scenario = new FetchScenario();
+        var normalStorage = new Storage { Id = 3 };
+        var buildingStorage = new Storage { Id = 4 };
+
+        // Items on excluded cells should never be blocked when going to non-dispenser storage
+        Assert.False(DispenserFetchFilter.IsExcluded(scenario.DropPile, normalStorage));
+        Assert.False(DispenserFetchFilter.IsExcluded(scenario.DropPile, buildingStorage));
+
+        // Items already in lower-priority storage should also be freely pickable for non-dispenser destinations
+        var fromStorage = new Pickupable { storage = scenario.Bin };
+        Assert.False(DispenserFetchFilter.IsExcluded(fromStorage, normalStorage));
+        Assert.False(DispenserFetchFilter.IsExcluded(fromStorage, buildingStorage));
+    }
+
+    [Fact]
     public void DropTileProtectionDoesNotBlockLowerPriorityStorage()
     {
         var scenario = new FetchScenario();

@@ -17,11 +17,11 @@ internal static class DispenserFetchFilter
     {
         if (pickup == null)
             return false;
+        if (!DropTileRegistry.IsDispenser(destination))
+            return false;
         Storage source = pickup.storage;
         int cell = pickup.cachedCell;
         if (source == null && !DropTileRegistry.IsCellExcluded(cell))
-            return false;
-        if (!DropTileRegistry.IsDispenser(destination))
             return false;
         if (source != null)
             return source.masterPriority >= destination.masterPriority;
