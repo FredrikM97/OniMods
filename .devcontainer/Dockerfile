@@ -1,4 +1,4 @@
-FROM mcr.microsoft.com/dotnet/sdk:10.0
+FROM mcr.microsoft.com/dotnet/sdk:11.0
 
 ENV DOTNET_TOOLS_DIR=/root/.dotnet/tools
 ENV PATH="${PATH}:/root/.dotnet/tools"
