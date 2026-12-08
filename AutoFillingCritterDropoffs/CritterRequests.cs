@@ -17,8 +17,20 @@ namespace AutoFillingCritterDropoffs
             internal int Remaining;
         }
 
+        private sealed class Candidate
+        {
+            internal KPrefabID Prefab;
+            internal Capturable Capture;
+            internal bool ExcludeSourceRoom;
+            internal bool Existing;
+        }
+
         private static readonly AccessTools.FieldRef<CreatureDeliveryPoint, List<FetchOrder2>> Fetches =
             AccessTools.FieldRefAccess<CreatureDeliveryPoint, List<FetchOrder2>>("fetches");
+
+        private static readonly AccessTools.FieldRef<FetchAreaChore.StatesInstance, List<FetchAreaChore.StatesInstance.Reservation>>
+            FetchReservations = AccessTools.FieldRefAccess<FetchAreaChore.StatesInstance,
+                List<FetchAreaChore.StatesInstance.Reservation>>("reservations");
 
         [Serialize]
         private List<Ref<Capturable>> automaticCaptures = new List<Ref<Capturable>>();
@@ -61,58 +73,90 @@ namespace AutoFillingCritterDropoffs
             RefreshDestinations();
             accountedFor.Clear();
             ownedCaptures.Clear();
-            foreach (Ref<Capturable> reference in automaticCaptures)
+            for (int i = automaticCaptures.Count - 1; i >= 0; i--)
             {
-                Capturable capturable = reference.Get();
+                Capturable capturable = automaticCaptures[i].Get();
                 if (capturable != null && capturable.IsMarkedForCapture)
                     ownedCaptures.Add(capturable);
+                else
+                    automaticCaptures.RemoveAt(i);
             }
 
             CountDeliveries();
+            var candidates = new List<Candidate>();
             foreach (Pickupable pickup in Components.Pickupables.Items)
             {
                 if (pickup != null && pickup.isSpawned && pickup.HasTag(GameTags.Creatures.Deliverable) &&
                     !pickup.HasTag(GameTags.Dead) && !pickup.HasTag(GameTags.MarkedForMove) &&
                     !accountedFor.Contains(pickup.KPrefabID) && pickup.IsReachable())
-                    ReserveAvailable(pickup.KPrefabID, excludeSourceRoom: false);
+                    candidates.Add(new Candidate { Prefab = pickup.KPrefabID, Existing = true });
             }
             foreach (Capturable capturable in Components.Capturables.Items)
             {
-                if (capturable != null && capturable.isSpawned && capturable.IsMarkedForCapture &&
-                    !ownedCaptures.Contains(capturable) && CanRequest(capturable))
-                    ReserveAvailable(capturable.GetComponent<KPrefabID>());
+                if (capturable == null || !capturable.isSpawned || !CanRequest(capturable))
+                    continue;
+                bool manual = capturable.IsMarkedForCapture && !ownedCaptures.Contains(capturable);
+                KPrefabID prefab = capturable.GetComponent<KPrefabID>();
+                if (!manual && IsProtected(prefab))
+                    continue;
+                candidates.Add(new Candidate
+                {
+                    Prefab = prefab,
+                    Capture = manual ? null : capturable,
+                    ExcludeSourceRoom = true,
+                    Existing = capturable.IsMarkedForCapture
+                });
+            }
+
+            var selected = new HashSet<Capturable>();
+            foreach (Destination destination in destinations)
+            {
+                while (destination.Remaining > 0)
+                {
+                    Candidate best = null;
+                    int bestAlternatives = int.MaxValue;
+                    foreach (Candidate candidate in candidates)
+                    {
+                        if (accountedFor.Contains(candidate.Prefab) ||
+                            !CanDeliverTo(destination, candidate.Prefab, candidate.ExcludeSourceRoom))
+                            continue;
+                        int alternatives = 0;
+                        foreach (Destination other in destinations)
+                        {
+                            if (other != destination && other.Remaining > 0 &&
+                                CanDeliverTo(other, candidate.Prefab, candidate.ExcludeSourceRoom))
+                                alternatives++;
+                        }
+                        if (alternatives < bestAlternatives ||
+                            (alternatives == bestAlternatives && candidate.Existing &&
+                                (best == null || !best.Existing)))
+                        {
+                            best = candidate;
+                            bestAlternatives = alternatives;
+                        }
+                    }
+                    if (best == null)
+                        break;
+                    accountedFor.Add(best.Prefab);
+                    ReserveRoom(destination, best.Prefab.PrefabTag);
+                    if (best.Capture != null)
+                    {
+                        selected.Add(best.Capture);
+                        best.Capture.MarkForCapture(true, destination.Priority, updateMarkedPriority: true);
+                        if (best.Capture.IsMarkedForCapture && !ownedCaptures.Contains(best.Capture))
+                            automaticCaptures.Add(new Ref<Capturable>(best.Capture));
+                    }
+                }
             }
 
             for (int i = automaticCaptures.Count - 1; i >= 0; i--)
             {
                 Capturable capturable = automaticCaptures[i].Get();
-                Destination destination = capturable != null && capturable.IsMarkedForCapture &&
-                    CanRequest(capturable) && !IsProtected(capturable.GetComponent<KPrefabID>())
-                    ? ReserveAvailable(capturable.GetComponent<KPrefabID>()) : null;
-                if (destination == null)
-                {
-                    if (capturable != null && capturable.IsMarkedForCapture)
-                        capturable.MarkForCapture(false);
-                    automaticCaptures.RemoveAt(i);
-                }
-                else
-                    capturable.MarkForCapture(true, destination.Priority, updateMarkedPriority: true);
-            }
-
-            foreach (Capturable capturable in Components.Capturables.Items)
-            {
-                if (capturable == null || !capturable.isSpawned || capturable.IsMarkedForCapture ||
-                    !CanRequest(capturable))
+                if (capturable != null && selected.Contains(capturable))
                     continue;
-                KPrefabID prefab = capturable.GetComponent<KPrefabID>();
-                if (IsProtected(prefab))
-                    continue;
-                Destination destination = ReserveAvailable(prefab);
-                if (destination == null)
-                    continue;
-                capturable.MarkForCapture(true, destination.Priority);
-                if (capturable.IsMarkedForCapture)
-                    automaticCaptures.Add(new Ref<Capturable>(capturable));
+                if (capturable != null && capturable.IsMarkedForCapture)
+                    capturable.MarkForCapture(false);
+                automaticCaptures.RemoveAt(i);
             }
         }
 
@@ -148,6 +192,7 @@ namespace AutoFillingCritterDropoffs
 
         private void CountDeliveries()
         {
+            var areas = new HashSet<FetchAreaChore>();
             foreach (Destination destination in destinations)
             {
                 foreach (UnityEngine.GameObject item in destination.Point.GetComponent<Storage>().items)
@@ -159,9 +204,60 @@ namespace AutoFillingCritterDropoffs
                 {
                     foreach (FetchChore chore in order.Chores)
                     {
-                        if (chore.InProgress() && chore.fetchTarget != null)
+                        if (!chore.InProgress())
+                            continue;
+                        ChoreDriver driver = chore.fetcher != null
+                            ? chore.fetcher.GetComponent<ChoreDriver>() : null;
+                        FetchAreaChore area = driver != null ? driver.GetCurrentChore() as FetchAreaChore : null;
+                        if (area != null && areas.Add(area))
+                            CountAreaDeliveries(area, chore.fetcher);
+                        else if (area == null && chore.fetchTarget != null)
                             CountDelivery(destination, chore.fetchTarget.KPrefabID);
                     }
+                }
+            }
+        }
+
+        private void CountAreaDeliveries(FetchAreaChore area, UnityEngine.GameObject fetcher)
+        {
+            var pickups = new List<Pickupable>();
+            Storage storage = fetcher.GetComponent<Storage>();
+            if (storage != null)
+            {
+                foreach (UnityEngine.GameObject item in storage.items)
+                {
+                    Pickupable pickup = item != null ? item.GetComponent<Pickupable>() : null;
+                    if (pickup != null)
+                        pickups.Add(pickup);
+                }
+            }
+            foreach (FetchAreaChore.StatesInstance.Reservation reservation in FetchReservations(area.smi))
+            {
+                if (reservation.pickupable != null)
+                    pickups.Add(reservation.pickupable);
+            }
+
+            foreach (FetchAreaChore.StatesInstance.Delivery delivery in area.smi.deliveries)
+            {
+                FetchChore chore = delivery.chore;
+                if (chore == null)
+                    continue;
+                foreach (Pickupable pickup in pickups)
+                {
+                    KPrefabID prefab = pickup.KPrefabID;
+                    if (prefab == null || accountedFor.Contains(prefab) ||
+                        !prefab.HasTag(GameTags.Creatures.Deliverable) || prefab.HasTag(GameTags.Dead) ||
+                        prefab.HasTag(GameTags.MarkedForMove) ||
+                        (chore.criteria == FetchChore.MatchCriteria.MatchID
+                            ? !chore.tags.Contains(prefab.PrefabTag) : !prefab.HasTag(chore.tagsFirst)))
+                        continue;
+                    Destination destination = destinations.Find(item =>
+                        item.Point.GetComponent<Storage>() == delivery.destination);
+                    if (destination != null)
+                        CountDelivery(destination, prefab);
+                    else
+                        accountedFor.Add(prefab);
+                    break;
                 }
             }
         }
@@ -172,26 +268,13 @@ namespace AutoFillingCritterDropoffs
                 ReserveRoom(destination, prefab.PrefabTag);
         }
 
-        private Destination ReserveAvailable(KPrefabID prefab, bool excludeSourceRoom = true)
+        private static bool CanDeliverTo(Destination destination, KPrefabID prefab, bool excludeSourceRoom)
         {
-            if (accountedFor.Contains(prefab))
-                return null;
             int cell = Grid.PosToCell(prefab);
-            if (!Grid.IsValidCell(cell))
-                return null;
-            CavityInfo source = Game.Instance.roomProber.GetCavityForCell(cell);
-            foreach (Destination destination in destinations)
-            {
-                if (destination.Remaining > 0 && (!excludeSourceRoom || destination.Room != source) &&
-                    Grid.WorldIdx[cell] == Grid.WorldIdx[destination.Cell] &&
-                    destination.Tags.Contains(prefab.PrefabTag))
-                {
-                    accountedFor.Add(prefab);
-                    ReserveRoom(destination, prefab.PrefabTag);
-                    return destination;
-                }
-            }
-            return null;
+            return Grid.IsValidCell(cell) &&
+                (!excludeSourceRoom || destination.Room != Game.Instance.roomProber.GetCavityForCell(cell)) &&
+                Grid.WorldIdx[cell] == Grid.WorldIdx[destination.Cell] &&
+                destination.Tags.Contains(prefab.PrefabTag);
         }
 
         private void ReserveRoom(Destination destination, Tag tag)

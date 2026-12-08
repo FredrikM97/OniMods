@@ -11,9 +11,13 @@ namespace HarmonyLib
 
         public static FieldRef<T, F> FieldRefAccess<T, F>(string name)
         {
-            if (name != "fetches")
-                throw new MissingFieldException(name);
-            object accessor = new FieldRef<CreatureDeliveryPoint, List<FetchOrder2>>(CreatureDeliveryPoint.FetchesRef);
+            object accessor = name switch
+            {
+                "fetches" => new FieldRef<CreatureDeliveryPoint, List<FetchOrder2>>(CreatureDeliveryPoint.FetchesRef),
+                "reservations" => new FieldRef<FetchAreaChore.StatesInstance, List<FetchAreaChore.StatesInstance.Reservation>>(
+                    FetchAreaChore.StatesInstance.ReservationsRef),
+                _ => throw new MissingFieldException(name)
+            };
             return (FieldRef<T, F>)accessor;
         }
     }
@@ -179,9 +183,44 @@ public sealed class FetchOrder2
 
 public sealed class FetchChore
 {
+    public enum MatchCriteria { MatchID, MatchTags }
+
     public Pickupable fetchTarget;
+    public UnityEngine.GameObject fetcher;
+    public MatchCriteria criteria;
+    public HashSet<Tag> tags = new();
+    public Tag tagsFirst;
     public bool Active = true;
     public bool InProgress() => Active;
+}
+
+public sealed class ChoreDriver : KMonoBehaviour
+{
+    public object CurrentChore;
+    public object GetCurrentChore() => CurrentChore;
+}
+
+public sealed class FetchAreaChore
+{
+    public sealed class StatesInstance
+    {
+        public struct Reservation
+        {
+            public Pickupable pickupable;
+        }
+
+        public struct Delivery
+        {
+            public FetchChore chore;
+            public Storage destination;
+        }
+
+        public List<Reservation> reservations = new();
+        public List<Delivery> deliveries = new();
+        public static ref List<Reservation> ReservationsRef(StatesInstance instance) => ref instance.reservations;
+    }
+
+    public StatesInstance smi = new();
 }
 
 public sealed class CavityInfo { }

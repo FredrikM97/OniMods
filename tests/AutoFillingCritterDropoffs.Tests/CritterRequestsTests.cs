@@ -150,6 +150,69 @@ public sealed class CritterRequestsTests
         Assert.Equal(9, critter.GetComponent<Prioritizable>().Priority.Value);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CountsActiveFetchForItsActualDestination(bool alreadyCarried)
+    {
+        DropOff(10, new CavityInfo(), stored: 7, priority: 9);
+        CreatureDeliveryPoint destination = DropOff(20, new CavityInfo(), stored: 7, priority: 5);
+        Capturable incoming = Critter(30);
+        Bag(incoming);
+        Capturable needed = Critter(31);
+        Capturable spare = Critter(32);
+        var fetcher = new GameObject { Cell = 30 };
+        Storage inventory = fetcher.AddComponent<Storage>();
+        ChoreDriver driver = fetcher.AddComponent<ChoreDriver>();
+        var area = new FetchAreaChore();
+        driver.CurrentChore = area;
+        var chore = new FetchChore { fetcher = fetcher };
+        chore.tags.Add("Hatch");
+        area.smi.deliveries.Add(new FetchAreaChore.StatesInstance.Delivery
+        {
+            chore = chore,
+            destination = destination.GetComponent<Storage>()
+        });
+        if (alreadyCarried)
+            inventory.items.Add(incoming.gameObject);
+        else
+            area.smi.reservations.Add(new FetchAreaChore.StatesInstance.Reservation
+            {
+                pickupable = incoming.GetComponent<Pickupable>()
+            });
+        destination.Fetches.Add(new FetchOrder2 { Chores = { chore } });
+
+        Tick();
+
+        Assert.True(needed.IsMarkedForCapture);
+        Assert.Equal(9, needed.GetComponent<Prioritizable>().Priority.Value);
+        Assert.False(spare.IsMarkedForCapture);
+    }
+
+    [Fact]
+    public void FlexibleDropOffUsesCritterNotNeededByMoreSelectiveDropOff()
+    {
+        DropOff(10, new CavityInfo(), stored: 7, priority: 9, types: new[] { "Hatch", "Drecko" });
+        DropOff(20, new CavityInfo(), stored: 7, priority: 5);
+        Capturable hatch = Critter(30);
+        Capturable drecko = Critter(31, "Drecko");
+
+        Tick();
+        Tick();
+
+        Assert.True(hatch.IsMarkedForCapture);
+        Assert.Equal(5, hatch.GetComponent<Prioritizable>().Priority.Value);
+        Assert.True(drecko.IsMarkedForCapture);
+        Assert.Equal(9, drecko.GetComponent<Prioritizable>().Priority.Value);
+
+        hatch.MarkForCapture(false);
+        Bag(hatch);
+        Tick();
+
+        Assert.True(drecko.IsMarkedForCapture);
+        Assert.Equal(9, drecko.GetComponent<Prioritizable>().Priority.Value);
+    }
+
     [Fact]
     public void LeavesUnreachableUnwranglableAndManuallyMovingCrittersAlone()
     {
