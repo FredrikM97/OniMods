@@ -14,9 +14,27 @@ namespace LiquidMassGuard
         private SimHashes[] previousElement;
         private byte[] previousWorld;
         private double previousTime;
+        private float nextPausedCheck;
         private readonly Dictionary<int, double> pendingRemovals = new Dictionary<int, double>();
+        private readonly HashSet<int> requestedCells = new HashSet<int>();
 
         public void Sim1000ms(float dt)
+        {
+            Scan();
+        }
+
+        private void Update()
+        {
+            SpeedControlScreen speed = SpeedControlScreen.Instance;
+            if (speed == null || !speed.IsPaused || Time.unscaledTime < nextPausedCheck)
+                return;
+            nextPausedCheck = Time.unscaledTime + 1f;
+            if (GameClock.Instance != null && (previousMass == null || previousMass.Length != Grid.CellCount ||
+                GameClock.Instance.GetTimeAsDouble() != previousTime))
+                Scan();
+        }
+
+        private void Scan()
         {
             if (GameClock.Instance == null || Grid.Element == null || Grid.WorldIdx == null || Grid.CellCount <= 0)
                 return;
@@ -34,6 +52,7 @@ namespace LiquidMassGuard
             }
 
             double elapsed = now - previousTime;
+            requestedCells.Clear();
             for (int cell = 0; cell < Grid.CellCount; cell++)
             {
                 Element element = Grid.Element[cell];
@@ -46,7 +65,7 @@ namespace LiquidMassGuard
                     mass >= MassLimit && Math.Abs((double)mass - previousMass[cell]) / elapsed >= ChangeLimit &&
                     (!pendingRemovals.TryGetValue(cell, out double requestedAt) || now - requestedAt >= RetryDelay))
                 {
-                    RequestRemoval(cell, id, mass);
+                    RequestRemoval(cell, id, mass, world);
                     pendingRemovals[cell] = now;
                 }
                 else if (pendingRemovals.ContainsKey(cell) && (element == null || !element.IsLiquid || mass < MassLimit))
@@ -70,11 +89,14 @@ namespace LiquidMassGuard
             }
         }
 
-        private static void RequestRemoval(int cell, SimHashes element, float mass)
+        private void RequestRemoval(int cell, SimHashes element, float mass, byte world)
         {
-            int world = Grid.WorldIdx[cell];
             Vector3 position = Grid.CellToPos(cell);
-            SimMessages.ConsumeMass(cell, element, mass, 0);
+            RequestCellRemoval(cell, world);
+            RequestCellRemoval(Grid.CellLeft(cell), world);
+            RequestCellRemoval(Grid.CellRight(cell), world);
+            RequestCellRemoval(Grid.CellAbove(cell), world);
+            RequestCellRemoval(Grid.CellBelow(cell), world);
 
             string message = $"Requested removal of {mass:N0} kg of {element} at cell {cell} in world {world}.";
             Debug.LogWarning("[LiquidMassGuard] " + message);
@@ -84,11 +106,24 @@ namespace LiquidMassGuard
                 return;
             }
 
-            var notification = new Notification("Runaway liquid detected", NotificationType.BadMinor,
-                (notifications, data) => message + " The cell was changing rapidly. Click to view its location.",
+            var notification = new Notification("Runaway liquid detected", NotificationType.Bad,
+                (notifications, data) => message +
+                    " The cell was changing rapidly. Liquid in adjacent tiles was also requested for removal. Click to view its location.",
                 expires: false, custom_click_callback: data => Focus(world, position),
                 show_dismiss_button: true);
             NotificationManager.Instance.AddNotification(notification);
+        }
+
+        private void RequestCellRemoval(int cell, byte world)
+        {
+            if (!Grid.IsValidCellInWorld(cell, world) || requestedCells.Contains(cell))
+                return;
+            Element element = Grid.Element[cell];
+            float mass = Grid.Mass[cell];
+            if (element == null || !element.IsLiquid || mass <= 0f)
+                return;
+            requestedCells.Add(cell);
+            SimMessages.ConsumeMass(cell, element.id, mass, 0);
         }
 
         private static void Focus(int world, Vector3 position)
