@@ -1,6 +1,5 @@
 using System;
 using KSerialization;
-using OniModCommon;
 using UnityEngine;
 
 namespace SolarPanelAutoClearing
