@@ -97,6 +97,7 @@ jobs:
       RELEASE_SCRIPTS: ${{ github.event_name == 'release' && '.release-workflow/.github/scripts/release' || '.github/scripts/release' }}
     outputs:
       workshop_mods: ${{ steps.prepare.outputs.workshop_mods }}
+      published: ${{ steps.prepare.outputs.build }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -152,6 +153,22 @@ jobs:
           COMMIT: ${{ github.sha }}
           ONI_BUILD: ${{ steps.oni_build.outputs.build }}
         run: python3 .github/scripts/release/release.py publish
+
+  refresh-draft:
+    needs: release
+    if: github.event_name == 'workflow_dispatch' && needs.release.outputs.published == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Update rolling draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+        run: python3 .github/scripts/release/release.py draft
 
   workshop:
     needs: release

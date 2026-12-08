@@ -265,6 +265,31 @@ class ReleaseTests(unittest.TestCase):
         release.draft()
         self.assertTrue(any(call[:3] == ("gh", "release", "edit") for call in self.calls))
 
+    def test_draft_groups_mod_tests_without_releasing_test_only_changes(self):
+        self.git("tag", "v1.0.0")
+        self.releases = ["v1.0.0"]
+        self.assets["v1.0.0"] = ["Alpha-v1.zip", "Beta-v1.zip"]
+        tests = self.workspace / "tests/Alpha.Tests"
+        tests.mkdir(parents=True)
+        (tests / "test.txt").write_text("test\n")
+        self.git("add", "tests")
+        self.git("commit", "-qm", "Alpha tests")
+
+        release.draft()
+        draft = (self.workspace / "release-notes.md").read_text()
+        self.assertIn("### Alpha\n- Alpha tests", draft)
+        self.assertNotIn("### Other changes", draft)
+        release.prepare()
+        self.assertEqual(self.result()["build"], "false")
+
+        (self.workspace / "shared.txt").write_text("shared\n")
+        self.git("add", "shared.txt")
+        self.git("commit", "-qm", "Shared change")
+        release.draft()
+        draft = (self.workspace / "release-notes.md").read_text()
+        self.assertIn("### Alpha\n- Alpha tests", draft)
+        self.assertIn("### Other changes\n- Shared change", draft)
+
     def test_github_errors_do_not_expose_command_output(self):
         result = subprocess.CompletedProcess(["gh"], 1, stdout="private output",
                                              stderr="HTTP 403 private credential")

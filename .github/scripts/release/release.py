@@ -227,10 +227,16 @@ def draft():
     releases = release_list()
     previous = previous_releases(eligible_mods, releases) if eligible_mods else {}
     last_tag = latest_tag()
-    sections = [heading(mod, text) for mod in eligible_mods
-                if (text := changes(mod, "HEAD", previous.get(mod, ("", ""))[0]))]
+    sections = []
+    for mod in eligible_mods:
+        previous_tag = previous.get(mod, ("", ""))[0]
+        revision = f"{previous_tag}..HEAD" if previous_tag else "HEAD"
+        text = git_changes(revision, f"{mod}/", f"tests/{mod}.Tests/")
+        if text:
+            sections.append(heading(mod, text))
     revision = f"{last_tag}..HEAD" if last_tag else "HEAD"
-    other = git_changes(revision, ".", *(f":(exclude,top){mod}/" for mod in mods))
+    excluded = [path for mod in mods for path in (f"{mod}/", f"tests/{mod}.Tests/")]
+    other = git_changes(revision, ".", *(f":(exclude,top){path}" for path in excluded))
     if other:
         sections.append(heading("Other changes", other))
     repo = os.environ["REPOSITORY"]
