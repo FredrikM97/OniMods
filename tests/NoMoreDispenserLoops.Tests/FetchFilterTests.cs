@@ -29,6 +29,35 @@ public sealed class FetchFilterTests : RegistryTest
         Assert.False(DispenserFetchFilter.IsExcluded(fromStorage, buildingStorage));
     }
 
+    [Theory]
+    [InlineData(4)]
+    [InlineData(5)]
+    [InlineData(6)]
+    public void ConveyorLoaderPickupIsNotFiltered(int priority)
+    {
+        var scenario = new FetchScenario();
+        var loaderObject = new UnityEngine.GameObject();
+        var loader = new Storage
+        {
+            Id = 3,
+            gameObject = loaderObject,
+            masterPriority = new PrioritySetting { Value = priority }
+        };
+        loaderObject.Storage = loader;
+        loaderObject.Components[typeof(SolidConduitInbox)] = new SolidConduitInbox();
+        var loaderChore = new FetchChore { destination = loader };
+        var context = new Chore.Precondition.Context { chore = loaderChore, data = scenario.DropPile };
+        var contexts = new List<Chore.Precondition.Context> { new() { chore = loaderChore } };
+        Pickupable result = null;
+
+        Assert.False(DispenserFetchFilter.IsExcluded(scenario.DropPile, loader));
+        Assert.True(DispenserFindFetchTargetPatch.Prefix(loaderChore, Duplicant(), ref result));
+        DispenserFetchPreconditionPatch.Prefix(ref context);
+        Assert.Same(scenario.DropPile, context.data);
+        Assert.False(DispenserFetchFilter.FilterDeliveries(loaderChore, scenario.DropPile, contexts));
+        Assert.Single(contexts);
+    }
+
     [Fact]
     public void DropTileProtectionDoesNotBlockLowerPriorityStorage()
     {

@@ -15,7 +15,6 @@ namespace NoMoreDispenserLoops
             new POptions().RegisterOptions(this, typeof(DispenserOptions));
             DispenserOptions options = POptions.ReadSettings<DispenserOptions>() ?? new DispenserOptions();
             DispenserOptions.SeparateDispenserPriority = options.SeparatePriority;
-            options.OnOptionsChanged();
         }
     }
 }

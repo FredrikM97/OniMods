@@ -286,7 +286,6 @@ public sealed class Game
     public static Game Instance = new Game();
     public FetchManager fetchManager;
     public UserMenu userMenu = new();
-    public SolidConduitFlow solidConduitFlow = new();
 }
 public sealed class UserMenu
 {
@@ -323,6 +322,7 @@ public sealed class Storage : UnityEngine.Component
     }
     public int GetInstanceID() => Id;
 }
+public sealed class SolidConduitInbox { }
 public sealed class Pickupable
 {
     public int cachedCell;
