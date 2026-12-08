@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using PeterHan.PLib.UI;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.UI;
 
 namespace MachineRecipePriority
@@ -13,7 +14,7 @@ namespace MachineRecipePriority
         private int completedSubscription = -1;
         private GameObject content;
         private readonly List<string> displayedRecipes = new List<string>();
-        private bool displayedCustomized;
+        private RecipePriorityRow dragging;
 
         internal static void Register(DetailsScreen screen, List<DetailsScreen.SideScreenRef> sideScreens)
         {
@@ -78,6 +79,7 @@ namespace MachineRecipePriority
 
         private void Detach()
         {
+            dragging = null;
             if (target != null)
             {
                 if (ordersSubscription >= 0)
@@ -95,19 +97,17 @@ namespace MachineRecipePriority
 
         private void Refresh(bool force)
         {
-            if (target == null)
+            if (target == null || dragging != null)
                 return;
             RecipePriority priority = target.GetComponent<RecipePriority>();
             List<ComplexRecipe> recipes = priority.QueuedRecipes(target);
-            bool same = !force && displayedCustomized == priority.IsCustomized &&
-                displayedRecipes.Count == recipes.Count;
+            bool same = !force && displayedRecipes.Count == recipes.Count;
             for (int i = 0; same && i < recipes.Count; i++)
                 same = displayedRecipes[i] == recipes[i].id;
             if (same)
                 return;
 
             displayedRecipes.Clear();
-            displayedCustomized = priority.IsCustomized;
             var list = new PPanel("RecipePriorityList")
             {
                 Direction = PanelDirection.Vertical,
@@ -130,25 +130,21 @@ namespace MachineRecipePriority
                     TextStyle = PUITuning.Fonts.TextDarkStyle,
                     FlexSize = new Vector2(1, 0)
                 };
-                var up = new PButton("MoveUp")
-                {
-                    Text = "↑",
-                    ToolTip = ModStrings.UI.UP,
-                    OnClick = _ => Move(id, -1)
-                }.SetKleiBlueStyle();
-                var down = new PButton("MoveDown")
-                {
-                    Text = "↓",
-                    ToolTip = ModStrings.UI.DOWN,
-                    OnClick = _ => Move(id, 1)
-                }.SetKleiBlueStyle();
                 list.AddChild(new PPanel("RecipePriorityRow")
                 {
                     Direction = PanelDirection.Horizontal,
                     Alignment = TextAnchor.MiddleLeft,
-                    Spacing = 3,
                     FlexSize = new Vector2(1, 0)
-                }.AddChild(label).AddChild(up).AddChild(down));
+                }.AddChild(label).AddOnRealize(go =>
+                {
+                    Image background = go.AddComponent<Image>();
+                    background.color = Color.clear;
+                    RecipePriorityRow row = go.AddComponent<RecipePriorityRow>();
+                    row.Initialize(this, id, background);
+                    LayoutElement layout = go.AddComponent<LayoutElement>();
+                    layout.minHeight = 28;
+                    layout.layoutPriority = 2;
+                }));
             }
 
             var panel = new PPanel("RecipePriorityContent")
@@ -159,15 +155,12 @@ namespace MachineRecipePriority
                 Spacing = 4,
                 FlexSize = new Vector2(1, 0)
             };
-            if (recipes.Count == 0 || !priority.IsCustomized)
+            panel.AddChild(new PLabel("RecipePriorityHint")
             {
-                panel.AddChild(new PLabel("RecipePriorityHint")
-                {
-                    Text = recipes.Count == 0 ? ModStrings.UI.EMPTY : ModStrings.UI.DEFAULT,
-                    TextStyle = PUITuning.Fonts.TextDarkStyle,
-                    FlexSize = new Vector2(1, 0)
-                });
-            }
+                Text = recipes.Count == 0 ? ModStrings.UI.EMPTY : ModStrings.UI.HINT,
+                TextStyle = PUITuning.Fonts.TextDarkStyle,
+                FlexSize = new Vector2(1, 0)
+            });
             if (recipes.Count > 0)
             {
                 panel.AddChild(new PScrollPane("RecipePriorityScroll")
@@ -200,12 +193,129 @@ namespace MachineRecipePriority
             }
         }
 
-        private void Move(string id, int direction)
+        internal bool BeginDrag(RecipePriorityRow row)
         {
-            if (target == null)
+            if (target == null || dragging != null)
+                return false;
+            dragging = row;
+            return true;
+        }
+
+        internal void EndDrag(RecipePriorityRow row, string id, int destinationIndex)
+        {
+            if (dragging != row)
                 return;
-            target.GetComponent<RecipePriority>().Move(target, id, direction);
+            dragging = null;
+            if (target != null)
+            {
+                RecipePriority priority = target.GetComponent<RecipePriority>();
+                List<ComplexRecipe> current = priority.QueuedRecipes(target);
+                bool unchanged = current.Count == displayedRecipes.Count;
+                for (int i = 0; unchanged && i < current.Count; i++)
+                    unchanged = current[i].id == displayedRecipes[i];
+                if (unchanged)
+                {
+                    priority.Move(target, id, destinationIndex);
+                    displayedRecipes.Clear();
+                    foreach (ComplexRecipe recipe in priority.QueuedRecipes(target))
+                        displayedRecipes.Add(recipe.id);
+                    return;
+                }
+            }
             Refresh(true);
+        }
+    }
+
+    internal sealed class RecipePriorityRow : MonoBehaviour, IBeginDragHandler, IDragHandler, IEndDragHandler
+    {
+        private const float ScrollEdge = 30f;
+        private const float ScrollSpeed = 180f;
+        private PrioritySideScreen screen;
+        private string recipeId;
+        private Image background;
+        private RectTransform list;
+        private ScrollRect scroll;
+        private Vector2 pointer;
+        private Camera eventCamera;
+        private bool active;
+
+        internal void Initialize(PrioritySideScreen owner, string id, Image image)
+        {
+            screen = owner;
+            recipeId = id;
+            background = image;
+        }
+
+        public void OnBeginDrag(PointerEventData eventData)
+        {
+            if (eventData.button != PointerEventData.InputButton.Left || !screen.BeginDrag(this))
+                return;
+            active = true;
+            list = (RectTransform)transform.parent;
+            scroll = GetComponentInParent<ScrollRect>();
+            if (scroll == null || scroll.viewport == null)
+                throw new InvalidOperationException("[MachineRecipePriority] Recipe row has no scroll viewport.");
+            background.color = new Color(0.15f, 0.4f, 0.65f, 0.22f);
+            UpdatePointer(eventData);
+        }
+
+        public void OnDrag(PointerEventData eventData)
+        {
+            if (active)
+                UpdatePointer(eventData);
+        }
+
+        public void OnEndDrag(PointerEventData eventData)
+        {
+            if (!active)
+                return;
+            active = false;
+            background.color = Color.clear;
+            screen.EndDrag(this, recipeId, transform.GetSiblingIndex());
+        }
+
+        private void UpdatePointer(PointerEventData eventData)
+        {
+            pointer = eventData.position;
+            eventCamera = eventData.pressEventCamera;
+            Reposition();
+        }
+
+        private void Update()
+        {
+            if (!active || scroll == null ||
+                !RectTransformUtility.ScreenPointToLocalPointInRectangle(scroll.viewport, pointer, eventCamera, out Vector2 position))
+                return;
+            Rect bounds = scroll.viewport.rect;
+            float direction = position.y > bounds.yMax - ScrollEdge ? 1f :
+                position.y < bounds.yMin + ScrollEdge ? -1f : 0f;
+            float range = list.rect.height - bounds.height;
+            if (direction == 0f || range <= 0f)
+                return;
+            float previous = scroll.verticalNormalizedPosition;
+            scroll.verticalNormalizedPosition = Mathf.Clamp01(previous + direction * ScrollSpeed * Time.unscaledDeltaTime / range);
+            if (previous != scroll.verticalNormalizedPosition)
+                Reposition();
+        }
+
+        private void Reposition()
+        {
+            if (!RectTransformUtility.ScreenPointToLocalPointInRectangle(list, pointer, eventCamera, out Vector2 position))
+                return;
+            int index = 0;
+            foreach (Transform child in list)
+            {
+                if (child == transform)
+                    continue;
+                RectTransform rect = (RectTransform)child;
+                float center = list.InverseTransformPoint(rect.TransformPoint(rect.rect.center)).y;
+                if (position.y < center)
+                    index++;
+            }
+            if (index == transform.GetSiblingIndex())
+                return;
+            transform.SetSiblingIndex(index);
+            LayoutRebuilder.ForceRebuildLayoutImmediate(list);
         }
     }
 }

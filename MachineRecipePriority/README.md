@@ -1,7 +1,7 @@
 # Machine Recipe Priority
 
 Choose which queued recipes a machine crafts first. Select a machine and use
-the up and down buttons in its Recipe Priority panel to reorder its recipes.
+the Recipe Priority panel to drag its recipes into order, highest priority first.
 The first recipe with available ingredients is crafted next; an ongoing job
 finishes normally. Recipe priorities are saved per machine and copied with
 the machine's settings.

@@ -44,12 +44,11 @@ namespace MachineRecipePriority
             return result;
         }
 
-        internal void Move(ComplexFabricator fabricator, string recipeId, int direction)
+        internal void Move(ComplexFabricator fabricator, string recipeId, int destinationIndex)
         {
             List<ComplexRecipe> queued = QueuedRecipes(fabricator);
             int index = queued.FindIndex(recipe => recipe.id == recipeId);
-            int other = index + direction;
-            if (index < 0 || other < 0 || other >= queued.Count)
+            if (index < 0 || destinationIndex < 0 || destinationIndex >= queued.Count || index == destinationIndex)
                 return;
 
             foreach (ComplexRecipe recipe in queued)
@@ -57,11 +56,15 @@ namespace MachineRecipePriority
                 if (!order.Contains(recipe.id))
                     order.Add(recipe.id);
             }
-            int first = order.IndexOf(queued[index].id);
-            int second = order.IndexOf(queued[other].id);
-            string item = order[first];
-            order[first] = order[second];
-            order[second] = item;
+
+            var slots = new List<int>(queued.Count);
+            foreach (ComplexRecipe recipe in queued)
+                slots.Add(order.IndexOf(recipe.id));
+            ComplexRecipe moved = queued[index];
+            queued.RemoveAt(index);
+            queued.Insert(destinationIndex, moved);
+            for (int i = 0; i < slots.Count; i++)
+                order[slots[i]] = queued[i].id;
             fabricator.SetQueueDirty();
         }
 

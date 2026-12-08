@@ -1,0 +1,76 @@
+using MachineRecipePriority;
+using UnityEngine;
+
+public sealed class RecipePriorityTests
+{
+    [Theory]
+    [InlineData("D", 0, "D,A,B,C")]
+    [InlineData("A", 3, "B,C,D,A")]
+    [InlineData("B", 2, "A,C,B,D")]
+    public void DragMovesRecipeToRequestedPosition(string recipe, int destination, string expected)
+    {
+        (RecipePriority priority, ComplexFabricator fabricator) = Create("A", "B", "C", "D");
+
+        priority.Move(fabricator, recipe, destination);
+
+        Assert.Equal(expected.Split(','), Ordered(priority, fabricator));
+        Assert.Equal(1, fabricator.DirtyCount);
+        Assert.True(priority.IsCustomized);
+    }
+
+    [Fact]
+    public void DraggingWithoutChangingPositionLeavesVanillaOrderEnabled()
+    {
+        (RecipePriority priority, ComplexFabricator fabricator) = Create("A", "B", "C");
+
+        priority.Move(fabricator, "B", 1);
+        priority.Move(fabricator, "missing", 0);
+        priority.Move(fabricator, "A", 3);
+
+        Assert.False(priority.IsCustomized);
+        Assert.Equal(0, fabricator.DirtyCount);
+    }
+
+    [Fact]
+    public void MovingQueuedRecipesPreservesPositionsOfTemporarilyUnqueuedRecipes()
+    {
+        (RecipePriority priority, ComplexFabricator fabricator) = Create("A", "B", "C", "D");
+        priority.Move(fabricator, "D", 0);
+        fabricator.Queued.Remove("B");
+
+        priority.Move(fabricator, "C", 0);
+
+        Assert.Equal(new[] { "C", "D", "A" }, Ordered(priority, fabricator));
+        fabricator.Queued.Add("B");
+        Assert.Equal(new[] { "C", "D", "B", "A" }, Ordered(priority, fabricator));
+    }
+
+    [Fact]
+    public void NewQueuedRecipeCanBeDraggedAheadOfPreviouslyRankedRecipes()
+    {
+        (RecipePriority priority, ComplexFabricator fabricator) = Create("A", "B", "C");
+        fabricator.Queued.Remove("C");
+        priority.Move(fabricator, "B", 0);
+        fabricator.Queued.Add("C");
+
+        priority.Move(fabricator, "C", 0);
+
+        Assert.Equal(new[] { "C", "B", "A" }, Ordered(priority, fabricator));
+    }
+
+    private static (RecipePriority, ComplexFabricator) Create(params string[] ids)
+    {
+        var go = new GameObject();
+        RecipePriority priority = go.AddComponent<RecipePriority>();
+        ComplexFabricator fabricator = go.AddComponent<ComplexFabricator>();
+        foreach (string id in ids)
+        {
+            fabricator.Recipes.Add(new ComplexRecipe { id = id });
+            fabricator.Queued.Add(id);
+        }
+        return (priority, fabricator);
+    }
+
+    private static string[] Ordered(RecipePriority priority, ComplexFabricator fabricator) =>
+        priority.QueuedRecipes(fabricator).Select(recipe => recipe.id).ToArray();
+}
