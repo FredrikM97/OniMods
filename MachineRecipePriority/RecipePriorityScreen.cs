@@ -31,7 +31,7 @@ namespace MachineRecipePriority
             {
                 originalOrder.Add(entry, originalOrder.Count);
                 slots.Add(entry.transform.GetSiblingIndex());
-                entry.AddOrGet<RecipePriorityRow>().Initialize(this, entries.Count > 1);
+                entry.AddOrGet<RecipePriorityRow>().Initialize(this);
             }
             slots.Sort();
             RefreshOrder();
@@ -139,71 +139,29 @@ namespace MachineRecipePriority
         }
     }
 
-    internal sealed class RecipePriorityRow : MonoBehaviour, IBeginDragHandler, IDragHandler, IEndDragHandler,
-        IPointerEnterHandler, IPointerExitHandler
+    internal sealed class RecipePriorityRow : MonoBehaviour, IBeginDragHandler, IDragHandler, IEndDragHandler
     {
         private const float ScrollEdge = 30f;
         private const float ScrollSpeed = 180f;
-        private static readonly Color HoverColor = new Color(0.15f, 0.55f, 0.95f, 0.1f);
-        private static readonly Color DragColor = new Color(0.15f, 0.55f, 0.95f, 0.3f);
         private RecipePriorityScreen screen;
         private ScrollRect scroll;
         private RectTransform viewport;
-        private Image highlight;
         private RectTransform preview;
         private RectTransform previewCanvas;
         private CanvasGroup rowVisibility;
         private float originalAlpha;
-        private Vector2 previewOffset;
         private Vector2 pointer;
         private Camera eventCamera;
-        private bool canDrag;
-        private bool hovered;
         private bool active;
-        private bool visualDirty;
         private bool originalHidden;
 
-        internal void Initialize(RecipePriorityScreen owner, bool draggable)
+        internal void Initialize(RecipePriorityScreen owner)
         {
             RemoveDragPreview();
             active = false;
-            hovered = false;
-            canDrag = draggable;
             screen = owner;
             scroll = GetComponentInParent<ScrollRect>();
             viewport = scroll == null ? null : scroll.viewport ?? (RectTransform)scroll.transform;
-            if (highlight == null)
-                CreateDragIndicator();
-            highlight.color = Color.clear;
-            visualDirty = false;
-        }
-
-        private void CreateDragIndicator()
-        {
-            var overlay = new GameObject("RecipePriorityDragIndicator", typeof(RectTransform),
-                typeof(CanvasRenderer), typeof(Image), typeof(LayoutElement));
-            RectTransform rect = (RectTransform)overlay.transform;
-            rect.SetParent(transform, false);
-            rect.anchorMin = Vector2.zero;
-            rect.anchorMax = Vector2.one;
-            rect.offsetMin = Vector2.zero;
-            rect.offsetMax = Vector2.zero;
-            overlay.GetComponent<LayoutElement>().ignoreLayout = true;
-            highlight = overlay.GetComponent<Image>();
-            highlight.raycastTarget = false;
-            highlight.color = Color.clear;
-        }
-
-        public void OnPointerEnter(PointerEventData eventData)
-        {
-            hovered = true;
-            visualDirty = true;
-        }
-
-        public void OnPointerExit(PointerEventData eventData)
-        {
-            hovered = false;
-            visualDirty = true;
         }
 
         public void OnBeginDrag(PointerEventData eventData)
@@ -217,7 +175,6 @@ namespace MachineRecipePriority
             if (!screen.BeginDrag(this))
                 return;
             active = true;
-            visualDirty = true;
             eventData.eligibleForClick = false;
             if (scroll != null)
                 scroll.StopMovement();
@@ -257,41 +214,20 @@ namespace MachineRecipePriority
             preview.SetAsLastSibling();
             preview.anchorMin = new Vector2(0.5f, 0.5f);
             preview.anchorMax = preview.anchorMin;
-            preview.pivot = source.pivot;
+            preview.pivot = new Vector2(0.5f, 0.5f);
             preview.sizeDelta = source.rect.size;
-            preview.localPosition = canvasRect.InverseTransformPoint(source.position);
+            preview.localPosition = localPointer;
             Vector3 sourceScale = source.lossyScale;
             Vector3 canvasScale = canvasRect.lossyScale;
             preview.localScale = new Vector3(sourceScale.x / canvasScale.x, sourceScale.y / canvasScale.y, 1f) * 1.04f;
-            previewOffset = (Vector2)preview.localPosition - localPointer;
             CanvasGroup group = container.GetComponent<CanvasGroup>();
             group.alpha = 1f;
             group.interactable = false;
             group.blocksRaycasts = false;
 
-            var shadow = new GameObject("Shadow", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
-            RectTransform shadowRect = (RectTransform)shadow.transform;
-            shadowRect.SetParent(preview, false);
-            shadowRect.anchorMin = Vector2.zero;
-            shadowRect.anchorMax = Vector2.one;
-            shadowRect.offsetMin = new Vector2(4f, -4f);
-            shadowRect.offsetMax = new Vector2(4f, -4f);
-            Image shadowImage = shadow.GetComponent<Image>();
-            shadowImage.color = new Color(0f, 0f, 0f, 0.35f);
-            shadowImage.raycastTarget = false;
-
-            var background = new GameObject("Background", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
-            RectTransform backgroundRect = (RectTransform)background.transform;
-            backgroundRect.SetParent(preview, false);
-            backgroundRect.anchorMin = Vector2.zero;
-            backgroundRect.anchorMax = Vector2.one;
-            backgroundRect.offsetMin = Vector2.zero;
-            backgroundRect.offsetMax = Vector2.zero;
-            Image backgroundImage = background.GetComponent<Image>();
-            backgroundImage.color = new Color(0.08f, 0.12f, 0.17f, 1f);
-            backgroundImage.raycastTarget = false;
-
             GameObject copy = Instantiate(gameObject, preview, false);
+            Graphic[] sourceGraphics = GetComponentsInChildren<Graphic>(true);
+            Graphic[] copyGraphics = copy.GetComponentsInChildren<Graphic>(true);
             foreach (Behaviour component in copy.GetComponentsInChildren<Behaviour>(true))
             {
                 if (component is Graphic graphic)
@@ -306,6 +242,66 @@ namespace MachineRecipePriority
             copyRect.offsetMax = Vector2.zero;
             copyRect.localScale = Vector3.one;
             container.SetActive(true);
+            for (int i = 0; i < sourceGraphics.Length; i++)
+            {
+                copyGraphics[i].color = sourceGraphics[i].color;
+                copyGraphics[i].canvasRenderer.SetColor(sourceGraphics[i].canvasRenderer.GetColor());
+                if (sourceGraphics[i] is Image sourceImage && copyGraphics[i] is Image copyImage)
+                {
+                    copyImage.sprite = sourceImage.sprite;
+                    copyImage.overrideSprite = sourceImage.overrideSprite;
+                }
+            }
+            KToggle toggle = copy.GetComponent<KToggle>();
+            Image recipeBorder = toggle == null ? null : toggle.bgImage ?? toggle.targetGraphic as Image;
+            if (recipeBorder == null)
+                Debug.LogWarning("[MachineRecipePriority] Could not find the recipe border for the drag preview.");
+            else
+                AddOpaqueInterior(recipeBorder);
+            HierarchyReferences references = copy.GetComponent<HierarchyReferences>();
+            if (references != null && references.HasReference("QueueBoxButton"))
+            {
+                KButton queue = references.TryGetReference<KButton>("QueueBoxButton");
+                if (queue == null || queue.bgImage == null)
+                    Debug.LogWarning("[MachineRecipePriority] Could not find the queue border for the drag preview.");
+                else if (queue.bgImage != recipeBorder)
+                    AddOpaqueInterior(queue.bgImage);
+            }
+        }
+
+        private static void AddOpaqueInterior(Image border)
+        {
+            RectTransform borderRect = border.rectTransform;
+            var holder = new GameObject("OpaqueInteriorBounds", typeof(RectTransform), typeof(LayoutElement));
+            RectTransform holderRect = (RectTransform)holder.transform;
+            holderRect.SetParent(borderRect.parent, false);
+            holderRect.SetSiblingIndex(borderRect.GetSiblingIndex());
+            holderRect.anchorMin = borderRect.anchorMin;
+            holderRect.anchorMax = borderRect.anchorMax;
+            holderRect.pivot = borderRect.pivot;
+            holderRect.anchoredPosition3D = borderRect.anchoredPosition3D;
+            holderRect.sizeDelta = borderRect.sizeDelta;
+            holderRect.localRotation = borderRect.localRotation;
+            holderRect.localScale = borderRect.localScale;
+            holder.GetComponent<LayoutElement>().ignoreLayout = true;
+
+            var fill = new GameObject("OpaqueInterior", typeof(RectTransform), typeof(CanvasRenderer),
+                typeof(Image));
+            RectTransform rect = (RectTransform)fill.transform;
+            rect.SetParent(holderRect, false);
+            rect.anchorMin = Vector2.zero;
+            rect.anchorMax = Vector2.one;
+            Sprite sprite = border.overrideSprite != null ? border.overrideSprite : border.sprite;
+            Vector4 inset = sprite != null && (border.type == Image.Type.Sliced || border.type == Image.Type.Tiled)
+                ? sprite.border / (border.pixelsPerUnit * border.pixelsPerUnitMultiplier) : Vector4.zero;
+            Rect bounds = borderRect.rect;
+            rect.offsetMin = new Vector2(Mathf.Min(Mathf.Max(2f, inset.x), bounds.width * 0.5f),
+                Mathf.Min(Mathf.Max(2f, inset.y), bounds.height * 0.5f));
+            rect.offsetMax = new Vector2(-Mathf.Min(Mathf.Max(2f, inset.z), bounds.width * 0.5f),
+                -Mathf.Min(Mathf.Max(2f, inset.w), bounds.height * 0.5f));
+            Image image = fill.GetComponent<Image>();
+            image.color = Color.white;
+            image.raycastTarget = false;
         }
 
         private void RemoveDragPreview()
@@ -341,7 +337,6 @@ namespace MachineRecipePriority
                 return;
             }
             active = false;
-            visualDirty = true;
             RemoveDragPreview();
             screen.EndDrag(this, true);
         }
@@ -354,10 +349,6 @@ namespace MachineRecipePriority
                 RemoveDragPreview();
                 screen.EndDrag(this, false);
             }
-            hovered = false;
-            if (highlight != null)
-                highlight.color = Color.clear;
-            visualDirty = false;
         }
 
         private void UpdatePointer(PointerEventData eventData)
@@ -369,25 +360,12 @@ namespace MachineRecipePriority
 
         private void Update()
         {
-            if (!active && !visualDirty)
+            if (!active)
                 return;
-            if (visualDirty)
-            {
-                Color color = active ? DragColor : canDrag && hovered ? HoverColor : Color.clear;
-                float blend = Mathf.Clamp01(Time.unscaledDeltaTime * 12f);
-                highlight.color = Color.Lerp(highlight.color, color, blend);
-                if (highlight.color == color)
-                {
-                    highlight.color = color;
-                    visualDirty = false;
-                }
-            }
             if (active && preview != null &&
                 RectTransformUtility.ScreenPointToLocalPointInRectangle(previewCanvas, pointer, eventCamera, out Vector2 previewPointer))
             {
-                Vector2 destination = previewPointer + previewOffset;
-                preview.localPosition = Vector2.Lerp(preview.localPosition, destination,
-                    Mathf.Clamp01(Time.unscaledDeltaTime * 24f));
+                preview.localPosition = previewPointer;
             }
             if (!active || viewport == null ||
                 !RectTransformUtility.ScreenPointToLocalPointInRectangle(viewport, pointer, eventCamera, out Vector2 position))
