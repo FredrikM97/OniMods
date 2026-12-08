@@ -1,0 +1,3 @@
+title: "Auto Filling Critter Dropoffs"
+description: "Automatically wrangle loose critters to fill critter drop-offs without taking them from rooms that already accept their type."
+staticID: "AutoFillingCritterDropoffs"

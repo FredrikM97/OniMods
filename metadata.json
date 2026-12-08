@@ -13,6 +13,7 @@
     "BuildingAutoClearing": "",
     "AutoPrinterceptor": "",
     "MachineRecipePriority": "",
-    "LiquidMassGuard": ""
+    "LiquidMassGuard": "",
+    "AutoFillingCritterDropoffs": ""
   }
 }
