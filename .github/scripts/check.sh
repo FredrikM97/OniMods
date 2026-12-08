@@ -26,13 +26,25 @@ projects=(
     "$root"/scripts/OniBuildInfo/OniBuildInfo.csproj
     "$root"/tests/*/*.csproj
 )
-if [[ ${1:-} != "--without-game" ]]; then
+if [[ ${1:-} == "--without-game" ]]; then
+    for project in "${projects[@]}"; do
+        echo "Checking formatting: ${project#"$root"/}"
+        dotnet format "$project" --verify-no-changes
+    done
+else
     projects+=("$root"/*/*.csproj)
+    solution_projects=$(dotnet sln "$root/ONIMods.sln" list)
+    solution_projects=${solution_projects//\\//}
+    for project in "${projects[@]}"; do
+        relative_project=${project#"$root"/}
+        if ! grep -Fxq -- "$relative_project" <<< "$solution_projects"; then
+            echo "Project is missing from ONIMods.sln: $relative_project" >&2
+            exit 1
+        fi
+    done
+    echo "Checking solution formatting..."
+    dotnet format "$root/ONIMods.sln" --verify-no-changes
 fi
-for project in "${projects[@]}"; do
-    echo "Checking formatting: ${project#"$root"/}"
-    dotnet format "$project" --verify-no-changes
-done
 
 test_projects=("$root"/tests/*/*.csproj)
 for project in "${test_projects[@]}"; do
