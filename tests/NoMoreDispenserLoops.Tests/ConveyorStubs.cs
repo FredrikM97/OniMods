@@ -3,6 +3,7 @@ namespace NoMoreDispenserLoops
     internal static class DispenserOptions
     {
         internal static bool PreventConveyorLoops;
+        internal static bool SeparateDispenserPriority;
     }
 }
 

@@ -13,7 +13,9 @@ namespace NoMoreDispenserLoops
             base.OnLoad(harmony);
             PUtil.InitLibrary(false);
             new POptions().RegisterOptions(this, typeof(DispenserOptions));
-            (POptions.ReadSettings<DispenserOptions>() ?? new DispenserOptions()).OnOptionsChanged();
+            DispenserOptions options = POptions.ReadSettings<DispenserOptions>() ?? new DispenserOptions();
+            DispenserOptions.SeparateDispenserPriority = options.SeparatePriority;
+            options.OnOptionsChanged();
         }
     }
 }

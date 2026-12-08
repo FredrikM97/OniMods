@@ -9,6 +9,10 @@ Other storage can still collect them.
 
 Dispensers only collect stored items from lower-priority storage.
 
+**Dispensing** has its own duplicant priority, separate from **Storing** by
+default. Disable **Separate dispenser priority** in mod settings to use Storing
+instead; changing this setting requires a restart.
+
 The optional **Prevent conveyor chute loops** mod setting also blocks conveyor
 loaders from collecting debris on protected tiles when their rails can reach a
 chute that drops onto the same tile. If the rails branch, the loader is blocked

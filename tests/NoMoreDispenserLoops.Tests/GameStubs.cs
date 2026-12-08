@@ -32,7 +32,12 @@ namespace HarmonyLib
     {
         public HarmonyPatch() { }
         public HarmonyPatch(Type type, string name) { }
+        public HarmonyPatch(Type type, MethodType methodType) { }
+        public HarmonyPatch(Type type, string name, Type[] arguments, ArgumentType[] variations) { }
     }
+
+    internal enum MethodType { Constructor }
+    internal enum ArgumentType { Normal, Out }
 
     internal static class AccessTools
     {
@@ -151,7 +156,7 @@ public class KMonoBehaviour : UnityEngine.Component
 }
 public enum GameHashes { Rotated = -1643076535 }
 public struct CellOffset { public int Value; }
-public sealed class ObjectDispenser { public CellOffset dropOffset; }
+public sealed class ObjectDispenser : KMonoBehaviour { public CellOffset dropOffset; }
 public sealed class TreeFilterable
 {
     public HashSet<int> AcceptedTags = new() { 0 };
@@ -324,11 +329,103 @@ public sealed class Pickupable
     public Storage storage;
     public bool Allowed = true;
     public KPrefabID KPrefabID = new();
+    public bool isChoreAllowedToPickup(ChoreType choreType) => true;
+}
+public sealed class FilteredStorage { }
+public sealed class ChoreGroup
+{
+    public string Id;
+    public object attribute;
+    public string sprite;
+    public int DefaultPersonalPriority;
+    public List<ChoreType> choreTypes = new();
+    public ChoreGroup(string id, string name, object attribute, string sprite, int priority)
+    {
+        Id = id;
+        this.attribute = attribute;
+        this.sprite = sprite;
+        DefaultPersonalPriority = priority;
+    }
+}
+public sealed class ChoreType
+{
+    public HashSet<int> interruptExclusion = new();
+    public int priority;
+    public int explicitPriority;
+    public int interruptPriority;
+    public string reportName;
+    public ChoreType() { }
+    public ChoreType(string id, Database.ChoreTypes parent, string[] groups, string urge,
+        string name, string status, string tooltip, IEnumerable<int> exclusion, int priority, int explicitPriority)
+    {
+        interruptExclusion = new HashSet<int>(exclusion);
+        this.priority = priority;
+        this.explicitPriority = explicitPriority;
+        parent.Add(this);
+        Db.Get().ChoreGroups.AddToGroup(groups[0], this);
+    }
+}
+public sealed class Db
+{
+    private static readonly Db instance = new();
+    public Database.ChoreTypes ChoreTypes = new();
+    public Database.ChoreGroups ChoreGroups = new();
+    public static Db Get() => instance;
+}
+namespace Database
+{
+    public sealed class ChoreTypes
+    {
+        public ChoreType StorageFetch = new();
+        public readonly List<ChoreType> resources = new();
+        public void Add(ChoreType chore) => resources.Add(chore);
+    }
+    public sealed class ChoreGroups
+    {
+        public ChoreGroup Storage = new("Storage", "Storing", new object(), "icon", 1);
+        public readonly List<ChoreGroup> resources = new();
+        public ChoreGroups() => resources.Add(Storage);
+        public void Add(ChoreGroup group) => resources.Add(group);
+        public void AddToGroup(string id, ChoreType chore) =>
+            resources.Find(group => group.Id == id).choreTypes.Add(chore);
+    }
+}
+namespace Klei.AI
+{
+    public sealed class Trait { }
+    public sealed class Traits
+    {
+        public Trait StorageDisablingTrait;
+        public bool IsChoreGroupDisabled(ChoreGroup group, out Trait disablingTrait)
+        {
+            disablingTrait = group == Db.Get().ChoreGroups.Storage ? StorageDisablingTrait : null;
+            return disablingTrait != null;
+        }
+    }
+}
+public static class Strings
+{
+    public static void Add(params string[] value) { }
+}
+namespace STRINGS.DUPLICANTS.CHORES
+{
+    public static class STORAGEFETCH
+    {
+        public const string NAME = "Store";
+        public const string STATUS = "Storing";
+        public const string TOOLTIP = "Store materials";
+    }
 }
 public sealed class ChoreConsumerState
 {
     public object resume;
     public bool hasSolidTransferArm;
+}
+public sealed class ChoreConsumer
+{
+    public bool TraitsAllowStorage = true;
+    public bool IsPermittedOrEnabled(ChoreType type, Chore chore) => true;
+    public bool IsPermittedByTraits(ChoreGroup group) => TraitsAllowStorage;
 }
 public class Chore
 {
