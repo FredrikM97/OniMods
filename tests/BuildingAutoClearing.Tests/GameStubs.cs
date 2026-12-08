@@ -45,7 +45,11 @@ public abstract class KMonoBehaviour
     protected bool isSpawned;
     public T GetComponent<T>() where T : class => gameObject.GetComponent<T>();
     protected void Subscribe(int hash, Action<object> callback) => callbacks[hash] = callback;
-    public void Trigger(GameHashes hash, object data = null) => callbacks[(int)hash](data);
+    public void Trigger(GameHashes hash, object data = null)
+    {
+        if (callbacks.TryGetValue((int)hash, out Action<object> callback))
+            callback(data);
+    }
     protected virtual void OnPrefabInit() { }
     protected virtual void OnSpawn() { }
     protected virtual void OnCleanUp() { }

@@ -13,7 +13,6 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="../../BuildingAutoClearing/AutoClear.cs" Link="Production/AutoClear.cs" />
-    <Compile Include="../../BuildingAutoClearing/ModStrings.cs" Link="Production/ModStrings.cs" />
     <Compile Include="../../BuildingAutoClearing/NaturalTileDigging.cs" Link="Production/BuildingNaturalTileDigging.cs" />
     <Compile Include="../../SolarPanelAutoClearing/NaturalTileDigging.cs" Link="Production/SolarNaturalTileDigging.cs" />
     <Compile Include="../../SolarPanelAutoClearing/AutoDig.cs" Link="Production/SolarAutoDig.cs" />

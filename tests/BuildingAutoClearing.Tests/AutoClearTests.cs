@@ -17,18 +17,20 @@ public sealed class AutoClearTests
     }
 
     [Fact]
-    public void EnablingClearsOnlyExactOccupiedCellsInTheBuildingsWorld()
+    public void SpawnClearsOnlyExactOccupiedCellsInTheBuildingsWorldWithoutAButton()
     {
         AutoClear clearing = Create(11, new[] { 11, 13, 21, -1, 100 },
-            new Extents { x = 1, y = 1, width = 3, height = 2 });
+            new Extents { x = 1, y = 1, width = 3, height = 2 }, spawn: false);
         foreach (int cell in new[] { 1, 11, 12, 13, 21, 22, 31 })
             Grid.Solid[cell] = true;
         Grid.WorldIdx[21] = 1;
         Assert.Empty(Orders());
         Assert.Equal(0, GameScenePartitioner.Instance.WatcherCount);
 
-        Toggle(clearing);
+        clearing.TestSpawn();
+        clearing.Trigger(GameHashes.RefreshUserMenu);
 
+        Assert.Empty(Game.Instance.userMenu.Buttons);
         Assert.Equal(new[] { 11, 13 }, Orders());
         Assert.All(Orders(), cell =>
         {
@@ -39,30 +41,26 @@ public sealed class AutoClearTests
     }
 
     [Fact]
-    public void TerrainChangesAreWatchedUntilDisabledOrDestroyedWithoutRemovingExistingOrders()
+    public void TerrainChangesAreWatchedUntilDestroyedWithoutRemovingExistingOrders()
     {
         AutoClear clearing = Create(11, new[] { 11, 12 }, new Extents { x = 1, y = 1, width = 2, height = 1 });
-        Toggle(clearing);
         GameScenePartitioner.Instance.ChangeSolid(11);
         GameScheduler.Instance.Advance(0.2f);
         Assert.Equal(new[] { 11 }, Orders());
 
-        Toggle(clearing);
-        Assert.Equal(0, GameScenePartitioner.Instance.WatcherCount);
         GameScenePartitioner.Instance.ChangeSolid(12);
-        Assert.Equal(new[] { 11 }, Orders());
-
-        Toggle(clearing);
+        GameScheduler.Instance.Advance(0.2f);
         Assert.Equal(new[] { 11, 12 }, Orders());
         clearing.TestCleanUp();
         Assert.Equal(0, GameScenePartitioner.Instance.WatcherCount);
+        GameScenePartitioner.Instance.ChangeSolid(11);
+        Assert.Equal(0, GameScheduler.Instance.PendingCount);
     }
 
     [Fact]
     public void RotationReplacesTheWatcherAndUsesTheNewOccupiedCells()
     {
         AutoClear clearing = Create(11, new[] { 11, 12 }, new Extents { x = 1, y = 1, width = 2, height = 1 });
-        Toggle(clearing);
         GameScenePartitioner.Instance.ChangeSolid(12);
         Assert.Equal(1, GameScheduler.Instance.PendingCount);
         Building building = clearing.GetComponent<Building>();
@@ -89,7 +87,8 @@ public sealed class AutoClearTests
             Create(11, new[] { 11, 12, 13 }, new Extents { x = 1, y = 1, width = 3, height = 1 });
         int[] cells = solar ? new[] { 21, 22, 23 } : new[] { 11, 12, 13 };
         Prioritizable priority = clearing.GetComponent<Prioritizable>();
-        Toggle(clearing);
+        if (solar)
+            Toggle(clearing);
         Assert.Equal(1, priority.ReadCount);
         priority.Priority = new PrioritySetting { Value = 9 };
         foreach (int cell in cells)
@@ -117,7 +116,6 @@ public sealed class AutoClearTests
     }
 
     [Theory]
-    [InlineData(false, false)]
     [InlineData(false, true)]
     [InlineData(true, false)]
     [InlineData(true, true)]
@@ -125,7 +123,8 @@ public sealed class AutoClearTests
     {
         KMonoBehaviour clearing = solar ? CreateSolar() :
             Create(11, new[] { 11 }, new Extents { x = 1, y = 1, width = 1, height = 1 });
-        Toggle(clearing);
+        if (solar)
+            Toggle(clearing);
         GameScenePartitioner.Instance.ChangeSolid(solar ? 24 : 11);
         Assert.Equal(1, GameScheduler.Instance.PendingCount);
 
@@ -142,18 +141,14 @@ public sealed class AutoClearTests
     }
 
     [Fact]
-    public void CopyingEnabledSettingsBeforeSpawnStartsExactlyOneWatcher()
+    public void EveryBuildingStartsItsOwnWatcherOnSpawn()
     {
-        AutoClear source = Create(11, new[] { 11 }, new Extents { x = 1, y = 1, width = 1, height = 1 });
-        Toggle(source);
+        Create(11, new[] { 11 }, new Extents { x = 1, y = 1, width = 1, height = 1 });
         AutoClear target = Create(22, new[] { 22 }, new Extents { x = 2, y = 2, width = 1, height = 1 }, spawn: false);
-        target.Trigger(GameHashes.CopySettings, source.gameObject);
         Grid.Solid[22] = true;
         Assert.Equal(1, GameScenePartitioner.Instance.WatcherCount);
 
         target.TestSpawn();
-        target.Trigger(GameHashes.CopySettings, source.gameObject);
-
         Assert.Equal(2, GameScenePartitioner.Instance.WatcherCount);
         Assert.Equal(new[] { 22 }, Orders());
     }
@@ -162,7 +157,7 @@ public sealed class AutoClearTests
     public void BuiltTilesConstructionIndestructibleTerrainAndExistingOrdersAreLeftAlone()
     {
         int[] cells = { 11, 12, 13, 14, 15, 16 };
-        AutoClear clearing = Create(11, cells, new Extents { x = 1, y = 1, width = 6, height = 1 });
+        AutoClear clearing = Create(11, cells, new Extents { x = 1, y = 1, width = 6, height = 1 }, spawn: false);
         foreach (int cell in cells)
             Grid.Solid[cell] = true;
         Grid.Foundation[11] = true;
@@ -175,7 +170,7 @@ public sealed class AutoClearTests
         Grid.Objects[14, (int)ObjectLayer.DigPlacer] = existingOrder;
         Grid.Element[15].IsSolid = false;
 
-        Toggle(clearing);
+        clearing.TestSpawn();
 
         Assert.Equal(new[] { 14, 16 }, Orders());
         Assert.Same(existingOrder, Grid.Objects[14, (int)ObjectLayer.DigPlacer]);
@@ -185,11 +180,11 @@ public sealed class AutoClearTests
     [Fact]
     public void MissingDigPrefabFailsExplicitly()
     {
-        AutoClear clearing = Create(11, new[] { 11 }, new Extents { x = 1, y = 1, width = 1, height = 1 });
+        AutoClear clearing = Create(11, new[] { 11 }, new Extents { x = 1, y = 1, width = 1, height = 1 }, spawn: false);
         Grid.Solid[11] = true;
         Assets.DigPrefab = null;
 
-        Assert.Throws<InvalidOperationException>(() => Toggle(clearing));
+        Assert.Throws<InvalidOperationException>(() => clearing.TestSpawn());
     }
 
     [Theory]
@@ -215,7 +210,6 @@ public sealed class AutoClearTests
         building.PlacementCells = cells;
         building.Bounds = bounds;
         go.AddComponent<Prioritizable>().Priority = new PrioritySetting { Value = 8 };
-        go.AddComponent<KSelectable>();
         AutoClear clearing = go.AddComponent<AutoClear>();
         clearing.TestPrefabInit();
         if (spawn)

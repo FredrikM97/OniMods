@@ -7,14 +7,8 @@ namespace BuildingAutoClearing
     [SerializationConfig(MemberSerialization.OptIn)]
     public sealed class AutoClear : KMonoBehaviour, ISaveLoadable
     {
-        [Serialize]
-        private bool enabledForBuilding;
-
-        private static StatusItem automationStatus;
         private Building building;
         private Prioritizable priority;
-        private KSelectable selectable;
-        private Guid statusHandle;
         private HandleVector<int>.Handle terrainChanges;
         private SchedulerHandle pendingScan;
 
@@ -27,8 +21,6 @@ namespace BuildingAutoClearing
         protected override void OnPrefabInit()
         {
             base.OnPrefabInit();
-            Subscribe((int)GameHashes.RefreshUserMenu, OnRefreshUserMenu);
-            Subscribe((int)GameHashes.CopySettings, OnCopySettings);
             Subscribe((int)GameHashes.Rotated, OnRotated);
         }
 
@@ -37,78 +29,15 @@ namespace BuildingAutoClearing
             base.OnSpawn();
             building = GetComponent<Building>();
             priority = GetComponent<Prioritizable>();
-            selectable = GetComponent<KSelectable>();
-            if (building == null || priority == null || selectable == null)
-                throw new InvalidOperationException("[BuildingAutoClearing] Building, priority, or selection component is missing.");
-
-            if (automationStatus == null)
-            {
-                automationStatus = new StatusItem("BuildingAutoClearing", ModStrings.STATUS.NAME,
-                    ModStrings.STATUS.TOOLTIP, "", StatusItem.IconType.Info,
-                    NotificationType.Neutral, false, OverlayModes.None.ID, showWorldIcon: false,
-                    resolve_string_callback: ResolveStatus);
-                automationStatus.resolveTooltipCallback = ResolveStatus;
-            }
-
-            if (enabledForBuilding)
-                StartWatching();
-            RefreshStatus();
+            if (building == null || priority == null)
+                throw new InvalidOperationException("[BuildingAutoClearing] Building or priority component is missing.");
+            StartWatching();
         }
 
         protected override void OnCleanUp()
         {
             StopWatching();
-            if (selectable != null && statusHandle != Guid.Empty)
-                statusHandle = selectable.RemoveStatusItem(statusHandle);
             base.OnCleanUp();
-        }
-
-        private static string ResolveStatus(string text, object data)
-        {
-            return text.Replace("{State}", ((AutoClear)data).enabledForBuilding
-                ? ModStrings.STATUS.ENABLED : ModStrings.STATUS.DISABLED);
-        }
-
-        private void RefreshStatus()
-        {
-            statusHandle = selectable.ReplaceStatusItem(statusHandle, automationStatus, this);
-        }
-
-        private void OnRefreshUserMenu(object data)
-        {
-            Game.Instance.userMenu.AddButton(gameObject, new KIconButtonMenu.ButtonInfo(
-                iconName: "action_building_disabled",
-                text: enabledForBuilding ? ModStrings.MENU.DISABLE : ModStrings.MENU.ENABLE,
-                on_click: Toggle,
-                tooltipText: enabledForBuilding
-                    ? ModStrings.MENU.DISABLE_TOOLTIP : ModStrings.MENU.ENABLE_TOOLTIP));
-        }
-
-        private void Toggle()
-        {
-            SetEnabled(!enabledForBuilding);
-        }
-
-        private void OnCopySettings(object data)
-        {
-            UnityEngine.GameObject sourceObject = data as UnityEngine.GameObject;
-            AutoClear source = sourceObject == null ? null : sourceObject.GetComponent<AutoClear>();
-            if (source != null)
-                SetEnabled(source.enabledForBuilding);
-        }
-
-        private void SetEnabled(bool value)
-        {
-            if (enabledForBuilding == value)
-                return;
-            enabledForBuilding = value;
-            if (!isSpawned)
-                return;
-            if (enabledForBuilding)
-                StartWatching();
-            else
-                StopWatching();
-            RefreshStatus();
         }
 
         private void OnRotated(object data)
@@ -117,8 +46,7 @@ namespace BuildingAutoClearing
                 return;
             StopWatching();
             building.RefreshCells();
-            if (enabledForBuilding)
-                StartWatching();
+            StartWatching();
         }
 
         private void StartWatching()
@@ -148,8 +76,7 @@ namespace BuildingAutoClearing
         private static void OnTerrainChanged(object context, object data)
         {
             AutoClear clearing = (AutoClear)context;
-            if (clearing.enabledForBuilding)
-                NaturalTileDigging.QueueScan(ref clearing.pendingScan, "Building Auto Clearing", RunScheduledScan, clearing);
+            NaturalTileDigging.QueueScan(ref clearing.pendingScan, "Building Auto Clearing", RunScheduledScan, clearing);
         }
 
         private static void RunScheduledScan(object context)
@@ -162,8 +89,6 @@ namespace BuildingAutoClearing
 
         private void MarkFootprintForDig()
         {
-            if (!enabledForBuilding)
-                return;
             int origin = Grid.PosToCell(building);
             if (!Grid.IsValidCell(origin))
                 throw new InvalidOperationException("[BuildingAutoClearing] Building position is outside the game grid.");
