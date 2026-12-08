@@ -146,16 +146,14 @@ namespace MachineRecipePriority
         private const float ScrollSpeed = 180f;
         private static readonly Color HoverColor = new Color(0.15f, 0.55f, 0.95f, 0.1f);
         private static readonly Color DragColor = new Color(0.15f, 0.55f, 0.95f, 0.3f);
-        private static readonly Color IdleGripColor = new Color(0.05f, 0.1f, 0.16f, 0.7f);
-        private static readonly Color HoverGripColor = new Color(0.1f, 0.2f, 0.3f, 0.85f);
-        private static readonly Color DragGripColor = new Color(0.1f, 0.45f, 0.75f, 0.95f);
         private RecipePriorityScreen screen;
         private ScrollRect scroll;
         private RectTransform viewport;
         private Image highlight;
-        private Image grip;
         private RectTransform preview;
         private RectTransform previewCanvas;
+        private CanvasGroup rowVisibility;
+        private float originalAlpha;
         private Vector2 previewOffset;
         private Vector2 pointer;
         private Camera eventCamera;
@@ -163,6 +161,7 @@ namespace MachineRecipePriority
         private bool hovered;
         private bool active;
         private bool visualDirty;
+        private bool originalHidden;
 
         internal void Initialize(RecipePriorityScreen owner, bool draggable)
         {
@@ -176,8 +175,6 @@ namespace MachineRecipePriority
             if (highlight == null)
                 CreateDragIndicator();
             highlight.color = Color.clear;
-            grip.color = IdleGripColor;
-            grip.gameObject.SetActive(canDrag);
             visualDirty = false;
         }
 
@@ -195,32 +192,6 @@ namespace MachineRecipePriority
             highlight = overlay.GetComponent<Image>();
             highlight.raycastTarget = false;
             highlight.color = Color.clear;
-
-            var handle = new GameObject("DragGrip", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
-            RectTransform handleRect = (RectTransform)handle.transform;
-            handleRect.SetParent(rect, false);
-            handleRect.anchorMin = Vector2.one;
-            handleRect.anchorMax = Vector2.one;
-            handleRect.pivot = Vector2.one;
-            handleRect.anchoredPosition = new Vector2(-2f, -2f);
-            handleRect.sizeDelta = new Vector2(16f, 14f);
-            grip = handle.GetComponent<Image>();
-            grip.raycastTarget = false;
-            grip.color = IdleGripColor;
-            for (int i = 0; i < 3; i++)
-            {
-                var line = new GameObject("GripLine", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
-                RectTransform lineRect = (RectTransform)line.transform;
-                lineRect.SetParent(handleRect, false);
-                lineRect.anchorMin = Vector2.one;
-                lineRect.anchorMax = Vector2.one;
-                lineRect.pivot = Vector2.one;
-                lineRect.anchoredPosition = new Vector2(-3f, -3f - i * 3f);
-                lineRect.sizeDelta = new Vector2(10f, 1f);
-                Image image = line.GetComponent<Image>();
-                image.raycastTarget = false;
-                image.color = new Color(1f, 1f, 1f, 0.9f);
-            }
         }
 
         public void OnPointerEnter(PointerEventData eventData)
@@ -251,6 +222,18 @@ namespace MachineRecipePriority
             if (scroll != null)
                 scroll.StopMovement();
             CreateDragPreview(eventData);
+            if (preview != null)
+            {
+                if (rowVisibility == null || !rowVisibility.enabled)
+                {
+                    rowVisibility = GetComponent<CanvasGroup>();
+                    if (rowVisibility == null || !rowVisibility.enabled)
+                        rowVisibility = gameObject.AddComponent<CanvasGroup>();
+                }
+                originalAlpha = rowVisibility.alpha;
+                rowVisibility.alpha = 0f;
+                originalHidden = true;
+            }
             UpdatePointer(eventData);
         }
 
@@ -282,7 +265,7 @@ namespace MachineRecipePriority
             preview.localScale = new Vector3(sourceScale.x / canvasScale.x, sourceScale.y / canvasScale.y, 1f) * 1.04f;
             previewOffset = (Vector2)preview.localPosition - localPointer;
             CanvasGroup group = container.GetComponent<CanvasGroup>();
-            group.alpha = 0.9f;
+            group.alpha = 1f;
             group.interactable = false;
             group.blocksRaycasts = false;
 
@@ -296,6 +279,17 @@ namespace MachineRecipePriority
             Image shadowImage = shadow.GetComponent<Image>();
             shadowImage.color = new Color(0f, 0f, 0f, 0.35f);
             shadowImage.raycastTarget = false;
+
+            var background = new GameObject("Background", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+            RectTransform backgroundRect = (RectTransform)background.transform;
+            backgroundRect.SetParent(preview, false);
+            backgroundRect.anchorMin = Vector2.zero;
+            backgroundRect.anchorMax = Vector2.one;
+            backgroundRect.offsetMin = Vector2.zero;
+            backgroundRect.offsetMax = Vector2.zero;
+            Image backgroundImage = background.GetComponent<Image>();
+            backgroundImage.color = new Color(0.08f, 0.12f, 0.17f, 1f);
+            backgroundImage.raycastTarget = false;
 
             GameObject copy = Instantiate(gameObject, preview, false);
             foreach (Behaviour component in copy.GetComponentsInChildren<Behaviour>(true))
@@ -316,6 +310,12 @@ namespace MachineRecipePriority
 
         private void RemoveDragPreview()
         {
+            if (originalHidden)
+            {
+                if (rowVisibility != null)
+                    rowVisibility.alpha = originalAlpha;
+                originalHidden = false;
+            }
             if (preview == null)
                 return;
             preview.gameObject.SetActive(false);
@@ -356,10 +356,7 @@ namespace MachineRecipePriority
             }
             hovered = false;
             if (highlight != null)
-            {
                 highlight.color = Color.clear;
-                grip.color = IdleGripColor;
-            }
             visualDirty = false;
         }
 
@@ -377,14 +374,11 @@ namespace MachineRecipePriority
             if (visualDirty)
             {
                 Color color = active ? DragColor : canDrag && hovered ? HoverColor : Color.clear;
-                Color gripColor = active ? DragGripColor : hovered ? HoverGripColor : IdleGripColor;
                 float blend = Mathf.Clamp01(Time.unscaledDeltaTime * 12f);
                 highlight.color = Color.Lerp(highlight.color, color, blend);
-                grip.color = Color.Lerp(grip.color, gripColor, blend);
-                if (highlight.color == color && grip.color == gripColor)
+                if (highlight.color == color)
                 {
                     highlight.color = color;
-                    grip.color = gripColor;
                     visualDirty = false;
                 }
             }
