@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
+cd "$root"
+
+mapfile -d '' staged_paths < <(git diff --cached --name-only -z --diff-filter=ACMR)
+staged_cs_files=()
+for path in "${staged_paths[@]}"; do
+  if [[ "$path" == *.cs ]]; then
+    if ! git diff --quiet -- "$path"; then
+      echo "Cannot format '$path': it has unstaged changes. Stage or stash them first." >&2
+      exit 1
+    fi
+    staged_cs_files+=("$path")
+  fi
+done
+
+if ((${#staged_cs_files[@]})); then
+  echo "Formatting staged C# files..."
+  dotnet format "$root/ONIMods.sln" --include "${staged_cs_files[@]}"
+  git add -- "${staged_cs_files[@]}"
+fi
+
+echo "Checking staged files (this may take several minutes)..."
+snapshot=$(mktemp -d "${TMPDIR:-/tmp}/oni-commit.XXXXXXXX")
+trap 'rm -rf -- "$snapshot"' EXIT
+git checkout-index --all --prefix="$snapshot/"
+(
+  unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX
+  cd "$snapshot"
+  bash .github/scripts/check.sh
+)
+echo "Commit checks passed."
