@@ -16,7 +16,6 @@ namespace SuitNetworks
             SuitDockAssignment.Reset();
             SuitNetworksSideScreen.Reset();
             SuitNetworkManagerDialog.Reset();
-            SuitNetworkDuplicantAccessView.ResetPortraitPrefab();
         }
     }
 

@@ -27,7 +27,6 @@ namespace SuitNetworks
         private readonly List<GameObject> rows = new List<GameObject>();
         private readonly List<DuplicantRow> roster = new List<DuplicantRow>();
 
-        private static CrewPortrait crewPortraitPrefab;
         private static ColorStyleSetting transparentButtonStyle;
         private static ColorStyleSetting searchFieldStyle;
 
@@ -162,7 +161,7 @@ namespace SuitNetworks
             if (identities == null)
                 return;
 
-            CrewPortrait portraitPrefab = GetCrewPortraitPrefab();
+            CrewPortrait portraitPrefab = SuitNetworkPortrait.GetPrefab();
             if (portraitPrefab == null)
             {
                 portraitsUnavailable = true;
@@ -320,10 +319,8 @@ namespace SuitNetworks
              .AddOnRealize(go => SuitNetworkUI.SetFixedHeight(go, RowHeight))
              .Build();
             row.Root = rowObject;
-            CrewPortrait portrait = Util.KInstantiateUI<CrewPortrait>(
-                portraitPrefab.gameObject, rowObject, false);
-            portrait.SetIdentityObject(identity, false);
-            portrait.SetAlpha(1.0f);
+            SuitNetworkUI.AddRow(listContents, rows, rowObject);
+            CrewPortrait portrait = SuitNetworkPortrait.Create(portraitPrefab, rowObject, identity);
             LayoutElement portraitLayout = portrait.GetComponent<LayoutElement>();
             if (portraitLayout == null)
                 portraitLayout = portrait.gameObject.AddComponent<LayoutElement>();
@@ -342,7 +339,6 @@ namespace SuitNetworks
             rowButton.transition = Selectable.Transition.None;
             rowButton.onClick.AddListener(() => CyclePermission(duplicantId, row));
 
-            SuitNetworkUI.AddRow(listContents, rows, rowObject);
             return row;
         }
 
@@ -378,24 +374,6 @@ namespace SuitNetworks
             }
             SuitNetworkUI.SetButtonText(emptyMessage, message);
             emptyMessage.SetActive(true);
-        }
-
-        internal static void ResetPortraitPrefab()
-        {
-            crewPortraitPrefab = null;
-        }
-
-        private static CrewPortrait GetCrewPortraitPrefab()
-        {
-            if (crewPortraitPrefab == null)
-            {
-                CrewPortrait[] portraits = Resources.FindObjectsOfTypeAll<CrewPortrait>();
-                if (portraits.Length > 0)
-                    crewPortraitPrefab = portraits[0];
-                else
-                    Debug.LogError("Suit Groups could not find ONI's duplicant portrait prefab.");
-            }
-            return crewPortraitPrefab;
         }
 
         private static string GetAccessText(SuitPermission? permission,

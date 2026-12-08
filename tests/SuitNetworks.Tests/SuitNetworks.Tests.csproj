@@ -23,5 +23,6 @@
     <Compile Include="../../SuitNetworks/SuitNetworkNavigationPatches.cs" Link="Production/SuitNetworkNavigationPatches.cs" />
     <Compile Include="../../SuitNetworks/SuitNetworksOptions.cs" Link="Production/SuitNetworksOptions.cs" />
     <Compile Include="../../SuitNetworks/SuitDockAssignment.cs" Link="Production/SuitDockAssignment.cs" />
+    <Compile Include="../../SuitNetworks/UI/SuitNetworkPortrait.cs" Link="Production/SuitNetworkPortrait.cs" />
   </ItemGroup>
 </Project>

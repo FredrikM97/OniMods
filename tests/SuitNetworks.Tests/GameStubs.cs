@@ -8,6 +8,9 @@ namespace UnityEngine
     {
         private readonly Dictionary<Type, object> components = new Dictionary<Type, object>();
 
+        public bool activeSelf = true;
+        public GameObject Parent;
+
         [ThreadStatic]
         public static bool ForbidComponentAccess;
 
