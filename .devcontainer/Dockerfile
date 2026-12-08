@@ -1,4 +1,7 @@
+FROM mcr.microsoft.com/dotnet/sdk:10.0 AS dotnet10
 FROM mcr.microsoft.com/dotnet/sdk:8.0
+
+COPY --from=dotnet10 /usr/share/dotnet/ /usr/share/dotnet/
 
 ENV DOTNET_TOOLS_DIR=/root/.dotnet/tools
 ENV PATH="${PATH}:/root/.dotnet/tools"
