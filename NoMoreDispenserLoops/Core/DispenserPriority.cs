@@ -40,7 +40,7 @@ internal static class DispenserPriority
     }
 }
 
-[HarmonyPatch(typeof(Database.ChoreTypes), MethodType.Constructor)]
+[HarmonyPatch(typeof(Database.ChoreTypes), MethodType.Constructor, new Type[] { typeof(ResourceSet) })]
 internal static class RegisterDispenserPriorityPatch
 {
     private static void Postfix(Database.ChoreTypes __instance)
@@ -50,7 +50,8 @@ internal static class RegisterDispenserPriorityPatch
     }
 }
 
-[HarmonyPatch(typeof(FilteredStorage), MethodType.Constructor)]
+[HarmonyPatch(typeof(FilteredStorage), MethodType.Constructor,
+    new Type[] { typeof(KMonoBehaviour), typeof(Tag[]), typeof(IUserControlledCapacity), typeof(bool), typeof(ChoreType) })]
 internal static class DispenserFilteredStoragePriorityPatch
 {
     internal static void Prefix(KMonoBehaviour root, ref ChoreType fetch_chore_type)

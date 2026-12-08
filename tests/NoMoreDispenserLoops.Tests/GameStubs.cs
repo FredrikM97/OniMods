@@ -30,9 +30,16 @@ namespace HarmonyLib
     [AttributeUsage(AttributeTargets.Class | AttributeTargets.Method, AllowMultiple = true)]
     internal sealed class HarmonyPatch : Attribute
     {
+        public Type TargetType { get; }
+        public Type[] ArgumentTypes { get; }
         public HarmonyPatch() { }
         public HarmonyPatch(Type type, string name) { }
         public HarmonyPatch(Type type, MethodType methodType) { }
+        public HarmonyPatch(Type type, MethodType methodType, Type[] arguments)
+        {
+            TargetType = type;
+            ArgumentTypes = arguments;
+        }
         public HarmonyPatch(Type type, string name, Type[] arguments, ArgumentType[] variations) { }
     }
 
@@ -331,7 +338,14 @@ public sealed class Pickupable
     public KPrefabID KPrefabID = new();
     public bool isChoreAllowedToPickup(ChoreType choreType) => true;
 }
-public sealed class FilteredStorage { }
+public interface IUserControlledCapacity { }
+public class ResourceSet { }
+public sealed class FilteredStorage
+{
+    public FilteredStorage(KMonoBehaviour root, Tag[] forbiddenTags,
+        IUserControlledCapacity capacity, bool useLogicMeter, ChoreType choreType)
+    { }
+}
 public sealed class ChoreGroup
 {
     public string Id;
@@ -368,7 +382,7 @@ public sealed class ChoreType
 public sealed class Db
 {
     private static readonly Db instance = new();
-    public Database.ChoreTypes ChoreTypes = new();
+    public Database.ChoreTypes ChoreTypes = new(null);
     public Database.ChoreGroups ChoreGroups = new();
     public static Db Get() => instance;
 }
@@ -376,6 +390,7 @@ namespace Database
 {
     public sealed class ChoreTypes
     {
+        public ChoreTypes(ResourceSet parent) { }
         public ChoreType StorageFetch = new();
         public readonly List<ChoreType> resources = new();
         public void Add(ChoreType chore) => resources.Add(chore);

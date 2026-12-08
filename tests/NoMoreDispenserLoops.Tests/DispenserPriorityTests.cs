@@ -1,3 +1,5 @@
+using System.Reflection;
+using HarmonyLib;
 using NoMoreDispenserLoops;
 
 public sealed class DispenserPriorityTests
@@ -6,7 +8,7 @@ public sealed class DispenserPriorityTests
     public void SeparatePriorityOnlyChangesDispenserStorageFetches()
     {
         var db = Db.Get();
-        db.ChoreTypes = new Database.ChoreTypes();
+        db.ChoreTypes = new Database.ChoreTypes(null);
         db.ChoreGroups = new Database.ChoreGroups();
         db.ChoreTypes.StorageFetch.priority = 123;
         db.ChoreTypes.StorageFetch.explicitPriority = 456;
@@ -37,6 +39,17 @@ public sealed class DispenserPriorityTests
             DispenserPriority.ChoreType = null;
             DispenserPriority.Group = null;
         }
+    }
+
+    [Theory]
+    [InlineData(typeof(RegisterDispenserPriorityPatch))]
+    [InlineData(typeof(DispenserFilteredStoragePriorityPatch))]
+    public void ConstructorPatchesIdentifyExistingParameterizedConstructors(Type patchType)
+    {
+        HarmonyPatch patch = patchType.GetCustomAttribute<HarmonyPatch>();
+        Assert.NotNull(patch.ArgumentTypes);
+        Assert.NotEmpty(patch.ArgumentTypes);
+        Assert.NotNull(patch.TargetType.GetConstructor(patch.ArgumentTypes));
     }
 
     [Fact]
