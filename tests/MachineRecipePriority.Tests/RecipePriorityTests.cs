@@ -58,6 +58,30 @@ public sealed class RecipePriorityTests
         Assert.Equal(new[] { "C", "B", "A" }, Ordered(priority, fabricator));
     }
 
+    [Fact]
+    public void ReorderingNativeEntriesIncludesRecipesThatAreNotYetQueued()
+    {
+        (RecipePriority priority, ComplexFabricator fabricator) = Create("A", "B", "C");
+        fabricator.Queued.Remove("C");
+
+        priority.SetDisplayedOrder(fabricator, new List<string> { "C", "A", "B" });
+
+        Assert.Equal(new[] { "A", "B" }, Ordered(priority, fabricator));
+        fabricator.Queued.Add("C");
+        Assert.Equal(new[] { "C", "A", "B" }, Ordered(priority, fabricator));
+        Assert.Equal(1, fabricator.DirtyCount);
+    }
+
+    [Fact]
+    public void ReorderingNativeEntriesKeepsHiddenRecipesInTheirPrioritySlots()
+    {
+        (RecipePriority priority, ComplexFabricator fabricator) = Create("A", "hidden", "B1", "B2");
+
+        priority.SetDisplayedOrder(fabricator, new List<string> { "B1", "B2", "A" });
+
+        Assert.Equal(new[] { "B1", "hidden", "B2", "A" }, Ordered(priority, fabricator));
+    }
+
     private static (RecipePriority, ComplexFabricator) Create(params string[] ids)
     {
         var go = new GameObject();

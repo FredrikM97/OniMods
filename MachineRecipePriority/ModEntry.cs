@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using HarmonyLib;
 using KMod;
 using PeterHan.PLib.Core;
-using PeterHan.PLib.Database;
 using UnityEngine;
 
 namespace MachineRecipePriority
@@ -14,7 +13,15 @@ namespace MachineRecipePriority
         {
             base.OnLoad(harmony);
             PUtil.InitLibrary(false);
-            new PLocalization().Register(typeof(ModEntry).Assembly);
+        }
+    }
+
+    [HarmonyPatch(typeof(ComplexFabricatorSideScreen), "UpdateQueueCountLabels")]
+    internal static class RecipeScreenRefresh
+    {
+        private static void Postfix(ComplexFabricatorSideScreen __instance)
+        {
+            __instance.GetComponent<RecipePriorityScreen>()?.RefreshOrder();
         }
     }
 
@@ -27,12 +34,15 @@ namespace MachineRecipePriority
         }
     }
 
-    [HarmonyPatch(typeof(DetailsScreen), "OnPrefabInit")]
-    internal static class SideScreenRegistration
+    [HarmonyPatch(typeof(ComplexFabricatorSideScreen), "Initialize")]
+    internal static class RecipeScreenInitialization
     {
-        private static void Postfix(DetailsScreen __instance, List<DetailsScreen.SideScreenRef> ___sideScreens)
+        private static void Postfix(ComplexFabricatorSideScreen __instance, ComplexFabricator target,
+            List<GameObject> ___recipeToggles, Dictionary<GameObject, List<ComplexRecipe>> ___recipeCategoryToggleMap)
         {
-            PrioritySideScreen.Register(__instance, ___sideScreens);
+            if (target != null && target.GetComponent<RecipePriority>() != null)
+                __instance.gameObject.AddOrGet<RecipePriorityScreen>().Initialize(target, ___recipeToggles,
+                    ___recipeCategoryToggleMap);
         }
     }
 

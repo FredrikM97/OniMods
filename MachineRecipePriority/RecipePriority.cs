@@ -68,6 +68,22 @@ namespace MachineRecipePriority
             fabricator.SetQueueDirty();
         }
 
+        internal void SetDisplayedOrder(ComplexFabricator fabricator, List<string> recipeIds)
+        {
+            foreach (ComplexRecipe recipe in fabricator.GetRecipes())
+            {
+                if (!order.Contains(recipe.id))
+                    order.Add(recipe.id);
+            }
+            var slots = new List<int>(recipeIds.Count);
+            foreach (string id in recipeIds)
+                slots.Add(order.IndexOf(id));
+            slots.Sort();
+            for (int i = 0; i < slots.Count; i++)
+                order[slots[i]] = recipeIds[i];
+            fabricator.SetQueueDirty();
+        }
+
         private void OnCopySettings(object data)
         {
             GameObject source = data as GameObject;
