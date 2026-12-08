@@ -333,8 +333,9 @@ public sealed class SolidConduitInbox { }
 public sealed class Pickupable
 {
     public int cachedCell;
-    public Storage storage;
+    public Storage storage { get; set; }
     public bool Allowed = true;
+    public Storage RejectedDestination;
     public KPrefabID KPrefabID = new();
     public bool isChoreAllowedToPickup(ChoreType choreType) => true;
 }
@@ -490,7 +491,8 @@ public sealed class FetchManager
     public List<Pickup> pickups = new List<Pickup>();
     public Dictionary<int, FetchablesByPrefabId> prefabIdToFetchables = new Dictionary<int, FetchablesByPrefabId>();
     public static ref List<Pickup> PickupsRef(FetchManager manager) => ref manager.pickups;
-    public static bool IsFetchablePickup(Pickupable pickup, FetchChore chore, Storage destination) => pickup.Allowed;
+    public static bool IsFetchablePickup(Pickupable pickup, FetchChore chore, Storage destination) =>
+        pickup.Allowed && (pickup.RejectedDestination == null || pickup.RejectedDestination != destination);
 }
 public sealed class FetchAreaChore
 {
@@ -503,4 +505,5 @@ public sealed class FetchAreaChore
 public static class Util
 {
     public enum IterationInstruction { Continue, Halt }
+    public static bool IsNullOrDestroyed(object obj) => obj == null;
 }

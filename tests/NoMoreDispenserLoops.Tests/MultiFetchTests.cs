@@ -33,31 +33,76 @@ public sealed class MultiFetchTests : RegistryTest
         };
         DispenserFetchAreaScopePatch.Prefix(binChore, context, out previous);
         SeparateDispenserDeliveriesPatch.Postfix(binChore, context, contexts);
-        DispenserFetchAreaPickupPatch.FilterDeliveries(stored);
+        DispenserFetchAreaPickupPatch.PrepareStoredPickup(stored);
         Assert.Equal(blocked ? 1 : 2, contexts.Count);
         Assert.Contains(contexts, candidate => candidate.chore == binChore);
         DispenserFetchAreaScopePatch.Finalizer(null, previous);
     }
 
-    [Fact]
-    public void PickupVisitorHookRunsOnlyAtTheAcceptedPickupAddition()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RejectedStoredPickupDoesNotRemoveDispenserDelivery(bool incompatible)
     {
+        var scenario = new FetchScenario();
+        var binChore = new FetchChore { destination = scenario.Bin };
+        var rejectedDestination = new Storage { Id = 3 };
+        var rejectingChore = new FetchChore { destination = rejectedDestination, tagsHash = incompatible ? 1 : 0 };
+        var context = new Chore.Precondition.Context { consumerState = Duplicant(), data = scenario.Alternate };
+        var contexts = new List<Chore.Precondition.Context>
+        {
+            new() { chore = scenario.Chore }, new() { chore = binChore }, new() { chore = rejectingChore }
+        };
+        var stored = new Pickupable
+        {
+            storage = new Storage { masterPriority = new PrioritySetting { Value = 5 } },
+            RejectedDestination = rejectedDestination
+        };
+
+        DispenserFetchAreaScopePatch.Prefix(binChore, context, out var previous);
+        SeparateDispenserDeliveriesPatch.Postfix(binChore, context, contexts);
+        DispenserFetchAreaPickupPatch.PrepareStoredPickup(stored);
+        Assert.Equal(new Chore[] { scenario.Chore, binChore, rejectingChore }, contexts.Select(item => item.chore));
+        DispenserFetchAreaScopePatch.Finalizer(null, previous);
+    }
+
+    [Fact]
+    public void PickupVisitorHooksRunBeforeStorageCheckAndAtAcceptedPickupAddition()
+    {
+        var storage = new CodeInstruction(OpCodes.Callvirt, typeof(Pickupable).GetProperty(nameof(Pickupable.storage)).GetGetMethod());
         var add = new CodeInstruction(OpCodes.Callvirt, typeof(List<Pickupable>).GetMethod(nameof(List<Pickupable>.Add)));
-        var label = new DynamicMethod("label", typeof(void), Type.EmptyTypes).GetILGenerator().DefineLabel();
-        add.labels.Add(label);
+        var generator = new DynamicMethod("labels", typeof(void), Type.EmptyTypes).GetILGenerator();
+        var storageLabel = generator.DefineLabel();
+        var addLabel = generator.DefineLabel();
+        storage.labels.Add(storageLabel);
+        add.labels.Add(addLabel);
         var code = DispenserFetchAreaPickupPatch.Transpiler(new[]
         {
-            new CodeInstruction(OpCodes.Nop), add, new CodeInstruction(OpCodes.Ret)
+            new CodeInstruction(OpCodes.Ldloc_0), storage,
+            new CodeInstruction(OpCodes.Call, typeof(Util).GetMethod(nameof(Util.IsNullOrDestroyed))),
+            new CodeInstruction(OpCodes.Brtrue_S, addLabel), add, new CodeInstruction(OpCodes.Ret)
         }).ToList();
 
         Assert.Equal(OpCodes.Dup, code[1].opcode);
-        Assert.Equal(label, Assert.Single(code[1].labels));
+        Assert.Equal(storageLabel, Assert.Single(code[1].labels));
+        Assert.Empty(storage.labels);
+        Assert.Equal(nameof(DispenserFetchAreaPickupPatch.PrepareStoredPickup), ((System.Reflection.MethodInfo)code[2].operand).Name);
+        Assert.Same(storage, code[3]);
+        Assert.Equal(OpCodes.Dup, code[6].opcode);
+        Assert.Equal(addLabel, Assert.Single(code[6].labels));
         Assert.Empty(add.labels);
-        Assert.Equal(OpCodes.Call, code[2].opcode);
-        Assert.Equal(nameof(DispenserFetchAreaPickupPatch.FilterDeliveries), ((System.Reflection.MethodInfo)code[2].operand).Name);
-        Assert.Same(add, code[3]);
+        Assert.Equal(OpCodes.Call, code[7].opcode);
+        Assert.Equal(nameof(DispenserFetchAreaPickupPatch.FilterDeliveries), ((System.Reflection.MethodInfo)code[7].operand).Name);
+        Assert.Same(add, code[8]);
         Assert.Throws<InvalidOperationException>(() => DispenserFetchAreaPickupPatch.Transpiler(new[] { new CodeInstruction(OpCodes.Ret) }));
-        Assert.Throws<InvalidOperationException>(() => DispenserFetchAreaPickupPatch.Transpiler(new[] { add, add }));
+        Assert.Throws<InvalidOperationException>(() => DispenserFetchAreaPickupPatch.Transpiler(new[] { storage, add, add }));
+        Assert.Throws<InvalidOperationException>(() => DispenserFetchAreaPickupPatch.Transpiler(new[] { storage, storage, add }));
+        Assert.Throws<InvalidOperationException>(() => DispenserFetchAreaPickupPatch.Transpiler(new[]
+        {
+            new CodeInstruction(OpCodes.Ldloc_1), storage,
+            new CodeInstruction(OpCodes.Call, typeof(Util).GetMethod(nameof(Util.IsNullOrDestroyed))),
+            new CodeInstruction(OpCodes.Brtrue_S, addLabel), add
+        }));
     }
 
     [Fact]

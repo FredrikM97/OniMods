@@ -52,7 +52,7 @@ internal static class DispenserFetchFilter
         return false;
     }
 
-    private static bool CanShareDelivery(FetchChore root, FetchChore other)
+    internal static bool CanShareDelivery(FetchChore root, FetchChore other)
     {
         // Keep this in sync with FetchAreaChore.StatesInstance.Begin.
         return other != null && other != root && other.overrideTarget == null && other.driver == null &&
@@ -383,16 +383,32 @@ internal static class DispenserFetchAreaPickupPatch
     {
         var code = new List<CodeInstruction>(instructions);
         MethodInfo add = typeof(List<Pickupable>).GetMethod(nameof(List<Pickupable>.Add));
+        MethodInfo storage = typeof(Pickupable).GetProperty(nameof(Pickupable.storage)).GetGetMethod();
+        MethodInfo isNull = typeof(Util).GetMethod(nameof(Util.IsNullOrDestroyed), new[] { typeof(object) });
         int addIndex = -1;
+        int storageIndex = -1;
         for (int i = 0; i < code.Count; i++)
         {
-            if (code[i].opcode != OpCodes.Callvirt || !Equals(code[i].operand, add))
+            if (code[i].opcode != OpCodes.Callvirt)
                 continue;
-            if (addIndex >= 0)
-                throw new InvalidOperationException("No More Dispenser Loops: multiple fetch-area pickup additions found.");
-            addIndex = i;
+            if (Equals(code[i].operand, add))
+            {
+                if (addIndex >= 0)
+                    throw new InvalidOperationException("No More Dispenser Loops: multiple fetch-area pickup additions found.");
+                addIndex = i;
+            }
+            else if (Equals(code[i].operand, storage))
+            {
+                if (storageIndex >= 0)
+                    throw new InvalidOperationException("No More Dispenser Loops: multiple fetch-area storage checks found.");
+                storageIndex = i;
+            }
         }
-        if (addIndex < 0 || code[addIndex].blocks.Count != 0)
+        if (storageIndex < 1 || storageIndex + 2 >= code.Count || addIndex <= storageIndex + 2 ||
+            code[storageIndex - 1].opcode != OpCodes.Ldloc_0 ||
+            code[storageIndex + 1].opcode != OpCodes.Call || !Equals(code[storageIndex + 1].operand, isNull) ||
+            (code[storageIndex + 2].opcode != OpCodes.Brtrue && code[storageIndex + 2].opcode != OpCodes.Brtrue_S) ||
+            code[storageIndex].blocks.Count != 0 || code[addIndex].blocks.Count != 0)
             throw new InvalidOperationException("No More Dispenser Loops: unsupported fetch-area pickup visitor.");
 
         // The visitor has accepted this pickup, but Begin has not assigned deliveries yet.
@@ -401,7 +417,50 @@ internal static class DispenserFetchAreaPickupPatch
         code.Insert(addIndex, duplicate);
         code.Insert(addIndex + 1, new CodeInstruction(OpCodes.Call,
             typeof(DispenserFetchAreaPickupPatch).GetMethod(nameof(FilterDeliveries), BindingFlags.Static | BindingFlags.NonPublic)));
+        var storedPickup = new CodeInstruction(OpCodes.Dup);
+        code[storageIndex].MoveLabelsTo(storedPickup);
+        code.Insert(storageIndex, storedPickup);
+        code.Insert(storageIndex + 1, new CodeInstruction(OpCodes.Call,
+            typeof(DispenserFetchAreaPickupPatch).GetMethod(nameof(PrepareStoredPickup), BindingFlags.Static | BindingFlags.NonPublic)));
         return code;
+    }
+
+    internal static void PrepareStoredPickup(Pickupable pickup)
+    {
+        List<Chore.Precondition.Context> contexts = DispenserFetchAreaScopePatch.Destinations;
+        FetchChore root = DispenserFetchAreaScopePatch.RootChore;
+        if (!DispenserFetchAreaScopePatch.Active || contexts == null || pickup.storage == null ||
+            DispenserFetchFilter.IsExcluded(pickup, root.destination))
+            return;
+
+        bool excludedDelivery = false;
+        foreach (Chore.Precondition.Context context in contexts)
+        {
+            FetchChore chore = context.chore as FetchChore;
+            if (chore == null)
+                return;
+            if (DispenserFetchFilter.CanShareDelivery(root, chore) &&
+                DispenserFetchFilter.IsExcluded(pickup, chore.destination))
+            {
+                excludedDelivery = true;
+                break;
+            }
+        }
+        if (!excludedDelivery)
+            return;
+
+        // Do not change the batch if vanilla would reject this pickup for another delivery.
+        foreach (Chore.Precondition.Context context in contexts)
+        {
+            FetchChore chore = context.chore as FetchChore;
+            if (chore == null)
+                return;
+            if ((!DispenserFetchFilter.CanShareDelivery(root, chore) ||
+                !DispenserFetchFilter.IsExcluded(pickup, chore.destination)) &&
+                !FetchManager.IsFetchablePickup(pickup, chore, chore.destination))
+                return;
+        }
+        FilterDeliveries(pickup);
     }
 
     internal static void FilterDeliveries(Pickupable pickup)
