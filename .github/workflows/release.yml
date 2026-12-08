@@ -124,7 +124,7 @@ jobs:
       - uses: actions/setup-dotnet@v6
         if: steps.prepare.outputs.build == 'true'
         with:
-          dotnet-version: 8.0.x
+          dotnet-version: 10.0.x
       - name: Prepare ONI references
         if: steps.prepare.outputs.build == 'true'
         run: python3 .github/scripts/oni_references.py prepare "$RUNNER_TEMP/oni-libs"
