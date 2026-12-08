@@ -345,7 +345,7 @@ namespace SuitNetworks
         }
 
         [Fact]
-        public void UnassignedPickupStillDropsInsteadOfUsingAnAssignedDock()
+        public void UnassignedPickupCannotBeReturnedToAnAssignedDock()
         {
             SuitNetwork group = SuitNetworkManager.Instance.Create("Surface");
             var locker = CreateLocker("Atmo", group.Id);
@@ -355,7 +355,7 @@ namespace SuitNetworks
             var equipment = new Equipment { Target = target, Suit = suit };
 
             Assert.False(SuitReturnPatch.Prefix(locker, equipment));
-            Assert.True(suit.Unassigned);
+            Assert.False(suit.Unassigned);
         }
 
         [Theory]

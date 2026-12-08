@@ -80,6 +80,155 @@ namespace SuitNetworks
         }
 
         [Fact]
+        public void OxygenMaskReturnPathRequiresTheMatchingDock()
+        {
+            SuitNetwork group = SuitNetworkManager.Instance.Create("Pickup group");
+            SuitNetwork other = SuitNetworkManager.Instance.Create("Other group");
+            CreateWearer(group.Id);
+            var marker = CreateMarker();
+            marker.PathFlag = PathFinder.PotentialPath.Flags.HasOxygenMask;
+            Grid.SetMarker(marker.Cell, Grid.SuitMarker.Flags.Operational, marker.PathFlag);
+            SuitLocker locker = CreateLocker(other.Id, vacant: true, ready: false);
+            marker.Lockers.Add(locker);
+            Publish(marker);
+            var path = ReturnPath(marker);
+            bool result = true;
+
+            Assert.False(SuitReturnPathPatch.Prefix(ref path, marker.Cell, 42, ref result));
+            Assert.False(result);
+
+            locker.GetComponent<SuitDockAssignment>().SetGroup(group.Id);
+            Publish(marker);
+            result = true;
+            Assert.True(SuitReturnPathPatch.Prefix(ref path, marker.Cell, 42, ref result));
+            Assert.True(result);
+        }
+
+        [Fact]
+        public void UnassignedCheckpointDoesNotOverrideVanillaPickupAvailability()
+        {
+            SuitNetworkManager.Instance.Create("Another checkpoint");
+            SuitMarker marker = CreateMarker();
+            marker.Lockers.Add(CreateLocker(null, vacant: true, ready: false));
+
+            Assert.True(CanPickUp(marker.Cell, 42));
+            Publish(marker);
+            Assert.True(CanPickUp(marker.Cell, 42));
+
+            bool vanillaUnavailable = false;
+            SuitMarkerPathAccessPatch.Postfix(marker.Cell, 42, ref vanillaUnavailable);
+            Assert.False(vanillaUnavailable);
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void UnassignedPickupAvoidsAssignedOnlyReturnCheckpoint(bool oxygenMask)
+        {
+            SuitNetwork group = SuitNetworkManager.Instance.Create("Assigned");
+            var duplicant = CreateWearer(null);
+            SuitMarker marker = CreateMarker();
+            if (oxygenMask)
+            {
+                marker.PathFlag = PathFinder.PotentialPath.Flags.HasOxygenMask;
+                Grid.SetMarker(marker.Cell, Grid.SuitMarker.Flags.Operational, marker.PathFlag);
+                duplicant.GetComponent<Navigator>().flags = marker.PathFlag;
+            }
+            SuitLocker assigned = CreateLocker(group.Id, vacant: true, ready: false);
+            marker.Lockers.Add(assigned);
+            Publish(marker);
+            var path = ReturnPath(marker);
+            bool result = true;
+
+            Assert.False(SuitReturnPathPatch.Prefix(ref path, marker.Cell, 42, ref result));
+            Assert.False(result);
+            Assert.False(SuitMarkerReturnPatch.Prefix(new StubSuitReaction
+            {
+                Marker = marker,
+                Duplicant = duplicant
+            }));
+            Assert.Equal(1, duplicant.GetComponent<Navigator>().StopCalls);
+            Assert.False(duplicant.GetComponent<MinionIdentity>().GetEquipment().Suit.Unassigned);
+
+            marker.Lockers.Add(CreateLocker(null, vacant: true, ready: false));
+            Publish(marker);
+            result = true;
+            Assert.True(SuitReturnPathPatch.Prefix(ref path, marker.Cell, 42, ref result));
+            Assert.True(result);
+        }
+
+        [Fact]
+        public void UnassignedReturnDoesNotUseAssignedVacancyAtMixedCheckpoint()
+        {
+            SuitNetwork group = SuitNetworkManager.Instance.Create("Assigned");
+            var duplicant = CreateWearer(null);
+            SuitMarker marker = CreateMarker(vacancyRequired: true);
+            marker.Lockers.Add(CreateLocker(group.Id, vacant: true, ready: false));
+            SuitLocker unassigned = CreateLocker(null, vacant: false, ready: true);
+            marker.Lockers.Add(unassigned);
+            Publish(marker);
+            var path = ReturnPath(marker);
+            bool result = true;
+
+            Assert.False(SuitReturnPathPatch.Prefix(ref path, marker.Cell, 42, ref result));
+            Assert.False(SuitMarkerReturnPatch.Prefix(new StubSuitReaction
+            {
+                Marker = marker,
+                Duplicant = duplicant
+            }));
+            Assert.False(duplicant.GetComponent<MinionIdentity>().GetEquipment().Suit.Unassigned);
+
+            unassigned.Available = true;
+            Publish(marker);
+            result = true;
+            Assert.True(SuitReturnPathPatch.Prefix(ref path, marker.Cell, 42, ref result));
+        }
+
+        [Fact]
+        public void UnassignedPickupUsesVanillaReturnAtUnassignedCheckpoint()
+        {
+            SuitNetworkManager.Instance.Create("Another checkpoint");
+            var duplicant = CreateWearer(null);
+            SuitMarker marker = CreateMarker();
+            marker.Lockers.Add(CreateLocker(null, vacant: true, ready: false));
+            Publish(marker);
+            var path = ReturnPath(marker);
+            bool result = true;
+
+            Assert.True(SuitReturnPathPatch.Prefix(ref path, marker.Cell, 42, ref result));
+            Assert.True(SuitMarkerReturnPatch.Prefix(new StubSuitReaction
+            {
+                Marker = marker,
+                Duplicant = duplicant
+            }));
+        }
+
+        [Fact]
+        public void UnassignedReturnChoreRejectsAssignedDocks()
+        {
+            SuitNetwork group = SuitNetworkManager.Instance.Create("Assigned");
+            var duplicant = CreateWearer(null);
+            var worker = duplicant.AddComponent<WorkerBase>();
+            SuitLocker locker = CreateLocker(group.Id, vacant: true, ready: false);
+            var workable = locker.gameObject.AddComponent<SuitLocker.ReturnSuitWorkable>();
+            var urgent = new WorkChore<SuitLocker.ReturnSuitWorkable>();
+            var idle = new WorkChore<SuitLocker.ReturnSuitWorkable>();
+            SuitReturnChoreAccessPatch.Postfix(workable, true, urgent, idle);
+            var context = new Chore.Precondition.Context
+            {
+                consumerState = new ConsumerState { equipment = duplicant.GetComponent<MinionIdentity>().GetEquipment() }
+            };
+            var precondition = Assert.Single(urgent.Preconditions);
+
+            Assert.False(precondition.Condition.fn(ref context, precondition.Data));
+            Assert.False(SuitReturnChoreCompletionPatch.Prefix(workable, worker));
+
+            locker.GetComponent<SuitDockAssignment>().SetGroup(null);
+            Assert.True(precondition.Condition.fn(ref context, precondition.Data));
+            Assert.True(SuitReturnChoreCompletionPatch.Prefix(workable, worker));
+        }
+
+        [Fact]
         public void ReadyUnassignedPickupIsAvailableWithoutGroupPermission()
         {
             SuitNetwork group = SuitNetworkManager.Instance.Create("Surface");
@@ -286,7 +435,7 @@ namespace SuitNetworks
         private static PathFinder.PotentialPath ReturnPath(SuitMarker marker) => new()
         {
             cell = marker.Cell - 1,
-            flags = PathFinder.PotentialPath.Flags.PerformSuitChecks | PathFinder.PotentialPath.Flags.HasAtmoSuit
+            flags = PathFinder.PotentialPath.Flags.PerformSuitChecks | marker.PathFlag
         };
     }
 }

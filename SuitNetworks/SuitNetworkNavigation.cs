@@ -59,10 +59,7 @@ namespace SuitNetworks
 
         internal static void RecordPickup(int duplicantId, string suitType, string groupId)
         {
-            if (groupId == null)
-                ForgetPickup(duplicantId);
-            else
-                pickups[duplicantId] = (suitType, groupId);
+            pickups[duplicantId] = (suitType, groupId);
         }
 
         internal static void ForgetPickup(int duplicantId)
@@ -72,31 +69,58 @@ namespace SuitNetworks
 
         internal static bool CanPickUpAt(int duplicantId, int cell)
         {
+            // Until the first checkpoint refresh, the action-time check still enforces permissions.
             if (!docks.TryGetValue(cell, out var attached))
-                return false;
+                return true;
 
             var permissions = groups;
+            bool hasAssignedDock = false;
             foreach (var dock in attached)
             {
+                if (dock.GroupId != null && permissions.ContainsKey(dock.GroupId))
+                    hasAssignedDock = true;
                 if (dock.HasUsableSuit && (dock.GroupId == null ||
                     !permissions.TryGetValue(dock.GroupId, out GroupAccess group) || group.IsAllowed(duplicantId)))
                     return true;
             }
-            return false;
+            return !hasAssignedDock;
         }
 
         internal static bool CanReturnAt(int duplicantId, int cell, bool checkpointRequiresVacancy)
         {
-            if (!pickups.TryGetValue(duplicantId, out var pickup) ||
-                !groups.ContainsKey(pickup.GroupId))
+            if (!pickups.TryGetValue(duplicantId, out var pickup))
+                return true;
+            var permissions = groups;
+            string pickupGroup = pickup.GroupId != null && permissions.ContainsKey(pickup.GroupId)
+                ? pickup.GroupId : null;
+            if (pickupGroup == null && permissions.Count == 0)
                 return true;
             if (!docks.TryGetValue(cell, out var attached))
-                return false;
+                return pickupGroup == null;
+
+            if (pickupGroup == null)
+            {
+                bool hasAssignedDock = false;
+                bool hasUnassignedDock = false;
+                bool hasVacantUnassignedDock = false;
+                foreach (var dock in attached)
+                {
+                    if (dock.GroupId == null || !permissions.ContainsKey(dock.GroupId))
+                    {
+                        hasUnassignedDock = true;
+                        hasVacantUnassignedDock |= dock.Available;
+                    }
+                    else
+                        hasAssignedDock = true;
+                }
+                return !hasAssignedDock ||
+                    (hasUnassignedDock && (!checkpointRequiresVacancy || hasVacantUnassignedDock));
+            }
 
             bool requireVacancy = SuitNetworkRules.RequiresReturnVacancy(checkpointRequiresVacancy);
             foreach (var dock in attached)
             {
-                if (dock.SuitType == pickup.SuitType && dock.GroupId == pickup.GroupId &&
+                if (dock.SuitType == pickup.SuitType && dock.GroupId == pickupGroup &&
                     (!requireVacancy || dock.Available))
                     return true;
             }

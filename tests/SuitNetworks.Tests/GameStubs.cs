@@ -233,13 +233,23 @@ namespace SuitNetworks
         }
 
         private static readonly Dictionary<int, SuitMarker.Flags> markers = new();
-        public static void SetMarker(int cell, SuitMarker.Flags flags) => markers[cell] = flags;
-        public static void ClearMarkers() => markers.Clear();
+        private static readonly Dictionary<int, PathFinder.PotentialPath.Flags> markerPathFlags = new();
+        public static void SetMarker(int cell, SuitMarker.Flags flags,
+            PathFinder.PotentialPath.Flags pathFlag = PathFinder.PotentialPath.Flags.HasAtmoSuit)
+        {
+            markers[cell] = flags;
+            markerPathFlags[cell] = pathFlag;
+        }
+        public static void ClearMarkers()
+        {
+            markers.Clear();
+            markerPathFlags.Clear();
+        }
         public static int PosToCell(SuitNetworks.SuitMarker marker) => marker.Cell;
         public static bool TryGetSuitMarkerFlags(int cell, out SuitMarker.Flags flags,
             out PathFinder.PotentialPath.Flags pathFlags)
         {
-            pathFlags = PathFinder.PotentialPath.Flags.HasAtmoSuit;
+            markerPathFlags.TryGetValue(cell, out pathFlags);
             return markers.TryGetValue(cell, out flags);
         }
     }

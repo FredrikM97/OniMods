@@ -90,6 +90,9 @@ namespace SuitNetworks
             if (marker == null || duplicant == null)
                 return true;
 
+            if (!HasAssignedDock(marker))
+                return true;
+
             Operational operational = marker.GetComponent<Operational>();
             if (operational != null && !operational.IsOperational)
                 return true;
@@ -118,6 +121,9 @@ namespace SuitNetworks
                 return true;
             GetReactableState(__instance, out SuitMarker marker, out GameObject duplicant);
             if (marker == null || duplicant == null)
+                return true;
+
+            if (!HasAssignedDock(marker))
                 return true;
 
             SuitLocker locker = FindAllowedSuitLocker(marker, duplicant);
@@ -154,6 +160,21 @@ namespace SuitNetworks
         {
             KPrefabID prefabId = duplicant.GetComponent<KPrefabID>();
             return prefabId == null ? -1 : prefabId.InstanceID;
+        }
+
+        private static bool HasAssignedDock(SuitMarker marker)
+        {
+            ListPool<SuitLocker, SuitNetwork>.PooledList lockers =
+                ListPool<SuitLocker, SuitNetwork>.Allocate();
+            try
+            {
+                marker.GetAttachedLockers(lockers);
+                return SuitNetworkRules.HasAssignedDock(lockers);
+            }
+            finally
+            {
+                lockers.Recycle();
+            }
         }
 
         private static SuitLocker FindAllowedSuitLocker(SuitMarker marker, GameObject duplicant)

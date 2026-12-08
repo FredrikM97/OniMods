@@ -59,6 +59,37 @@ namespace SuitNetworks
             return checkpointRequiresVacancy || !SuitNetworksOptions.AllowGroupedSuitDrops;
         }
 
+        internal static bool HasAssignedDock(IList<SuitLocker> lockers)
+        {
+            foreach (SuitLocker locker in lockers)
+            {
+                SuitDockAssignment assignment = locker == null ? null : locker.GetComponent<SuitDockAssignment>();
+                if (assignment != null && assignment.Network != null)
+                    return true;
+            }
+            return false;
+        }
+
+        internal static bool HasUnassignedDock(IList<SuitLocker> lockers)
+        {
+            foreach (SuitLocker locker in lockers)
+            {
+                if (locker == null)
+                    continue;
+                SuitDockAssignment assignment = locker.GetComponent<SuitDockAssignment>();
+                if (assignment == null || assignment.Network == null)
+                    return true;
+            }
+            return false;
+        }
+
+        internal static bool CanReturnToDock(SuitNetworkAssociation association, SuitLocker locker)
+        {
+            return association == null ||
+                (association.CanReturnTo(locker.GetComponent<SuitDockAssignment>()) &&
+                    (!association.RequiresMatchingDock || locker.CanDropOffSuit()));
+        }
+
         internal static SuitLocker FindReturnLocker(IList<SuitLocker> lockers,
             SuitNetworkAssociation association, bool requireVacancy = true)
         {

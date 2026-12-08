@@ -49,21 +49,7 @@ namespace SuitNetworks
         {
             GameObject target = equipment == null ? null : equipment.GetTargetGameObject();
             SuitNetworkAssociation association = target == null ? null : target.GetComponent<SuitNetworkAssociation>();
-            if (association == null)
-                return true;
-
-            bool matchingDock = association.CanReturnTo(__instance.GetComponent<SuitDockAssignment>());
-            if (association.RequiresMatchingDock)
-                return matchingDock && __instance.CanDropOffSuit();
-            if (matchingDock)
-                return true;
-
-            Assignable suit = equipment.GetAssignable(Db.Get().AssignableSlots.Suit);
-            if (suit == null)
-                return true;
-
-            suit.Unassign();
-            return false;
+            return SuitNetworkRules.CanReturnToDock(association, __instance);
         }
     }
 
@@ -111,7 +97,14 @@ namespace SuitNetworks
                 try
                 {
                     marker.GetAttachedLockers(lockers);
+                    if (!association.RequiresMatchingDock && !SuitNetworkRules.HasAssignedDock(lockers))
+                        return true;
                     locker = SuitNetworkRules.FindReturnLocker(lockers, association);
+                    if (locker == null && !association.RequiresMatchingDock &&
+                        (!SuitNetworkRules.HasUnassignedDock(lockers) ||
+                            (Grid.TryGetSuitMarkerFlags(Grid.PosToCell(marker), out Grid.SuitMarker.Flags unassignedFlags, out _) &&
+                                (unassignedFlags & Grid.SuitMarker.Flags.OnlyTraverseIfUnequipAvailable) != 0)))
+                        mayDropSuit = false;
                     if (locker == null && !mayDropSuit &&
                         Grid.TryGetSuitMarkerFlags(Grid.PosToCell(marker), out Grid.SuitMarker.Flags flags, out _) &&
                         !SuitNetworkRules.RequiresReturnVacancy(

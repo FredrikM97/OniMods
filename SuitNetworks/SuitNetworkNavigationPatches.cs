@@ -74,7 +74,8 @@ namespace SuitNetworks
                 (flags & Grid.SuitMarker.Flags.Operational) == 0 ||
                 SuitMarker.DoesTraversalDirectionRequireSuit(from_cell, path.cell, flags) ||
                 !path.HasAnyFlag(PathFinder.PotentialPath.Flags.HasAtmoSuit |
-                    PathFinder.PotentialPath.Flags.HasJetPack | PathFinder.PotentialPath.Flags.HasLeadSuit) ||
+                    PathFinder.PotentialPath.Flags.HasJetPack | PathFinder.PotentialPath.Flags.HasLeadSuit |
+                    PathFinder.PotentialPath.Flags.HasOxygenMask) ||
                 SuitNetworkNavigation.CanReturnAt(___prefabInstanceID, from_cell,
                     (flags & Grid.SuitMarker.Flags.OnlyTraverseIfUnequipAvailable) != 0))
                 return true;
@@ -110,8 +111,7 @@ namespace SuitNetworks
             GameObject target = equipment == null ? null : equipment.GetTargetGameObject();
             SuitNetworkAssociation association = target == null ? null : target.GetComponent<SuitNetworkAssociation>();
             SuitLocker locker = (SuitLocker)data;
-            return association == null || !association.RequiresMatchingDock ||
-                (locker.CanDropOffSuit() && association.CanReturnTo(locker.GetComponent<SuitDockAssignment>()));
+            return SuitNetworkRules.CanReturnToDock(association, locker);
         }
 
         internal static void Prefix(WorkChore<SuitLocker.ReturnSuitWorkable> ___urgentChore, out bool __state)
@@ -138,8 +138,7 @@ namespace SuitNetworks
         {
             SuitNetworkAssociation association = worker.GetComponent<SuitNetworkAssociation>();
             SuitLocker locker = __instance.GetComponent<SuitLocker>();
-            if (association == null || !association.RequiresMatchingDock ||
-                (locker.CanDropOffSuit() && association.CanReturnTo(locker.GetComponent<SuitDockAssignment>())))
+            if (SuitNetworkRules.CanReturnToDock(association, locker))
                 return true;
 
             __instance.CancelChore();
