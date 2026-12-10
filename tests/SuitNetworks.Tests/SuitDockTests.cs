@@ -234,6 +234,7 @@ namespace SuitNetworks
         public void SuccessfulPickupStoresTheGroupOnTheDuplicantNotTheSuit(bool assigned)
         {
             SuitNetwork group = SuitNetworkManager.Instance.Create("Surface");
+            SuitNetworkManager.Instance.SetDefaultPermission(group.Id, SuitPermission.Allow);
             var locker = CreateLocker("Jet", assigned ? group.Id : null);
             var suit = new Assignable();
             var outfit = new KPrefabID();

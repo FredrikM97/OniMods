@@ -62,6 +62,7 @@ namespace SuitNetworks
         public void ActionTimeLockerScansDoNotRepublishSnapshots()
         {
             SuitNetwork group = SuitNetworkManager.Instance.Create("Surface");
+            SuitNetworkManager.Instance.SetDefaultPermission(group.Id, SuitPermission.Allow);
             SuitMarker marker = CreateMarker();
             SuitLocker locker = CreateLocker(group.Id, vacant: false, ready: true);
             marker.Lockers.Add(locker);

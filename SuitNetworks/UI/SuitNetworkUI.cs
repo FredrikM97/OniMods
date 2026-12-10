@@ -116,7 +116,10 @@ namespace SuitNetworks
         internal static void ClearRows(List<GameObject> rows)
         {
             foreach (GameObject row in rows)
+            {
+                row.SetActive(false);
                 Object.Destroy(row);
+            }
             rows.Clear();
         }
 

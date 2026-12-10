@@ -92,7 +92,8 @@ namespace SuitNetworks
             SuitNetwork network = SuitNetworkManager.Instance.Create("  Surface  ");
 
             Assert.Equal("Surface", network.Name);
-            Assert.Equal(SuitPermission.Allow, network.DefaultPermission);
+            Assert.Equal(SuitPermission.Disallow, network.DefaultPermission);
+            Assert.False(network.IsAllowed("42"));
 
             Assert.True(SuitNetworkManager.Instance.TryRename(network.Id, "  Expedition  ", out _));
             Assert.Equal("Expedition", network.Name);
@@ -156,6 +157,20 @@ namespace SuitNetworks
             Assert.False(network.IsAllowed("A"));
 
             SuitNetworkManager.Instance.SetOverride("missing", "A", SuitPermission.Allow);
+        }
+
+        [Fact]
+        public void LoadingPreservesAllowedGroupsWhileNewGroupsDisallowAccess()
+        {
+            SuitNetworkManager manager = SuitNetworkManager.Instance;
+            manager.Deserialize("[{\"Id\":\"existing\",\"Name\":\"Existing\",\"DefaultPermission\":0}]");
+            SuitNetwork created = manager.Create("New");
+            string saved = manager.Serialize();
+
+            manager.Deserialize(saved);
+
+            Assert.True(manager.Get("existing").IsAllowed("42"));
+            Assert.False(manager.Get(created.Id).IsAllowed("42"));
         }
 
         [Fact]
@@ -435,10 +450,10 @@ namespace SuitNetworks
             SuitNetwork assigned = SuitNetworkManager.Instance.Create("Assigned");
             SuitNetwork selected = SuitNetworkManager.Instance.Create("Selected");
             assignment.SetGroup(assigned.Id);
-            SuitNetworkManager.Instance.SetDefaultPermission(selected.Id, SuitPermission.Disallow);
+            SuitNetworkManager.Instance.SetDefaultPermission(selected.Id, SuitPermission.Allow);
 
-            Assert.Equal(SuitPermission.Allow, assigned.DefaultPermission);
-            Assert.Equal(SuitPermission.Disallow, selected.DefaultPermission);
+            Assert.Equal(SuitPermission.Disallow, assigned.DefaultPermission);
+            Assert.Equal(SuitPermission.Allow, selected.DefaultPermission);
         }
 
         [Fact]
@@ -447,19 +462,19 @@ namespace SuitNetworks
             SuitNetworkManager manager = SuitNetworkManager.Instance;
             SuitNetwork network = manager.Create("Surface");
 
-            Assert.Equal(SuitPermission.Disallow,
-                manager.CycleOverride(network.Id, "dupe-1"));
-            Assert.False(network.IsAllowed("dupe-1"));
-            Assert.Null(manager.CycleOverride(network.Id, "dupe-1"));
-            Assert.Null(network.GetOverride("dupe-1"));
-            Assert.True(network.IsAllowed("dupe-1"));
-
-            manager.SetDefaultPermission(network.Id, SuitPermission.Disallow);
             Assert.Equal(SuitPermission.Allow,
                 manager.CycleOverride(network.Id, "dupe-1"));
             Assert.True(network.IsAllowed("dupe-1"));
             Assert.Null(manager.CycleOverride(network.Id, "dupe-1"));
+            Assert.Null(network.GetOverride("dupe-1"));
             Assert.False(network.IsAllowed("dupe-1"));
+
+            manager.SetDefaultPermission(network.Id, SuitPermission.Allow);
+            Assert.Equal(SuitPermission.Disallow,
+                manager.CycleOverride(network.Id, "dupe-1"));
+            Assert.False(network.IsAllowed("dupe-1"));
+            Assert.Null(manager.CycleOverride(network.Id, "dupe-1"));
+            Assert.True(network.IsAllowed("dupe-1"));
         }
 
         [Fact]
@@ -467,10 +482,10 @@ namespace SuitNetworks
         {
             SuitNetworkManager manager = SuitNetworkManager.Instance;
             SuitNetwork network = manager.Create("Surface");
-            manager.SetOverride(network.Id, "dupe-1", SuitPermission.Allow);
+            manager.SetOverride(network.Id, "dupe-1", SuitPermission.Disallow);
 
-            Assert.Equal(SuitPermission.Disallow, manager.CycleOverride(network.Id, "dupe-1"));
-            Assert.False(network.IsAllowed("dupe-1"));
+            Assert.Equal(SuitPermission.Allow, manager.CycleOverride(network.Id, "dupe-1"));
+            Assert.True(network.IsAllowed("dupe-1"));
         }
 
         [Fact]
@@ -487,8 +502,8 @@ namespace SuitNetworks
         public void SettingTheSameDefaultStillClearsRedundantOverrides()
         {
             SuitNetwork network = SuitNetworkManager.Instance.Create("Surface");
-            SuitNetworkManager.Instance.SetOverride(network.Id, "dupe-1", SuitPermission.Allow);
-            SuitNetworkManager.Instance.SetDefaultPermission(network.Id, SuitPermission.Allow);
+            SuitNetworkManager.Instance.SetOverride(network.Id, "dupe-1", SuitPermission.Disallow);
+            SuitNetworkManager.Instance.SetDefaultPermission(network.Id, SuitPermission.Disallow);
             Assert.False(network.Overrides.ContainsKey("dupe-1"));
         }
 

@@ -23,7 +23,7 @@ namespace SuitNetworks
         {
             Id = id;
             Name = name;
-            DefaultPermission = SuitPermission.Allow;
+            DefaultPermission = SuitPermission.Disallow;
         }
 
         public bool IsAllowed(string duplicantId)

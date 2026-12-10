@@ -11,6 +11,8 @@ namespace UnityEngine
         public bool activeSelf = true;
         public GameObject Parent;
 
+        public void SetActive(bool active) => activeSelf = active;
+
         [ThreadStatic]
         public static bool ForbidComponentAccess;
 

@@ -140,7 +140,7 @@ namespace SuitNetworks
             {
                 var row = new PButton("Network_" + network.Id)
                 {
-                    Text = network.Name + " (" + stationCount + (stationCount == 1 ? " dock)" : " docks)"),
+                    Text = network.Name + " (" + stationCount + ")",
                     FlexSize = new Vector2(1, 0)
                 };
                 row.SetKleiBlueStyle();

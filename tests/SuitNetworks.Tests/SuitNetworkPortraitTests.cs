@@ -23,6 +23,12 @@ namespace SuitNetworks
             Assert.Same(parent, portrait.gameObject.Parent);
             Assert.Same(identity, portrait.Identity);
             Assert.False(portrait.JobEnabled);
+            Assert.False(portrait.useLabels);
+            Assert.False(portrait.duplicantName.gameObject.activeSelf);
+            Assert.False(portrait.duplicantJob.gameObject.activeSelf);
+            Assert.False(portrait.subTitle.gameObject.activeSelf);
+            Assert.True(prefab.useLabels);
+            Assert.True(prefab.duplicantName.gameObject.activeSelf);
             Assert.Equal(1f, portrait.Alpha);
             Assert.All(portrait.Graphics, graphic => Assert.False(graphic.raycastTarget));
         }
@@ -73,8 +79,14 @@ public static class Assets
 
 public sealed class MinionAssignablesProxy { }
 
+public sealed class LocText : KMonoBehaviour { }
+
 public sealed class CrewPortrait : KMonoBehaviour
 {
+    public bool useLabels = true;
+    public LocText duplicantName = new();
+    public LocText duplicantJob = new();
+    public LocText subTitle = new();
     public MinionAssignablesProxy Identity;
     public bool JobEnabled;
     public float Alpha;

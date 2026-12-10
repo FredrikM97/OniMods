@@ -17,6 +17,7 @@ namespace SuitNetworks
             internal GameObject Target;
             internal GameObject Root;
             internal GameObject NameCell;
+            internal TMP_Text NameLabel;
             internal GameObject AccessButton;
         }
 
@@ -127,7 +128,11 @@ namespace SuitNetworks
                 Spacing = 6,
                 FlexSize = Vector2.one
             }.AddChild(header).AddChild(search).AddChild(scroll)
-             .AddOnRealize(go => Section = go);
+             .AddOnRealize(go =>
+             {
+                 Section = go;
+                 go.AddComponent<SuitNetworkRosterRefreshHandler>().View = this;
+             });
         }
 
         internal void ClearFilter()
@@ -148,6 +153,7 @@ namespace SuitNetworks
                 : new List<MinionAssignablesProxy>(Components.MinionAssignablesProxy.Items);
             if (identities != null && rosterInitialized && RosterMatches(identities))
             {
+                UpdateNames();
                 UpdateDefaultPermission(network);
                 return;
             }
@@ -196,19 +202,34 @@ namespace SuitNetworks
             {
                 if (identity == null)
                     continue;
-                string name = identity.GetProperName() ?? "";
                 string duplicantId = GetDuplicantId(identity, out GameObject target);
                 if (duplicantId == null)
                     continue;
                 if (index >= roster.Count)
                     return false;
                 DuplicantRow previous = roster[index];
-                if (previous.Id != duplicantId || previous.Name != name ||
+                if (previous.Id != duplicantId ||
                     !ReferenceEquals(previous.Identity, identity) || previous.Target != target)
                     return false;
                 index++;
             }
             return index == roster.Count;
+        }
+
+        private void UpdateNames()
+        {
+            bool changed = false;
+            foreach (DuplicantRow row in roster)
+            {
+                string name = row.Identity.GetProperName() ?? "";
+                if (row.Name == name)
+                    continue;
+                row.Name = name;
+                row.NameLabel.text = name;
+                changed = true;
+            }
+            if (changed)
+                ApplyFilter();
         }
 
         internal void UpdateDefaultPermission(SuitNetwork network)
@@ -275,12 +296,15 @@ namespace SuitNetworks
                 Text = name,
                 TextAlignment = TextAnchor.MiddleLeft,
                 TextStyle = PUITuning.Fonts.TextDarkStyle,
+                DynamicSize = true,
                 FlexSize = new Vector2(1, 0)
             }.AddOnRealize(go =>
             {
                 TMP_Text text = go.GetComponentInChildren<TMP_Text>();
                 if (text == null)
-                    return;
+                    throw new InvalidOperationException("Duplicant name label has no text component.");
+                row.NameLabel = text;
+                text.fontStyle |= FontStyles.Bold;
                 text.textWrappingMode = TextWrappingModes.NoWrap;
                 text.overflowMode = TextOverflowModes.Ellipsis;
             });
@@ -455,6 +479,20 @@ namespace SuitNetworks
         {
             LayoutElement sizing = element.GetComponent<LayoutElement>();
             return sizing == null ? element.AddComponent<LayoutElement>() : sizing;
+        }
+
+        internal sealed class SuitNetworkRosterRefreshHandler : MonoBehaviour
+        {
+            internal SuitNetworkDuplicantAccessView View;
+            private float nextRefresh;
+
+            private void Update()
+            {
+                if (Time.unscaledTime < nextRefresh)
+                    return;
+                nextRefresh = Time.unscaledTime + 0.5f;
+                View.Refresh(View.networkId);
+            }
         }
     }
 }
