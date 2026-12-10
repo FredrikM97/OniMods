@@ -2,6 +2,10 @@
 
 Do not run tests unless the user explicitly asks you to.
 
+Use plain, natural language in replies and documentation. Keep sentences short
+and concrete. Avoid jargon, filler, and stiff or formulaic wording. Use tables
+when they make rules, options, or examples easier to compare.
+
 Keep the root README as a concise repository overview and mod index. Link to
 each mod's own README for details instead of duplicating them at the root. Do
 not add release, workflow, implementation, or other extra sections to the root

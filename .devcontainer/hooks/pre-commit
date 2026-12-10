@@ -8,24 +8,46 @@ mapfile -d '' staged_paths < <(git diff --cached --name-only -z --diff-filter=AC
 staged_cs_files=()
 for path in "${staged_paths[@]}"; do
   if [[ "$path" == *.cs ]]; then
-    if ! git diff --quiet -- "$path"; then
-      echo "Cannot format '$path': it has unstaged changes. Stage or stash them first." >&2
-      exit 1
-    fi
     staged_cs_files+=("$path")
   fi
 done
 
-if ((${#staged_cs_files[@]})); then
-  echo "Formatting staged C# files..."
-  dotnet format "$root/ONIMods.sln" --include "${staged_cs_files[@]}"
-  git add -- "${staged_cs_files[@]}"
-fi
-
-echo "Checking staged files (this may take several minutes)..."
+index_tree=$(git write-tree)
 snapshot=$(mktemp -d "${TMPDIR:-/tmp}/oni-commit.XXXXXXXX")
 trap 'rm -rf -- "$snapshot"' EXIT
 git checkout-index --all --prefix="$snapshot/"
+
+if ((${#staged_cs_files[@]})); then
+  echo "Formatting staged C# files..."
+  (
+    unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX
+    cd "$snapshot"
+    dotnet format "$snapshot/ONIMods.sln" --include "${staged_cs_files[@]}"
+  )
+
+  if [[ "$(git write-tree)" != "$index_tree" ]]; then
+    echo "Staged files changed during formatting. Retry the commit." >&2
+    exit 1
+  fi
+
+  original_blobs=()
+  for path in "${staged_cs_files[@]}"; do
+    read -r mode original_blob stage _ < <(git ls-files --stage -- "$path")
+    original_blobs+=("$original_blob")
+    formatted_blob=$(git hash-object -w --path="$path" -- "$snapshot/$path")
+    printf '%s %s\t%s\0' "$mode" "$formatted_blob" "$path"
+  done > "$snapshot/.index-updates"
+  git update-index -z --index-info < "$snapshot/.index-updates"
+
+  for i in "${!staged_cs_files[@]}"; do
+    path=${staged_cs_files[$i]}
+    if [[ -f "$path" && "$(git hash-object --path="$path" -- "$path")" == "${original_blobs[$i]}" ]]; then
+      cp -- "$snapshot/$path" "$path"
+    fi
+  done
+fi
+
+echo "Checking staged files (this may take several minutes)..."
 (
   unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX
   cd "$snapshot"
