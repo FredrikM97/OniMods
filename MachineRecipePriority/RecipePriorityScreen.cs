@@ -23,7 +23,8 @@ namespace MachineRecipePriority
             dragging = null;
             dragList = null;
             target = fabricator;
-            toggles = entries;
+            // Refresh callbacks can run while the game is enumerating its toggle list.
+            toggles = new List<GameObject>(entries);
             recipes = categories;
             slots.Clear();
             originalOrder.Clear();
