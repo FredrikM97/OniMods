@@ -1,0 +1,33 @@
+name: Bug report
+description: Report a bug with one of the mods.
+title: "[Bug]: "
+body:
+  - type: dropdown
+    id: mod
+    attributes:
+      label: Which mod is affected?
+      description: Select the mod where you're seeing the issue.
+      options:
+        - Auto Filling Critter Dropoffs
+        - Auto Printerceptor
+        - Building Auto Clearing
+        - Duplicant Footprints
+        - Liquid Mass Guard
+        - Machine Recipe Priority
+        - No Accidental Uprooting
+        - No More Dispenser Loops
+        - Solar Panel Auto Clearing
+        - Suit Networks
+        - Which Plant Died?
+        - Multiple mods
+        - Not sure / other
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Describe the bug and how to reproduce it, if possible.
+      placeholder: Tell us what you expected to happen and what happened instead.
+    validations:
+      required: true
