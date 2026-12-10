@@ -290,6 +290,67 @@ class ReleaseTests(unittest.TestCase):
         self.assertIn("### Alpha\n- Alpha tests", draft)
         self.assertIn("### Other changes\n- Shared change", draft)
 
+    def test_oni_build_change_is_released_and_in_each_mod_changelog(self):
+        metadata = self.workspace / "metadata.json"
+        metadata.write_text('{\n  "oni": {"build": 123},\n  "workshopIds": {}\n}\n')
+        self.git("add", "metadata.json")
+        self.git("commit", "-qm", "Initial ONI build")
+        self.git("tag", "v1.0.0")
+        self.releases = ["v1.0.0"]
+        self.assets["v1.0.0"] = ["Alpha-v1.zip", "Beta-v1.zip"]
+        metadata.write_text('{\n  "oni": {"build": 124},\n  "workshopIds": {}\n}\n')
+        (self.workspace / "Alpha/README.md").write_text("Alpha updated\n")
+        self.git("add", "metadata.json", "Alpha/README.md")
+        self.git("commit", "-qm", "Update ONI build")
+
+        release.prepare()
+        mods = json.loads(self.result()["mods"])
+        self.assertEqual([mod["name"] for mod in mods], ["Alpha", "Beta"])
+        release.draft()
+        draft = (self.workspace / "release-notes.md").read_text()
+        for mod in ("Alpha", "Beta"):
+            self.assertIn(f"### {mod}\n- Update ONI build", draft)
+
+        for mod in mods:
+            self.package_file(mod["name"], mod["version"])
+        os.environ["MODS"] = json.dumps(mods)
+        release.publish()
+        notes = (self.runner / "release-notes.md").read_text()
+        for mod in ("Alpha", "Beta"):
+            note = workshop.workshop_note(notes, mod, os.environ["TAG"], "v2", "example/repo")
+            self.assertEqual(note.count("Update ONI build"), 1)
+
+        self.git("tag", "v1.0.1")
+        self.releases.insert(0, "v1.0.1")
+        self.assets["v1.0.1"] = ["Alpha-v2.zip"]
+        self.output.unlink()
+        release.prepare()
+        self.assertEqual([mod["name"] for mod in json.loads(self.result()["mods"])], ["Beta"])
+        release.draft()
+        draft = (self.workspace / "release-notes.md").read_text()
+        self.assertNotIn("### Alpha", draft)
+        self.assertIn("### Beta\n- Update ONI build", draft)
+
+    def test_other_metadata_changes_do_not_release_mods(self):
+        metadata = self.workspace / "metadata.json"
+        metadata.write_text('{\n  "oni": {"build": 123},\n  "workshopIds": {}\n}\n')
+        self.git("add", "metadata.json")
+        self.git("commit", "-qm", "Initial ONI build")
+        self.git("tag", "v1.0.0")
+        self.releases = ["v1.0.0"]
+        self.assets["v1.0.0"] = ["Alpha-v1.zip", "Beta-v1.zip"]
+        metadata.write_text('{\n  "oni": {"build": 123},\n  "workshopIds": {"Alpha": "12345"}\n}\n')
+        self.git("add", "metadata.json")
+        self.git("commit", "-qm", "Update Workshop ID")
+
+        release.prepare()
+        self.assertEqual(self.result()["build"], "false")
+        release.draft()
+        draft = (self.workspace / "release-notes.md").read_text()
+        self.assertNotIn("### Alpha", draft)
+        self.assertNotIn("### Beta", draft)
+        self.assertIn("### Other changes\n- Update Workshop ID", draft)
+
     def test_github_errors_do_not_expose_command_output(self):
         result = subprocess.CompletedProcess(["gh"], 1, stdout="private output",
                                              stderr="HTTP 403 private credential")

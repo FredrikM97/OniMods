@@ -112,9 +112,21 @@ def git_changes(revision, *paths):
     return command("git", "log", revision, "--no-merges", "--format=- %s (%h)", "--", *paths)
 
 
-def changes(mod, revision, previous_tag=""):
+def changes(mod, revision, previous_tag="", include_tests=False):
     revision = f"{previous_tag}..{revision}" if previous_tag else revision
-    return git_changes(revision, f"{mod}/")
+    paths = [f"{mod}/"]
+    if include_tests:
+        paths.append(f"tests/{mod}.Tests/")
+    mod_commits = set(command("git", "log", revision, "--no-merges", "--format=%H", "--", *paths).splitlines())
+    build_commits = set(command(
+        "git", "log", revision, "--no-merges", "--format=%H",
+        "-G", r'"build"[[:space:]]*:', "--", "metadata.json",
+    ).splitlines())
+    commits = mod_commits | build_commits
+    log = command("git", "log", revision, "--no-merges", "--format=%H%x00- %s (%h)",
+                  "--", *paths, "metadata.json")
+    return "\n".join(line.split("\0", 1)[1] for line in log.splitlines()
+                     if line.split("\0", 1)[0] in commits)
 
 
 def heading(mod, text):
@@ -230,8 +242,7 @@ def draft():
     sections = []
     for mod in eligible_mods:
         previous_tag = previous.get(mod, ("", ""))[0]
-        revision = f"{previous_tag}..HEAD" if previous_tag else "HEAD"
-        text = git_changes(revision, f"{mod}/", f"tests/{mod}.Tests/")
+        text = changes(mod, "HEAD", previous_tag, include_tests=True)
         if text:
             sections.append(heading(mod, text))
     revision = f"{last_tag}..HEAD" if last_tag else "HEAD"
