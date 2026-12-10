@@ -97,7 +97,7 @@ namespace SuitNetworks
             if (operational != null && !operational.IsOperational)
                 return true;
 
-            if (HasAllowedSuitLocker(marker, GetDuplicantInstanceId(duplicant)))
+            if (FindAllowedSuitLocker(marker, duplicant) != null)
                 return true;
 
             SuitWearer.Instance suitWearer = duplicant.GetSMI<SuitWearer.Instance>();
@@ -179,34 +179,14 @@ namespace SuitNetworks
 
         private static SuitLocker FindAllowedSuitLocker(SuitMarker marker, GameObject duplicant)
         {
-            int duplicantInstanceId = GetDuplicantInstanceId(duplicant);
-            string duplicantId = null;
-            SuitLocker selected = null;
-            float selectedScore = -1f;
+            Navigator navigator = duplicant.GetComponent<Navigator>();
             ListPool<SuitLocker, SuitNetwork>.PooledList lockers =
                 ListPool<SuitLocker, SuitNetwork>.Allocate();
             try
             {
                 marker.GetAttachedLockers(lockers);
-                foreach (SuitLocker locker in lockers)
-                {
-                    if (locker == null || locker.GetPartiallyChargedOutfit() == null ||
-                        !CanUseLocker(locker, duplicantInstanceId, ref duplicantId))
-                        continue;
-
-                    float score = locker.GetSuitScore();
-                    if (score >= 1f)
-                    {
-                        selected = locker;
-                        break;
-                    }
-                    if (selected == null || score > selectedScore)
-                    {
-                        selected = locker;
-                        selectedScore = score;
-                    }
-                }
-                return selected;
+                return SuitNetworkRules.FindPickupLocker(lockers, GetDuplicantInstanceId(duplicant),
+                    Grid.PosToCell(marker), navigator == null ? null : navigator.path.nodes);
             }
             finally
             {
@@ -214,40 +194,6 @@ namespace SuitNetworks
             }
         }
 
-        private static bool HasAllowedSuitLocker(SuitMarker marker, int duplicantInstanceId)
-        {
-            string duplicantId = null;
-            ListPool<SuitLocker, SuitNetwork>.PooledList lockers =
-                ListPool<SuitLocker, SuitNetwork>.Allocate();
-            try
-            {
-                marker.GetAttachedLockers(lockers);
-                foreach (SuitLocker locker in lockers)
-                {
-                    if (locker != null && locker.GetPartiallyChargedOutfit() != null &&
-                        CanUseLocker(locker, duplicantInstanceId, ref duplicantId))
-                        return true;
-                }
-                return false;
-            }
-            finally
-            {
-                lockers.Recycle();
-            }
-        }
-
-        private static bool CanUseLocker(SuitLocker locker, int duplicantInstanceId, ref string duplicantId)
-        {
-            SuitDockAssignment assignment = locker.GetComponent<SuitDockAssignment>();
-            SuitNetwork network = assignment == null
-                ? null
-                : assignment.Network;
-            if (network == null)
-                return true;
-            if (duplicantId == null && duplicantInstanceId >= 0)
-                duplicantId = SuitNetworkRules.GetDuplicantId(duplicantInstanceId);
-            return network.IsAllowed(duplicantId);
-        }
     }
 
     [HarmonyPatch]

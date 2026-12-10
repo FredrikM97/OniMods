@@ -57,6 +57,129 @@ namespace SuitNetworks
             (string SuitType, string GroupId, bool Available, bool HasUsableSuit)[]> docks =
             new ConcurrentDictionary<int, (string, string, bool, bool)[]>();
 
+        [ThreadStatic]
+        private static RouteSearch routeSearch;
+        [ThreadStatic]
+        private static RouteSearch spareSearch;
+
+        internal static bool IsPlanningRoute { get { return routeSearch != null; } }
+
+        internal sealed class RouteSearch
+        {
+            internal bool Sequential;
+            internal readonly Dictionary<(int Cell, NavType NavType), PickupChoice[]> States =
+                new Dictionary<(int, NavType), PickupChoice[]>();
+        }
+
+        internal readonly struct PickupChoice
+        {
+            internal readonly string SuitType;
+            internal readonly string GroupId;
+
+            internal PickupChoice(string suitType, string groupId)
+            {
+                SuitType = suitType;
+                GroupId = groupId;
+            }
+        }
+
+        internal static RouteSearch BeginRouteSearch(bool sequential = false)
+        {
+            RouteSearch previous = routeSearch;
+            routeSearch = HasGroups ? spareSearch ?? new RouteSearch() : null;
+            spareSearch = null;
+            if (routeSearch != null)
+                routeSearch.Sequential = sequential;
+            return previous;
+        }
+
+        internal static void EndRouteSearch(RouteSearch previous)
+        {
+            if (routeSearch != null)
+            {
+                routeSearch.States.Clear();
+                spareSearch = routeSearch;
+            }
+            routeSearch = previous;
+        }
+
+        internal static bool CheckRouteStep(int duplicantId, PathFinder.PotentialPath path,
+            int fromCell, NavType fromNavType, out PickupChoice[] choices)
+        {
+            choices = null;
+            if (routeSearch == null || !path.HasFlag(PathFinder.PotentialPath.Flags.PerformSuitChecks))
+                return true;
+
+            // ValidatePath candidates carry the source nav type, so only cell order identifies their state.
+            if (!routeSearch.States.TryGetValue((fromCell, routeSearch.Sequential ? default : fromNavType), out choices) &&
+                pickups.TryGetValue(duplicantId, out var pickup))
+                choices = new[] { new PickupChoice(pickup.SuitType, pickup.GroupId) };
+
+            bool wearingSuit = path.HasAnyFlag(PathFinder.PotentialPath.Flags.HasAtmoSuit |
+                PathFinder.PotentialPath.Flags.HasJetPack | PathFinder.PotentialPath.Flags.HasLeadSuit |
+                PathFinder.PotentialPath.Flags.HasOxygenMask);
+            if (!wearingSuit)
+                choices = null;
+            if (!Grid.TryGetSuitMarkerFlags(fromCell, out Grid.SuitMarker.Flags flags, out var pathFlags) ||
+                (flags & Grid.SuitMarker.Flags.Operational) == 0)
+                return true;
+
+            if (SuitMarker.DoesTraversalDirectionRequireSuit(fromCell, path.cell, flags))
+            {
+                if (!wearingSuit && docks.TryGetValue(fromCell, out var attached))
+                {
+                    var permissions = groups;
+                    string suitType = SuitType(pathFlags);
+                    var allowed = new List<PickupChoice>();
+                    foreach (var dock in attached)
+                    {
+                        if (dock.SuitType != suitType || !dock.HasUsableSuit ||
+                            (dock.GroupId != null && permissions.TryGetValue(dock.GroupId, out GroupAccess group) &&
+                                !group.IsAllowed(duplicantId)))
+                            continue;
+                        allowed.Add(new PickupChoice(suitType, dock.GroupId));
+                    }
+                    choices = allowed.ToArray();
+                    return choices.Length != 0;
+                }
+                return true;
+            }
+
+            if (wearingSuit && choices != null)
+            {
+                bool compatible = false;
+                foreach (PickupChoice choice in choices)
+                {
+                    if (choice.SuitType == SuitType(pathFlags) &&
+                        CanReturn(choice, fromCell,
+                            (flags & Grid.SuitMarker.Flags.OnlyTraverseIfUnequipAvailable) != 0))
+                    {
+                        compatible = true;
+                        break;
+                    }
+                }
+                if (!compatible)
+                    return false;
+            }
+            choices = null;
+            return true;
+        }
+
+        internal static void AcceptRouteStep(PathFinder.PotentialPath path, PickupChoice[] choices)
+        {
+            if (routeSearch != null)
+                routeSearch.States[(path.cell, routeSearch.Sequential ? default : path.navType)] = choices;
+        }
+
+        private static string SuitType(PathFinder.PotentialPath.Flags flags)
+        {
+            if ((flags & PathFinder.PotentialPath.Flags.HasJetPack) != 0)
+                return "Jet";
+            if ((flags & PathFinder.PotentialPath.Flags.HasLeadSuit) != 0)
+                return "Lead";
+            return "Atmo";
+        }
+
         internal static void RecordPickup(int duplicantId, string suitType, string groupId)
         {
             pickups[duplicantId] = (suitType, groupId);
@@ -90,6 +213,12 @@ namespace SuitNetworks
         {
             if (!pickups.TryGetValue(duplicantId, out var pickup))
                 return true;
+            return CanReturn(new PickupChoice(pickup.SuitType, pickup.GroupId),
+                cell, checkpointRequiresVacancy);
+        }
+
+        private static bool CanReturn(PickupChoice pickup, int cell, bool checkpointRequiresVacancy)
+        {
             var permissions = groups;
             string pickupGroup = pickup.GroupId != null && permissions.ContainsKey(pickup.GroupId)
                 ? pickup.GroupId : null;
@@ -98,33 +227,47 @@ namespace SuitNetworks
             if (!docks.TryGetValue(cell, out var attached))
                 return pickupGroup == null;
 
-            if (pickupGroup == null)
-            {
-                bool hasAssignedDock = false;
-                bool hasUnassignedDock = false;
-                bool hasVacantUnassignedDock = false;
-                foreach (var dock in attached)
-                {
-                    if (dock.GroupId == null || !permissions.ContainsKey(dock.GroupId))
-                    {
-                        hasUnassignedDock = true;
-                        hasVacantUnassignedDock |= dock.Available;
-                    }
-                    else
-                        hasAssignedDock = true;
-                }
-                return !hasAssignedDock ||
-                    (hasUnassignedDock && (!checkpointRequiresVacancy || hasVacantUnassignedDock));
-            }
-
-            bool requireVacancy = SuitNetworkRules.RequiresReturnVacancy(checkpointRequiresVacancy);
+            bool requireVacancy = pickupGroup == null
+                ? checkpointRequiresVacancy
+                : SuitNetworkRules.RequiresReturnVacancy(checkpointRequiresVacancy);
             foreach (var dock in attached)
             {
-                if (dock.SuitType == pickup.SuitType && dock.GroupId == pickupGroup &&
+                string dockGroup = dock.GroupId != null && permissions.ContainsKey(dock.GroupId)
+                    ? dock.GroupId : null;
+                if (dock.SuitType == pickup.SuitType && dockGroup == pickupGroup &&
                     (!requireVacancy || dock.Available))
                     return true;
             }
             return false;
+        }
+
+        internal static bool CanCompleteRoute(string suitType, string groupId, int pickupCell,
+            IList<PathFinder.Path.Node> path)
+        {
+            if (path == null)
+                return true;
+            int start = 0;
+            for (int i = 0; i + 1 < path.Count; i++)
+            {
+                if (path[i].cell == pickupCell)
+                {
+                    start = i + 1;
+                    break;
+                }
+            }
+            for (int i = start; i + 1 < path.Count; i++)
+            {
+                int cell = path[i].cell;
+                if (!Grid.TryGetSuitMarkerFlags(cell, out Grid.SuitMarker.Flags flags, out var pathFlags) ||
+                    (flags & Grid.SuitMarker.Flags.Operational) == 0)
+                    continue;
+                bool outward = SuitMarker.DoesTraversalDirectionRequireSuit(cell, path[i + 1].cell, flags);
+                if (!outward)
+                    return suitType == SuitType(pathFlags) &&
+                        CanReturn(new PickupChoice(suitType, groupId), cell,
+                            (flags & Grid.SuitMarker.Flags.OnlyTraverseIfUnequipAvailable) != 0);
+            }
+            return true;
         }
 
         // Published arrays are immutable: pathfinding reads them from worker threads.

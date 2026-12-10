@@ -135,6 +135,8 @@ namespace SuitNetworks
         public Equipment ReturnedEquipment { get; private set; }
         public KPrefabID GetStoredOutfit() => StoredOutfit;
         public KPrefabID GetPartiallyChargedOutfit() => UsableOutfit;
+        public float SuitScore { get; set; } = 1f;
+        public float GetSuitScore() => SuitScore;
         public void UnequipFrom(Equipment equipment) => ReturnedEquipment = equipment;
 
         public sealed class ReturnSuitWorkable : UnityEngine.KMonoBehaviour
@@ -258,6 +260,19 @@ namespace SuitNetworks
 
     public static class PathFinder
     {
+        public struct Path
+        {
+            public struct Node
+            {
+                public int cell;
+                public NavType navType;
+            }
+
+            public List<Node> nodes;
+        }
+
+        public static bool ValidatePath() => throw new NotSupportedException();
+
         public struct PotentialPath
         {
             [Flags]
@@ -268,11 +283,16 @@ namespace SuitNetworks
             }
 
             public int cell;
+            public NavType navType;
             public Flags flags;
             public bool HasFlag(Flags flag) => (flags & flag) != 0;
             public bool HasAnyFlag(Flags flag) => HasFlag(flag);
         }
     }
+
+    public enum NavType { Floor, Ladder }
+
+    public static class PathProber { }
 
     public sealed class MinionPathFinderAbilities
     {

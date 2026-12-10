@@ -251,6 +251,177 @@ namespace SuitNetworks
         }
 
         [Theory]
+        [InlineData(true, true, true, true, true, true, "group")]
+        [InlineData(true, true, false, false, true, true, "group")]
+        [InlineData(true, false, true, true, true, true, "unassigned")]
+        [InlineData(false, false, true, true, true, true, "unassigned")]
+        [InlineData(true, false, true, false, true, true, "blocked")]
+        [InlineData(false, false, false, false, true, true, "blocked")]
+        [InlineData(true, false, false, false, true, true, "blocked")]
+        [InlineData(true, false, true, true, false, true, "group")]
+        [InlineData(true, false, false, false, false, true, "group")]
+        [InlineData(true, false, true, true, false, false, "unassigned")]
+        [InlineData(true, false, false, false, false, false, "blocked")]
+        [InlineData(false, false, true, false, false, true, "unassigned")]
+        public void PlannedPickupAndReturnUseTheSameGroupOrUnassignedFallback(
+            bool matchingGroup, bool groupVacant, bool unassignedDock, bool unassignedVacant,
+            bool vacancyRequired, bool allowDrops, string expected)
+        {
+            new SuitNetworksOptions { AllowDroppingGroupedSuits = allowDrops }.OnOptionsChanged();
+            SuitNetwork group = SuitNetworkManager.Instance.Create("Surface");
+            SuitNetwork other = SuitNetworkManager.Instance.Create("Other");
+            SuitNetworkManager.Instance.SetDefaultPermission(group.Id, SuitPermission.Allow);
+            SuitMarker source = CreateMarker();
+            SuitLocker grouped = CreateLocker(group.Id, vacant: false, ready: true);
+            grouped.SuitScore = 0.5f;
+            SuitLocker unassigned = CreateLocker(null, vacant: false, ready: true);
+            source.Lockers.Add(unassigned);
+            source.Lockers.Add(grouped);
+            Publish(source);
+            var destination = new SuitMarker { Cell = 200 };
+            Grid.SetMarker(destination.Cell, Grid.SuitMarker.Flags.Operational |
+                (vacancyRequired ? Grid.SuitMarker.Flags.OnlyTraverseIfUnequipAvailable : 0));
+            destination.Lockers.Add(CreateLocker(matchingGroup ? group.Id : other.Id,
+                vacant: groupVacant, ready: !groupVacant));
+            if (unassignedDock)
+                destination.Lockers.Add(CreateLocker(null, vacant: unassignedVacant, ready: !unassignedVacant));
+            Publish(destination);
+            var nodes = new List<PathFinder.Path.Node>
+            {
+                new() { cell = source.Cell },
+                new() { cell = source.Cell + 1 },
+                new() { cell = destination.Cell },
+                new() { cell = destination.Cell - 1 }
+            };
+
+            SuitNetworkNavigation.RouteSearch previous = SuitNetworkNavigation.BeginRouteSearch();
+            try
+            {
+                var pickup = new PathFinder.PotentialPath
+                {
+                    cell = source.Cell + 1,
+                    flags = PathFinder.PotentialPath.Flags.PerformSuitChecks
+                };
+                Assert.True(SuitNetworkNavigation.CheckRouteStep(42, pickup, source.Cell, NavType.Floor,
+                    out var choices));
+                pickup.flags |= source.PathFlag;
+                SuitNetworkNavigation.AcceptRouteStep(pickup, choices);
+                var approach = new PathFinder.PotentialPath
+                {
+                    cell = destination.Cell,
+                    flags = pickup.flags
+                };
+                Assert.True(SuitNetworkNavigation.CheckRouteStep(42, approach, pickup.cell, NavType.Floor,
+                    out choices));
+                SuitNetworkNavigation.AcceptRouteStep(approach, choices);
+                Assert.Equal(expected != "blocked", SuitNetworkNavigation.CheckRouteStep(
+                    42, ReturnPath(destination), destination.Cell, NavType.Floor, out _));
+                SuitLocker selected = SuitNetworkRules.FindPickupLocker(source.Lockers, 42, source.Cell, nodes);
+                Assert.Same(expected == "group" ? grouped : expected == "unassigned" ? unassigned : null, selected);
+                nodes.RemoveAt(0);
+                Assert.Same(selected, SuitNetworkRules.FindPickupLocker(source.Lockers, 42, source.Cell, nodes));
+            }
+            finally
+            {
+                SuitNetworkNavigation.EndRouteSearch(previous);
+            }
+        }
+
+        [Fact]
+        public async Task PlannedRoutesKeepBranchesSeparateWithoutUnityAccess()
+        {
+            SuitNetwork group = SuitNetworkManager.Instance.Create("Surface");
+            SuitNetworkManager.Instance.SetDefaultPermission(group.Id, SuitPermission.Allow);
+            SuitMarker source = CreateMarker(vacancyRequired: true);
+            source.Lockers.Add(CreateLocker(group.Id, vacant: false, ready: true));
+            Publish(source);
+            var destination = new SuitMarker { Cell = 200 };
+            Grid.SetMarker(destination.Cell, Grid.SuitMarker.Flags.Operational);
+            destination.Lockers.Add(CreateLocker(null, vacant: true, ready: false));
+            Publish(destination);
+            var matching = new SuitMarker { Cell = 300 };
+            Grid.SetMarker(matching.Cell, Grid.SuitMarker.Flags.Operational |
+                Grid.SuitMarker.Flags.OnlyTraverseIfUnequipAvailable);
+            matching.Lockers.Add(CreateLocker(group.Id, vacant: true, ready: false));
+            Publish(matching);
+
+            await Task.Run(() =>
+            {
+                UnityEngine.GameObject.ForbidComponentAccess = true;
+                SuitNetworkNavigation.RouteSearch previous = SuitNetworkNavigation.BeginRouteSearch();
+                try
+                {
+                    var pickup = new PathFinder.PotentialPath
+                    {
+                        cell = source.Cell + 1,
+                        flags = PathFinder.PotentialPath.Flags.PerformSuitChecks
+                    };
+                    Assert.True(SuitNetworkNavigation.CheckRouteStep(42, pickup, source.Cell, NavType.Floor,
+                        out var choices));
+                    pickup.flags |= source.PathFlag;
+                    SuitNetworkNavigation.AcceptRouteStep(pickup, choices);
+                    var approach = new PathFinder.PotentialPath { cell = destination.Cell, flags = pickup.flags };
+                    Assert.True(SuitNetworkNavigation.CheckRouteStep(42, approach, pickup.cell, NavType.Floor,
+                        out var branch));
+                    SuitNetworkNavigation.AcceptRouteStep(approach, branch);
+                    Assert.False(SuitNetworkNavigation.CheckRouteStep(42, ReturnPath(destination),
+                        destination.Cell, NavType.Floor, out _));
+
+                    approach.cell = matching.Cell;
+                    Assert.True(SuitNetworkNavigation.CheckRouteStep(42, approach, pickup.cell, NavType.Floor,
+                        out branch));
+                    SuitNetworkNavigation.AcceptRouteStep(approach, branch);
+                    Assert.True(SuitNetworkNavigation.CheckRouteStep(42, ReturnPath(matching),
+                        matching.Cell, NavType.Floor, out _));
+                }
+                finally
+                {
+                    SuitNetworkNavigation.EndRouteSearch(previous);
+                    UnityEngine.GameObject.ForbidComponentAccess = false;
+                }
+                Assert.False(SuitNetworkNavigation.IsPlanningRoute);
+            });
+        }
+
+        [Fact]
+        public void CachedRouteValidationRetainsPickupGroupsAcrossNavTypeChanges()
+        {
+            SuitNetwork group = SuitNetworkManager.Instance.Create("Surface");
+            SuitNetworkManager.Instance.SetDefaultPermission(group.Id, SuitPermission.Allow);
+            SuitMarker source = CreateMarker();
+            source.Lockers.Add(CreateLocker(group.Id, vacant: false, ready: true));
+            Publish(source);
+            var destination = new SuitMarker { Cell = 200 };
+            Grid.SetMarker(destination.Cell, Grid.SuitMarker.Flags.Operational);
+            destination.Lockers.Add(CreateLocker(null, vacant: true, ready: false));
+            Publish(destination);
+
+            SuitNetworkNavigation.RouteSearch previous = SuitNetworkNavigation.BeginRouteSearch(sequential: true);
+            try
+            {
+                var pickup = new PathFinder.PotentialPath
+                {
+                    cell = source.Cell + 1,
+                    flags = PathFinder.PotentialPath.Flags.PerformSuitChecks
+                };
+                Assert.True(SuitNetworkNavigation.CheckRouteStep(42, pickup, source.Cell, NavType.Floor,
+                    out var choices));
+                pickup.flags |= source.PathFlag;
+                SuitNetworkNavigation.AcceptRouteStep(pickup, choices);
+                var approach = new PathFinder.PotentialPath { cell = destination.Cell, flags = pickup.flags };
+                Assert.True(SuitNetworkNavigation.CheckRouteStep(42, approach, pickup.cell, NavType.Ladder,
+                    out choices));
+                SuitNetworkNavigation.AcceptRouteStep(approach, choices);
+                Assert.False(SuitNetworkNavigation.CheckRouteStep(42, ReturnPath(destination),
+                    destination.Cell, NavType.Ladder, out _));
+            }
+            finally
+            {
+                SuitNetworkNavigation.EndRouteSearch(previous);
+            }
+        }
+
+        [Theory]
         [InlineData("42", true)]
         [InlineData("042", false)]
         [InlineData("+42", false)]

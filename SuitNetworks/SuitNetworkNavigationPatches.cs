@@ -1,10 +1,55 @@
 using System;
 using System.Collections.Generic;
+using System.Reflection;
 using HarmonyLib;
 using UnityEngine;
 
 namespace SuitNetworks
 {
+    [HarmonyPatch]
+    internal static class SuitRouteSearchPatch
+    {
+        private static IEnumerable<MethodBase> TargetMethods()
+        {
+            yield return AccessTools.Method(typeof(PathFinder), "FindPaths");
+            yield return AccessTools.Method(typeof(PathFinder), nameof(PathFinder.ValidatePath));
+            yield return Array.Find(typeof(PathProber).GetMethods(BindingFlags.Public | BindingFlags.Static),
+                method => method.Name == "Run" && method.GetParameters().Length > 0 &&
+                    method.GetParameters()[0].ParameterType == typeof(int))
+                ?? throw new MissingMethodException(typeof(PathProber).FullName, "Run");
+        }
+
+        private static void Prefix(MethodBase __originalMethod, out SuitNetworkNavigation.RouteSearch __state)
+        {
+            __state = SuitNetworkNavigation.BeginRouteSearch(__originalMethod.Name == nameof(PathFinder.ValidatePath));
+        }
+
+        private static void Finalizer(SuitNetworkNavigation.RouteSearch __state)
+        {
+            SuitNetworkNavigation.EndRouteSearch(__state);
+        }
+    }
+
+    [HarmonyPatch(typeof(MinionPathFinderAbilities), nameof(MinionPathFinderAbilities.TraversePath))]
+    internal static class SuitPlannedRouteTraversalPatch
+    {
+        internal static bool Prefix(PathFinder.PotentialPath path, int from_cell, NavType from_nav_type,
+            int ___prefabInstanceID, ref bool __result, out SuitNetworkNavigation.PickupChoice[] __state)
+        {
+            if (SuitNetworkNavigation.CheckRouteStep(___prefabInstanceID, path, from_cell, from_nav_type, out __state))
+                return true;
+            __result = false;
+            return false;
+        }
+
+        internal static void Postfix(PathFinder.PotentialPath path, bool __result,
+            SuitNetworkNavigation.PickupChoice[] __state)
+        {
+            if (__result)
+                SuitNetworkNavigation.AcceptRouteStep(path, __state);
+        }
+    }
+
     [HarmonyPatch(typeof(SuitMarker), "Update")]
     internal static class SuitMarkerDockRefreshPatch
     {
@@ -76,6 +121,7 @@ namespace SuitNetworks
                 !path.HasAnyFlag(PathFinder.PotentialPath.Flags.HasAtmoSuit |
                     PathFinder.PotentialPath.Flags.HasJetPack | PathFinder.PotentialPath.Flags.HasLeadSuit |
                     PathFinder.PotentialPath.Flags.HasOxygenMask) ||
+                SuitNetworkNavigation.IsPlanningRoute ||
                 SuitNetworkNavigation.CanReturnAt(___prefabInstanceID, from_cell,
                     (flags & Grid.SuitMarker.Flags.OnlyTraverseIfUnequipAvailable) != 0))
                 return true;

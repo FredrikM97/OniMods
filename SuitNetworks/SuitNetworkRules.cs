@@ -90,6 +90,38 @@ namespace SuitNetworks
                     (!association.RequiresMatchingDock || locker.CanDropOffSuit()));
         }
 
+        internal static SuitLocker FindPickupLocker(IList<SuitLocker> lockers, int duplicantInstanceId,
+            int pickupCell, IList<PathFinder.Path.Node> path)
+        {
+            string duplicantId = GetDuplicantId(duplicantInstanceId);
+            SuitLocker selected = null;
+            float selectedScore = -1f;
+            bool selectedGrouped = false;
+            foreach (SuitLocker locker in lockers)
+            {
+                if (locker == null || locker.GetPartiallyChargedOutfit() == null)
+                    continue;
+                SuitDockAssignment assignment = locker.GetComponent<SuitDockAssignment>();
+                SuitNetwork network = assignment == null ? null : assignment.Network;
+                string suitType = assignment == null ? GetSuitType(locker) : assignment.SuitType;
+                if ((network != null && !network.IsAllowed(duplicantId)) ||
+                    !SuitNetworkNavigation.CanCompleteRoute(suitType, network == null ? null : network.Id,
+                        pickupCell, path))
+                    continue;
+
+                bool grouped = network != null;
+                float score = locker.GetSuitScore();
+                if (selected == null || (grouped && !selectedGrouped) ||
+                    (grouped == selectedGrouped && score > selectedScore))
+                {
+                    selected = locker;
+                    selectedScore = score;
+                    selectedGrouped = grouped;
+                }
+            }
+            return selected;
+        }
+
         internal static SuitLocker FindReturnLocker(IList<SuitLocker> lockers,
             SuitNetworkAssociation association, bool requireVacancy = true)
         {
