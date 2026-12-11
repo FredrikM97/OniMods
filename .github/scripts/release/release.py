@@ -149,7 +149,7 @@ def release_eligible(mod, ids):
         raise ValueError(f"Workshop ID for '{mod}' must be numeric or 'n/a' in metadata.json.")
     if workshop_id:
         return True
-    print(f"Skipping '{mod}': no Workshop ID or 'n/a' GitHub-only opt-in.")
+    print(f"'{mod}' has no Workshop ID or 'n/a' GitHub-only opt-in.")
     return False
 
 
@@ -235,15 +235,17 @@ def prepare():
 def draft():
     mods = projects()
     ids = workshop_ids()
-    eligible_mods = [mod for mod in mods if release_eligible(mod, ids)]
+    eligible_mods = {mod for mod in mods if release_eligible(mod, ids)}
     releases = release_list()
-    previous = previous_releases(eligible_mods, releases) if eligible_mods else {}
+    previous = previous_releases(mods, releases)
     last_tag = latest_tag()
     sections = []
-    for mod in eligible_mods:
+    for mod in mods:
         previous_tag = previous.get(mod, ("", ""))[0]
         text = changes(mod, "HEAD", previous_tag, include_tests=True)
         if text:
+            if mod not in eligible_mods:
+                text = "**Not publishable:** No Workshop ID or GitHub-only opt-in.\n" + text
             sections.append(heading(mod, text))
     revision = f"{last_tag}..HEAD" if last_tag else "HEAD"
     excluded = [path for mod in mods for path in (f"{mod}/", f"tests/{mod}.Tests/")]

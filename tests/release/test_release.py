@@ -171,7 +171,8 @@ class ReleaseTests(unittest.TestCase):
         release.draft()
         notes = (self.workspace / "release-notes.md").read_text()
         self.assertIn("### Alpha", notes)
-        self.assertNotIn("### Beta", notes)
+        self.assertIn("### Beta\n**Not publishable:** No Workshop ID or GitHub-only opt-in.\n", notes)
+        self.assertNotIn("### Alpha\n**Not publishable:**", notes)
 
         os.environ["RELEASE_INPUTS"] = '{"action":"publish_selected","release_beta":true}'
         release.prepare()
@@ -190,11 +191,27 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual([mod["name"] for mod in json.loads(self.result()["mods"])], ["Alpha", "Beta"])
         self.assertEqual([mod["name"] for mod in json.loads(self.result()["workshop_mods"])], ["Alpha"])
         release.draft()
-        self.assertIn("### Beta", (self.workspace / "release-notes.md").read_text())
+        notes = (self.workspace / "release-notes.md").read_text()
+        self.assertIn("### Beta", notes)
+        self.assertNotIn("**Not publishable:**", notes)
 
         self.metadata.write_text('{"workshopIds":{"Alpha":"12345","Beta":"typo"}}')
         with self.assertRaisesRegex(ValueError, "numeric or 'n/a'"):
             release.prepare()
+
+    def test_draft_includes_unpublishable_mod_changes_since_its_last_release(self):
+        self.metadata.write_text('{"workshopIds":{"Alpha":"12345"}}')
+        self.git("tag", "v1.0.0")
+        self.releases = ["v1.0.0"]
+        self.assets["v1.0.0"] = ["Alpha-v1.zip", "Beta-v1.zip"]
+        self.change("Beta", "Beta change")
+
+        release.draft()
+        notes = (self.workspace / "release-notes.md").read_text()
+        self.assertIn("### Beta\n**Not publishable:** No Workshop ID or GitHub-only opt-in.\n- Beta change", notes)
+        self.assertNotIn("Initial mods", notes)
+        self.assertNotIn("### Alpha", notes)
+        self.assertTrue(any(call[:3] == ("gh", "release", "create") for call in self.calls))
 
     def test_previous_releases_only_checks_unresolved_mods(self):
         self.assets["v2.0.0"] = ["Alpha-v2.zip"]

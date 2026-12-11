@@ -5,6 +5,7 @@
 **/bin/
 **/obj/
 **/TestResults/
+__pycache__/
 /dist/
 /lib/*
 !/lib/.gitkeep
