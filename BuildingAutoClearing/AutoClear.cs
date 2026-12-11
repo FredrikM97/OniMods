@@ -22,6 +22,7 @@ namespace BuildingAutoClearing
         protected override void OnPrefabInit()
         {
             base.OnPrefabInit();
+            Prioritizable.AddRef(gameObject);
             Subscribe((int)GameHashes.Rotated, OnRotated);
         }
 

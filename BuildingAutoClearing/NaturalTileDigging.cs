@@ -24,15 +24,32 @@ namespace OniModCommon
         internal static void MarkForDig(int cell, PrioritySetting priority, string modName)
         {
             if (!Grid.IsValidCell(cell) || !Grid.Solid[cell] || Grid.Foundation[cell] ||
-                !Grid.Element[cell].IsSolid || Grid.Element[cell].hardness == byte.MaxValue ||
-                Grid.Objects[cell, (int)ObjectLayer.DigPlacer] != null)
+                !Grid.Element[cell].IsSolid || Grid.Element[cell].hardness == byte.MaxValue)
                 return;
+
+            GameObject existing = Grid.Objects[cell, (int)ObjectLayer.DigPlacer];
+            Diggable existingDig = null;
+            if (existing != null)
+            {
+                existingDig = existing.GetComponent<Diggable>();
+                if (existingDig == null)
+                    throw new InvalidOperationException("[" + modName + "] Existing dig placer has no Diggable component.");
+                if ((existingDig.digTypeFlags & (int)Diggable.DiggableType.Tile) != 0)
+                    return;
+            }
 
             for (int layer = 0; layer < Grid.ObjectLayers.Length; layer++)
             {
                 GameObject obj = Grid.Objects[cell, layer];
                 if (obj != null && obj.GetComponent<Constructable>() != null)
                     return;
+            }
+
+            if (existingDig != null)
+            {
+                existingDig.SetDigTypeFlags(existingDig.digTypeFlags | (int)Diggable.DiggableType.Tile,
+                    resetChore: true);
+                return;
             }
 
             GameObject prefab = Assets.GetPrefab(new Tag("DigPlacer"));

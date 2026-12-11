@@ -164,6 +164,10 @@ public sealed class Prioritizable : KMonoBehaviour
 {
     public PrioritySetting Priority = new() { Value = 5 };
     public int ReadCount;
+    private int refCount;
+    public static void AddRef(UnityEngine.GameObject go) => go.GetComponent<Prioritizable>()?.AddRef();
+    public void AddRef() => refCount++;
+    public bool IsPrioritizable() => refCount > 0;
     public PrioritySetting GetMasterPriority() { ReadCount++; return Priority; }
     public void SetMasterPriority(PrioritySetting priority) => Priority = priority;
 }
@@ -173,7 +177,14 @@ public sealed class Constructable { }
 public sealed class Diggable
 {
     public int digTypeFlags;
+    public int ChoreResetCount;
     public enum DiggableType { Tile = 1, Backwall = 2 }
+    public void SetDigTypeFlags(int flags, bool resetChore = false)
+    {
+        if (flags != digTypeFlags && resetChore)
+            ChoreResetCount++;
+        digTypeFlags = flags;
+    }
 }
 
 public struct Tag

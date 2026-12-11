@@ -25,8 +25,8 @@ namespace BuildingAutoClearing
             GameObject prefab = def.BuildingComplete;
             if (prefab == null)
                 throw new InvalidOperationException("[BuildingAutoClearing] Completed building prefab is missing.");
-            prefab.AddOrGet<AutoClear>();
             prefab.AddOrGet<Prioritizable>();
+            prefab.AddOrGet<AutoClear>();
         }
     }
 }

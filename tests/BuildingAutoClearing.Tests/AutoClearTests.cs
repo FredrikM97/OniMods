@@ -230,6 +230,7 @@ public sealed class AutoClearTests
         Grid.Element[13].hardness = byte.MaxValue;
         var existingOrder = new GameObject();
         existingOrder.AddComponent<Prioritizable>().Priority = new PrioritySetting { Value = 2 };
+        existingOrder.AddComponent<Diggable>().digTypeFlags = (int)Diggable.DiggableType.Tile;
         Grid.Objects[14, (int)ObjectLayer.DigPlacer] = existingOrder;
         Grid.Element[15].IsSolid = false;
 
@@ -238,6 +239,63 @@ public sealed class AutoClearTests
         Assert.Equal(new[] { 14, 16 }, Orders());
         Assert.Same(existingOrder, Grid.Objects[14, (int)ObjectLayer.DigPlacer]);
         Assert.Equal(2, existingOrder.GetComponent<Prioritizable>().Priority.Value);
+    }
+
+    [Fact]
+    public void BackwallOnlyOrderAlsoDigsBlockingTileWithoutChangingItsPriority()
+    {
+        AutoClear clearing = Create(11, new[] { 11 },
+            new Extents { x = 1, y = 1, width = 1, height = 1 }, spawn: false);
+        Grid.Solid[11] = true;
+        var existingOrder = new GameObject();
+        Diggable diggable = existingOrder.AddComponent<Diggable>();
+        diggable.digTypeFlags = (int)Diggable.DiggableType.Backwall;
+        existingOrder.AddComponent<Prioritizable>().Priority = new PrioritySetting { Value = 2 };
+        Grid.Objects[11, (int)ObjectLayer.DigPlacer] = existingOrder;
+
+        clearing.TestSpawn();
+        Assert.Same(existingOrder, Grid.Objects[11, (int)ObjectLayer.DigPlacer]);
+        Assert.Equal((int)(Diggable.DiggableType.Tile | Diggable.DiggableType.Backwall), diggable.digTypeFlags);
+        Assert.Equal(1, diggable.ChoreResetCount);
+        Assert.Equal(2, existingOrder.GetComponent<Prioritizable>().Priority.Value);
+
+        GameScenePartitioner.Instance.ChangeSolid(11);
+        GameScheduler.Instance.Advance(0.2f);
+        Assert.Equal(1, diggable.ChoreResetCount);
+    }
+
+    [Fact]
+    public void BackwallOnlyOrderOnConstructionIsNotChanged()
+    {
+        AutoClear clearing = Create(11, new[] { 11 },
+            new Extents { x = 1, y = 1, width = 1, height = 1 }, spawn: false);
+        Grid.Solid[11] = true;
+        var existingOrder = new GameObject();
+        Diggable diggable = existingOrder.AddComponent<Diggable>();
+        diggable.digTypeFlags = (int)Diggable.DiggableType.Backwall;
+        Grid.Objects[11, (int)ObjectLayer.DigPlacer] = existingOrder;
+        var construction = new GameObject();
+        construction.AddComponent<Constructable>();
+        Grid.Objects[11, (int)ObjectLayer.Construction] = construction;
+
+        clearing.TestSpawn();
+        Assert.Equal((int)Diggable.DiggableType.Backwall, diggable.digTypeFlags);
+        Assert.Equal(0, diggable.ChoreResetCount);
+    }
+
+    [Fact]
+    public void BuildingWithoutOtherPriorityUsersCanSetDigOrderPriority()
+    {
+        AutoClear clearing = Create(11, new[] { 11 },
+            new Extents { x = 1, y = 1, width = 1, height = 1 }, spawn: false);
+        Prioritizable priority = clearing.GetComponent<Prioritizable>();
+        Assert.True(priority.IsPrioritizable());
+        priority.SetMasterPriority(new PrioritySetting { Value = 9 });
+        Grid.Solid[11] = true;
+
+        clearing.TestSpawn();
+        Assert.Equal(9, Grid.Objects[11, (int)ObjectLayer.DigPlacer]
+            .GetComponent<Prioritizable>().Priority.Value);
     }
 
     [Fact]
