@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>transitTubeOverlayFixed</AssemblyName>
+    <RootNamespace>TransitTubeOverlay</RootNamespace>
+    <IsOniMod>true</IsOniMod>
+    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Reference Include="UnityEngine.ImageConversionModule" HintPath="$(GameManagedDir)/UnityEngine.ImageConversionModule.dll" Private="false" />
+    <EmbeddedResource Include="Img/*.png" />
+    <PackageReference Include="PLib" Version="4.26.0" PrivateAssets="all" />
+    <PackageReference Include="Lib.Harmony.Ref" Version="2.4.3" ExcludeAssets="compile;runtime" PrivateAssets="all" />
+    <PackageReference Include="ILRepack.Lib.MSBuild.Task" Version="2.0.48" PrivateAssets="all" />
+  </ItemGroup>
+</Project>

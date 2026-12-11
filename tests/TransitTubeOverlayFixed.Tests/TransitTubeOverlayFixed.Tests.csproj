@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.12.0" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="4.0.1" PrivateAssets="all" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="../../transitTubeOverlayFixed/Constants.cs" Link="Production/Constants.cs" />
+    <Compile Include="../../transitTubeOverlayFixed/TransitTubeFilterSelection.cs" Link="Production/TransitTubeFilterSelection.cs" />
+    <Compile Include="../../transitTubeOverlayFixed/TravelTubeExt.cs" Link="Production/TravelTubeExt.cs" />
+    <Compile Include="../../transitTubeOverlayFixed/TubeExitInstructionPattern.cs" Link="Production/TubeExitInstructionPattern.cs" />
+  </ItemGroup>
+</Project>

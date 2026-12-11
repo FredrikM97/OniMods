@@ -1,0 +1,16 @@
+﻿msgctxt "TransitTubeOverlay.STRINGS.UI.TOOLS.FILTERLAYERS.TRAVELTUBES.NAME"
+msgid "Transit Tubes"
+msgstr "移動チューブ"
+
+msgctxt "TransitTubeOverlay.STRINGS.UI.TOOLS.FILTERLAYERS.TRAVELTUBES.TOOLTIP"
+msgid "Transit tubes components only"
+msgstr "移動チューブの部品のみ"
+
+
+msgctxt "TransitTubeOverlay.STRINGS.UI.OVERLAYS.TRANSITTUBE.NAME"
+msgid "Transit Tube Overlay (Fixed)"
+msgstr "移動チューブレイヤー (Fixed)"
+
+msgctxt "TransitTubeOverlay.STRINGS.UI.OVERLAYS.TRANSITTUBE.TOOLTIP"
+msgid "Displays transit tubes system components"
+msgstr "移動チューブの部品を表示します"

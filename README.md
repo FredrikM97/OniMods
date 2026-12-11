@@ -16,6 +16,7 @@ refill Automatic Dispensers. Other errands and Auto-Sweepers are unaffected.
 - [Machine Recipe Priority](./MachineRecipePriority/README.md)
 - [Liquid Mass Guard](./LiquidMassGuard/README.md)
 - [Auto Filling Critter Dropoffs](./AutoFillingCritterDropoffs/README.md)
+- [Transit Tube Overlay (Fixed)](./transitTubeOverlayFixed/README.md)
 
 ## Build and test
 
