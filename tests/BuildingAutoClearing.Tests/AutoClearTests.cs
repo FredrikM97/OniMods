@@ -154,6 +154,69 @@ public sealed class AutoClearTests
     }
 
     [Fact]
+    public void RocketLoadedInFlightStartsClearingAtItsLandingPad()
+    {
+        AutoClear clearing = Create(-1, new[] { 0, 0 },
+            new Extents { x = -1, y = -1, width = 3, height = 2 }, spawn: false);
+        RocketModule rocket = clearing.gameObject.AddComponent<RocketModule>();
+        Grid.Solid[22] = true;
+
+        clearing.TestSpawn();
+        Assert.Equal(0, GameScenePartitioner.Instance.WatcherCount);
+        Assert.Empty(Orders());
+
+        Building building = clearing.GetComponent<Building>();
+        building.RotatedCells = new[] { 22, 23 };
+        building.RotatedBounds = new Extents { x = 2, y = 2, width = 2, height = 1 };
+        rocket.MoveToPad(22);
+        Assert.Equal(new[] { 22 }, Orders());
+        Assert.Equal(1, GameScenePartitioner.Instance.WatcherCount);
+        GameScenePartitioner.Instance.ChangeSolid(23);
+        GameScheduler.Instance.Advance(0.2f);
+        Assert.Equal(new[] { 22, 23 }, Orders());
+        clearing.TestCleanUp();
+        Assert.Equal(0, GameScenePartitioner.Instance.WatcherCount);
+    }
+
+    [Fact]
+    public void RocketLaunchCancelsOldWatcherAndLandingTracksTheNewFootprint()
+    {
+        AutoClear clearing = Create(11, new[] { 11 },
+            new Extents { x = 1, y = 1, width = 1, height = 1 }, spawn: false);
+        RocketModule rocket = clearing.gameObject.AddComponent<RocketModule>();
+        clearing.TestSpawn();
+        GameScenePartitioner.Instance.ChangeSolid(11);
+        Assert.Equal(1, GameScheduler.Instance.PendingCount);
+
+        rocket.MoveToSpace();
+        Assert.Equal(0, GameScenePartitioner.Instance.WatcherCount);
+        Assert.Equal(0, GameScheduler.Instance.PendingCount);
+        Assert.Equal(0, GameScheduler.Instance.RetainedContextCount);
+        GameScheduler.Instance.Advance(0.2f);
+        Assert.Empty(Orders());
+
+        Building building = clearing.GetComponent<Building>();
+        building.RotatedCells = new[] { 33 };
+        building.RotatedBounds = new Extents { x = 3, y = 3, width = 1, height = 1 };
+        Grid.Solid[33] = true;
+        rocket.MoveToPad(33);
+        Assert.Equal(new[] { 33 }, Orders());
+        Assert.Equal(1, GameScenePartitioner.Instance.WatcherCount);
+        GameScenePartitioner.Instance.ChangeSolid(11);
+        Assert.Equal(0, GameScheduler.Instance.PendingCount);
+    }
+
+    [Fact]
+    public void OffGridNonRocketBuildingStillFailsExplicitly()
+    {
+        AutoClear clearing = Create(-1, new[] { 0 },
+            new Extents { x = -1, y = -1, width = 3, height = 2 }, spawn: false);
+
+        Assert.Throws<InvalidOperationException>(() => clearing.TestSpawn());
+        Assert.Equal(0, GameScenePartitioner.Instance.WatcherCount);
+    }
+
+    [Fact]
     public void BuiltTilesConstructionIndestructibleTerrainAndExistingOrdersAreLeftAlone()
     {
         int[] cells = { 11, 12, 13, 14, 15, 16 };

@@ -1,4 +1,5 @@
 using System;
+using HarmonyLib;
 using KSerialization;
 using OniModCommon;
 
@@ -51,6 +52,13 @@ namespace BuildingAutoClearing
 
         private void StartWatching()
         {
+            if (!Grid.IsValidCell(Grid.PosToCell(building)))
+            {
+                if (GetComponent<RocketModule>() != null)
+                    return;
+                throw new InvalidOperationException("[BuildingAutoClearing] Building position is outside the game grid.");
+            }
+
             Extents bounds = building.GetExtents();
             int left = Math.Max(0, bounds.x);
             int bottom = Math.Max(0, bounds.y);
@@ -63,6 +71,14 @@ namespace BuildingAutoClearing
                 left, bottom, right - left, top - bottom,
                 GameScenePartitioner.Instance.solidChangedLayer, OnTerrainChanged, this);
             MarkFootprintForDig();
+        }
+
+        internal void OnRocketMoved()
+        {
+            if (!isSpawned)
+                return;
+            StopWatching();
+            StartWatching();
         }
 
         private void StopWatching()
@@ -99,6 +115,25 @@ namespace BuildingAutoClearing
                 if (Grid.IsValidCellInWorld(cell, world))
                     NaturalTileDigging.MarkForDig(cell, scanPriority, "BuildingAutoClearing");
             }
+        }
+
+    }
+
+    [HarmonyPatch(typeof(RocketModule), nameof(RocketModule.MoveToSpace))]
+    internal static class RocketMoveToSpacePatch
+    {
+        internal static void Postfix(RocketModule __instance)
+        {
+            __instance.GetComponent<AutoClear>()?.OnRocketMoved();
+        }
+    }
+
+    [HarmonyPatch(typeof(RocketModule), nameof(RocketModule.MoveToPad))]
+    internal static class RocketMoveToPadPatch
+    {
+        internal static void Postfix(RocketModule __instance)
+        {
+            __instance.GetComponent<AutoClear>()?.OnRocketMoved();
         }
     }
 }

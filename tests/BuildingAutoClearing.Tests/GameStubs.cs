@@ -1,4 +1,5 @@
 global using Xunit;
+using BuildingAutoClearing;
 
 [assembly: CollectionBehavior(DisableTestParallelization = true)]
 
@@ -73,6 +74,31 @@ public class Building : KMonoBehaviour
             return;
         PlacementCells = RotatedCells;
         Bounds = RotatedBounds;
+    }
+}
+
+public sealed class RocketModule : KMonoBehaviour
+{
+    public void MoveToSpace()
+    {
+        gameObject.transform.SetPosition(new UnityEngine.Vector3 { Cell = -1 });
+        RocketMoveToSpacePatch.Postfix(this);
+    }
+
+    public void MoveToPad(int cell)
+    {
+        gameObject.transform.SetPosition(new UnityEngine.Vector3 { Cell = cell });
+        GetComponent<Building>().RefreshCells();
+        RocketMoveToPadPatch.Postfix(this);
+    }
+}
+
+namespace HarmonyLib
+{
+    [AttributeUsage(AttributeTargets.Class)]
+    public sealed class HarmonyPatch : Attribute
+    {
+        public HarmonyPatch(Type type, string methodName) { }
     }
 }
 
