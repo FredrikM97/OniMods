@@ -2,14 +2,27 @@
 set -euo pipefail
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
+cd "$root"
 shopt -s nullglob
 
-if [[ $# -gt 1 || ( $# -eq 1 && "$1" != "--without-game" ) ]]; then
-    echo "Usage: .github/scripts/check.sh [--without-game]" >&2
-    exit 1
-fi
+without_game=false
+all_tests=false
+for arg in "$@"; do
+    case "$arg" in
+        --without-game)
+            without_game=true
+            ;;
+        --all-tests)
+            all_tests=true
+            ;;
+        *)
+            echo "Usage: .github/scripts/check.sh [--without-game] [--all-tests]" >&2
+            exit 1
+            ;;
+    esac
+done
 
-if [[ ${1:-} != "--without-game" ]]; then
+if [[ "$without_game" != true ]]; then
     echo "Checking required ONI libraries..."
     python3 "$root/.github/scripts/oni_references.py" check "$root/lib"
     export ONI_MANAGED_DIR="$root/lib"
@@ -26,7 +39,7 @@ projects=(
     "$root"/scripts/OniBuildInfo/OniBuildInfo.csproj
     "$root"/tests/*/*.csproj
 )
-if [[ ${1:-} == "--without-game" ]]; then
+if [[ "$without_game" == true ]]; then
     for project in "${projects[@]}"; do
         echo "Checking formatting: ${project#"$root"/}"
         dotnet format "$project" --verify-no-changes
@@ -46,13 +59,66 @@ else
     dotnet format "$root/ONIMods.sln" --verify-no-changes
 fi
 
-test_projects=("$root"/tests/*/*.csproj)
+changed_paths=""
+if [[ "$all_tests" != true ]]; then
+    changed_paths=$(git -C "$root" diff --name-only HEAD --)
+    if [[ -z "$changed_paths" ]]; then
+        if git -C "$root" rev-parse --verify HEAD^ >/dev/null 2>&1; then
+            changed_paths=$(git -C "$root" diff --name-only HEAD^ HEAD --)
+        fi
+    fi
+fi
+
+test_all=$all_tests
+test_mods=()
+if [[ -z "$changed_paths" ]]; then
+    test_all=true
+else
+    while IFS= read -r path; do
+        case "$path" in
+            Directory.Build.props|Directory.Build.targets|ONIMods.sln|global.json|metadata.json|lib/*)
+                test_all=true
+                ;;
+            tests/*/*.csproj)
+                test_dir=${path#tests/}
+                test_dir=${test_dir%%/*}
+                mod=${test_dir%.Tests}
+                test_mods+=("$mod")
+                ;;
+            tests/*.Tests/*)
+                test_dir=${path#tests/}
+                test_dir=${test_dir%%/*}
+                mod=${test_dir%.Tests}
+                test_mods+=("$mod")
+                ;;
+            */*)
+                mod=${path%%/*}
+                if [[ -f "$root/$mod/$mod.csproj" ]]; then
+                    test_mods+=("$mod")
+                fi
+                ;;
+        esac
+    done <<< "$changed_paths"
+fi
+
+test_projects=()
+if [[ "$test_all" == true ]]; then
+    test_projects=("$root"/tests/*/*.csproj)
+else
+    for mod in $(printf '%s\n' "${test_mods[@]}" | sort -u); do
+        project="$root/tests/$mod.Tests/$mod.Tests.csproj"
+        if [[ -f "$project" ]]; then
+            test_projects+=("$project")
+        fi
+    done
+fi
+
 for project in "${test_projects[@]}"; do
     echo "Running tests: ${project#"$root"/}"
     dotnet test "$project" -c Release
 done
 
-if [[ ${1:-} != "--without-game" ]]; then
+if [[ "$without_game" != true ]]; then
     echo "Building and packaging mods..."
     package_dir=$(mktemp -d "${TMPDIR:-/tmp}/oni-ci-package.XXXXXXXX")
     trap 'rm -rf -- "$package_dir"' EXIT

@@ -51,6 +51,6 @@ echo "Checking staged files (this may take several minutes)..."
 (
   unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX
   cd "$snapshot"
-  bash .github/scripts/check.sh
+  bash .github/scripts/check.sh --all-tests
 )
 echo "Commit checks passed."
