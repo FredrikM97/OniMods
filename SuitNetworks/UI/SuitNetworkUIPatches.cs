@@ -124,6 +124,19 @@ namespace SuitNetworks
         }
     }
 
+    [HarmonyPatch(typeof(GameUtil), nameof(GameUtil.GetHotkeyString))]
+    internal static class UnboundHotkeyPatch
+    {
+        private static bool Prefix(Action action, ref string __result)
+        {
+            if (action != Action.Invalid)
+                return true;
+
+            __result = string.Empty;
+            return false;
+        }
+    }
+
     [HarmonyPatch(typeof(CameraController), "OnKeyDown")]
     internal static class SuitNetworksModalZoomPatch
     {
