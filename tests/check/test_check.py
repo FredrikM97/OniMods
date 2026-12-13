@@ -7,6 +7,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
 CHECK_SCRIPT = ROOT / ".github/scripts/check.sh"
+PRE_COMMIT_HOOK = ROOT / ".devcontainer/hooks/pre-commit"
 
 
 class CheckScriptTests(unittest.TestCase):
@@ -155,6 +156,69 @@ fi
         self.assertEqual(1, len(packages))
         self.assertTrue(packages[0].startswith("Alpha "))
         self.assertNotIn("Beta", packages[0])
+
+
+class PreCommitHookTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        (self.root / ".devcontainer/hooks").mkdir(parents=True)
+        (self.root / ".github/scripts").mkdir(parents=True)
+        (self.root / ".devcontainer/hooks/pre-commit").write_bytes(
+            PRE_COMMIT_HOOK.read_bytes())
+        (self.root / ".github/scripts/check.sh").write_text(
+            "#!/usr/bin/env bash\nexit 0\n")
+        (self.root / "ONIMods.sln").write_text("solution\n")
+        self.bin = self.root / "bin"
+        self.bin.mkdir()
+        self.log = self.root / "dotnet.log"
+        fake_dotnet = self.bin / "dotnet"
+        fake_dotnet.write_text(
+            """#!/usr/bin/env bash
+set -euo pipefail
+printf '%s\\n' "$*" >> "$DOTNET_LOG"
+""")
+        fake_dotnet.chmod(0o755)
+        subprocess.run(["git", "init", "-q"], cwd=self.root, check=True)
+        subprocess.run(
+            ["git", "-C", str(self.root), "config", "user.name", "test"],
+            check=True)
+        subprocess.run(
+            ["git", "-C", str(self.root), "config", "user.email",
+             "test@example.com"],
+            check=True)
+
+    def test_formats_changed_directories_instead_of_individual_files(self):
+        source = self.root / "Mod/Source"
+        source.mkdir(parents=True)
+        (source / "First.cs").write_text("first\n")
+        (source / "Second.cs").write_text("second\n")
+        (self.root / "Mod/Other.cs").write_text("other\n")
+        subprocess.run(
+            ["git", "-C", str(self.root), "add", "Mod"],
+            check=True)
+        subprocess.run(
+            ["git", "-C", str(self.root), "add",
+             ".github/scripts/check.sh", "ONIMods.sln"],
+            check=True)
+
+        env = os.environ.copy()
+        env.update({
+            "PATH": f"{self.bin}:{env['PATH']}",
+            "DOTNET_LOG": str(self.log),
+        })
+        subprocess.run(
+            ["bash", str(self.root / ".devcontainer/hooks/pre-commit")],
+            cwd=self.root, env=env, check=True)
+
+        calls = self.log.read_text().splitlines()
+        self.assertEqual(1, len(calls))
+        self.assertIn("--include", calls[0])
+        self.assertIn("Mod", calls[0])
+        self.assertIn("Mod/Source", calls[0])
+        self.assertNotIn("--include Mod/Source/First.cs", calls[0])
+        self.assertNotIn("--include Mod/Source/Second.cs", calls[0])
 
 
 if __name__ == "__main__":

@@ -6,9 +6,19 @@ cd "$root"
 
 mapfile -d '' staged_paths < <(git diff --cached --name-only -z --diff-filter=ACMR)
 staged_cs_files=()
+staged_cs_dirs=()
+declare -A seen_cs_dirs=()
 for path in "${staged_paths[@]}"; do
   if [[ "$path" == *.cs ]]; then
     staged_cs_files+=("$path")
+    directory=${path%/*}
+    if [[ "$directory" == "$path" ]]; then
+      directory=.
+    fi
+    if [[ -z "${seen_cs_dirs[$directory]+x}" ]]; then
+      seen_cs_dirs[$directory]=1
+      staged_cs_dirs+=("$directory")
+    fi
   fi
 done
 
@@ -22,12 +32,12 @@ if ((${#staged_paths[@]})); then
   printf '%s\0' "${staged_paths[@]}" > "$changed_paths_file"
 fi
 
-if ((${#staged_cs_files[@]})); then
-  echo "Formatting staged C# files..."
+if ((${#staged_cs_dirs[@]})); then
+  echo "Formatting staged C# directories..."
   (
     unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX
     cd "$snapshot"
-    dotnet format "$snapshot/ONIMods.sln" --include "${staged_cs_files[@]}"
+    dotnet format "$snapshot/ONIMods.sln" --include "${staged_cs_dirs[@]}"
   )
 
   if [[ "$(git write-tree)" != "$index_tree" ]]; then
