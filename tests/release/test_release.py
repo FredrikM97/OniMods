@@ -171,8 +171,18 @@ class ReleaseTests(unittest.TestCase):
         release.draft()
         notes = (self.workspace / "release-notes.md").read_text()
         self.assertIn("### Alpha", notes)
-        self.assertIn("### Beta\n**Not publishable:** No Workshop ID or GitHub-only opt-in.\n", notes)
-        self.assertNotIn("### Alpha\n**Not publishable:**", notes)
+        self.assertIn("### Beta (Not releasable)\n", notes)
+        self.assertNotIn("**Not publishable:**", notes)
+        self.assertNotIn("### Alpha (Not releasable)", notes)
+
+        (self.workspace / "shared.txt").write_text("shared\n")
+        self.git("add", "shared.txt")
+        self.git("commit", "-qm", "Shared change")
+        release.draft()
+        notes = (self.workspace / "release-notes.md").read_text()
+        self.assertLess(notes.index("### Alpha"), notes.index("### Beta (Not releasable)"))
+        self.assertLess(notes.index("### Beta (Not releasable)"),
+                        notes.index("### Other changes"))
 
         os.environ["RELEASE_INPUTS"] = '{"action":"publish_selected","release_beta":true}'
         release.prepare()
@@ -208,7 +218,7 @@ class ReleaseTests(unittest.TestCase):
 
         release.draft()
         notes = (self.workspace / "release-notes.md").read_text()
-        self.assertIn("### Beta\n**Not publishable:** No Workshop ID or GitHub-only opt-in.\n- Beta change", notes)
+        self.assertIn("### Beta (Not releasable)\n- Beta change", notes)
         self.assertNotIn("Initial mods", notes)
         self.assertNotIn("### Alpha", notes)
         self.assertTrue(any(call[:3] == ("gh", "release", "create") for call in self.calls))

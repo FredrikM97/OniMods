@@ -239,17 +239,20 @@ def draft():
     releases = release_list()
     previous = previous_releases(mods, releases)
     last_tag = latest_tag()
-    sections = []
+    releasable_sections = []
+    unreleasable_sections = []
     for mod in mods:
         previous_tag = previous.get(mod, ("", ""))[0]
         text = changes(mod, "HEAD", previous_tag, include_tests=True)
         if text:
             if mod not in eligible_mods:
-                text = "**Not publishable:** No Workshop ID or GitHub-only opt-in.\n" + text
-            sections.append(heading(mod, text))
+                unreleasable_sections.append(heading(f"{mod} (Not releasable)", text))
+            else:
+                releasable_sections.append(heading(mod, text))
     revision = f"{last_tag}..HEAD" if last_tag else "HEAD"
     excluded = [path for mod in mods for path in (f"{mod}/", f"tests/{mod}.Tests/")]
     other = git_changes(revision, ".", *(f":(exclude,top){path}" for path in excluded))
+    sections = releasable_sections + unreleasable_sections
     if other:
         sections.append(heading("Other changes", other))
     repo = os.environ["REPOSITORY"]
