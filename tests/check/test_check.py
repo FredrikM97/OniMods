@@ -6,7 +6,8 @@ import unittest
 
 
 ROOT = Path(__file__).resolve().parents[2]
-CHECK_SCRIPT = ROOT / ".github/scripts/check.sh"
+CHECK_PYTHON = ROOT / ".github/scripts/check.py"
+COMMON_PYTHON = ROOT / "scripts/common.py"
 PRE_COMMIT_HOOK = ROOT / ".devcontainer/hooks/pre-commit"
 
 
@@ -23,20 +24,44 @@ class CheckScriptTests(unittest.TestCase):
             "class DummyTests(unittest.TestCase):\n"
             "    def test_dummy(self):\n"
             "        pass\n")
+        (self.root / "tests/check").mkdir(parents=True)
+        (self.root / "tests/check/test_dummy.py").write_text(
+            "import unittest\n"
+            "class DummyTests(unittest.TestCase):\n"
+            "    def test_dummy(self):\n"
+            "        pass\n")
         (self.root / "tests/oni-references").mkdir(parents=True)
         (self.root / "tests/oni-references/check.sh").write_text("#!/usr/bin/env bash\nexit 0\n")
         (self.root / "scripts/OniBuildInfo").mkdir(parents=True)
         (self.root / "scripts/OniBuildInfo/OniBuildInfo.csproj").write_text("project\n")
-        (self.root / "scripts/package.sh").write_text(
-            "#!/usr/bin/env bash\n"
-            "printf '%s\\n' \"$*\" >> \"$PACKAGE_LOG\"\n")
-        (self.root / "scripts/package.sh").chmod(0o755)
+        (self.root / "scripts/package.py").write_text(
+            "#!/usr/bin/env python3\n"
+            "import os\n"
+            "from pathlib import Path\n"
+            "import sys\n"
+            "import time\n"
+            "with open(os.environ['PACKAGE_LOG'], 'a') as file:\n"
+            "    file.write(' '.join(sys.argv[1:]) + '\\n')\n"
+            "mod = sys.argv[1]\n"
+            "Path(os.environ['PACKAGE_MARKERS'], mod).touch()\n"
+            "if mod == 'Alpha' and os.environ.get('PACKAGE_REQUIRE_BOTH') == 'true':\n"
+            "    for _ in range(100):\n"
+            "        if Path(os.environ['PACKAGE_MARKERS'], 'Beta').exists():\n"
+            "            break\n"
+            "        time.sleep(0.01)\n"
+            "    else:\n"
+            "        sys.exit(1)\n")
+        (self.root / "scripts/package.py").chmod(0o755)
         (self.root / "ONIMods.sln").write_text("solution\n")
-        (self.root / ".github/scripts/check.sh").write_bytes(CHECK_SCRIPT.read_bytes())
+        (self.root / ".github/scripts/check.py").write_bytes(CHECK_PYTHON.read_bytes())
+        (self.root / "scripts/common.py").write_bytes(COMMON_PYTHON.read_bytes())
+        (self.root / ".github/scripts/check.py").write_bytes(CHECK_PYTHON.read_bytes())
         self.bin = self.root / "bin"
         self.bin.mkdir()
         self.log = self.root / "dotnet.log"
         self.package_log = self.root / "package.log"
+        self.package_markers = self.root / "package-markers"
+        self.package_markers.mkdir()
         self.markers = self.root / "markers"
         self.markers.mkdir()
         fake_dotnet = self.bin / "dotnet"
@@ -60,12 +85,18 @@ if [[ "$1" == test ]]; then
     fi
 fi
 if [[ "$1" == sln ]]; then
-    find "$FAKE_ROOT" -name '*.csproj' -print
+    if [[ -n "${DOTNET_SLN_PROJECTS+x}" ]]; then
+        printf '%s' "$DOTNET_SLN_PROJECTS"
+    else
+        find "$FAKE_ROOT" -name '*.csproj' -printf '%P\\n'
+    fi
 fi
 """)
         fake_dotnet.chmod(0o755)
 
-    def run_check(self, changed_paths, require_both=False, with_game=False):
+    def run_check(self, changed_paths, require_both=False, with_game=False,
+                  solution_projects=None, check=True,
+                  require_both_packages=False, all_tests=False):
         changed_file = self.root / "changed-paths"
         changed_file.write_bytes(b"".join(
             path.encode() + b"\0" for path in changed_paths))
@@ -77,14 +108,22 @@ fi
             "DOTNET_REQUIRE_BOTH": str(require_both).lower(),
             "FAKE_ROOT": str(self.root),
             "PACKAGE_LOG": str(self.package_log),
+            "PACKAGE_MARKERS": str(self.package_markers),
+            "PACKAGE_REQUIRE_BOTH": str(require_both_packages).lower(),
         })
-        args = ["bash", str(self.root / ".github/scripts/check.sh")]
+        if solution_projects is not None:
+            env["DOTNET_SLN_PROJECTS"] = solution_projects
+        args = ["python3", str(self.root / ".github/scripts/check.py")]
         if not with_game:
             args.append("--without-game")
+        if all_tests:
+            args.append("--all-tests")
         args.extend(["--changed-paths-file", str(changed_file)])
-        subprocess.run(
+        result = subprocess.run(
             args,
-            cwd=self.root, env=env, check=True)
+            cwd=self.root, env=env, check=check)
+        if not check:
+            return result
         return self.log.read_text().splitlines() if self.log.exists() else []
 
     def create_test_project(self, mod):
@@ -157,6 +196,41 @@ fi
         self.assertTrue(packages[0].startswith("Alpha "))
         self.assertNotIn("Beta", packages[0])
 
+    def test_changed_mod_packages_run_in_parallel(self):
+        self.create_test_project("Alpha")
+        self.create_test_project("Beta")
+
+        self.run_check(
+            ["Alpha/Alpha.csproj", "Beta/Beta.csproj"], with_game=True,
+            require_both_packages=True)
+
+        packages = self.package_log.read_text().splitlines()
+        self.assertEqual(2, len(packages))
+        self.assertTrue(any(line.startswith("Alpha ") for line in packages))
+        self.assertTrue(any(line.startswith("Beta ") for line in packages))
+
+    def test_all_mod_packages_run_in_parallel(self):
+        self.create_test_project("Alpha")
+        self.create_test_project("Beta")
+
+        self.run_check(
+            [], with_game=True, all_tests=True,
+            require_both_packages=True)
+
+        packages = self.package_log.read_text().splitlines()
+        self.assertEqual(2, len(packages))
+        self.assertTrue(any(line.startswith("Alpha ") for line in packages))
+        self.assertTrue(any(line.startswith("Beta ") for line in packages))
+
+    def test_solution_check_rejects_missing_project(self):
+        self.create_test_project("Alpha")
+
+        result = self.run_check(
+            ["ONIMods.sln"], with_game=True, solution_projects="",
+            check=False)
+
+        self.assertNotEqual(0, result.returncode)
+
 
 class PreCommitHookTests(unittest.TestCase):
     def setUp(self):
@@ -167,8 +241,10 @@ class PreCommitHookTests(unittest.TestCase):
         (self.root / ".github/scripts").mkdir(parents=True)
         (self.root / ".devcontainer/hooks/pre-commit").write_bytes(
             PRE_COMMIT_HOOK.read_bytes())
-        (self.root / ".github/scripts/check.sh").write_text(
-            "#!/usr/bin/env bash\nexit 0\n")
+        (self.root / ".github/scripts/check.py").write_text(
+            "#!/usr/bin/env python3\n")
+        (self.root / "scripts").mkdir(parents=True)
+        (self.root / "scripts/common.py").write_bytes(COMMON_PYTHON.read_bytes())
         (self.root / "ONIMods.sln").write_text("solution\n")
         self.bin = self.root / "bin"
         self.bin.mkdir()
@@ -200,7 +276,7 @@ printf '%s\\n' "$*" >> "$DOTNET_LOG"
             check=True)
         subprocess.run(
             ["git", "-C", str(self.root), "add",
-             ".github/scripts/check.sh", "ONIMods.sln"],
+             ".github/scripts/check.py", "ONIMods.sln"],
             check=True)
 
         env = os.environ.copy()

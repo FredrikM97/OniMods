@@ -505,7 +505,8 @@ class ReleaseTests(unittest.TestCase):
         with mock.patch.object(release.subprocess, "run") as run:
             release.package()
             release.test_mods()
-        self.assertEqual(run.call_args_list[0].args[0][:4], ["bash", "scripts/package.sh", "Alpha", "v1"])
+        self.assertEqual(run.call_args_list[0].args[0][:4],
+                         ["python3", "scripts/package.py", "Alpha", "v1"])
         self.assertEqual(run.call_args_list[1].args[0], ["dotnet", "test", str(project), "-c", "Release"])
 
     def test_oni_build_rejects_invalid_tool_output(self):
@@ -520,7 +521,9 @@ class ReleaseTests(unittest.TestCase):
         project = self.root / "package-project"
         (project / "scripts").mkdir(parents=True)
         (project / "Alpha").mkdir()
-        shutil.copy(ROOT / "scripts/package.sh", project / "scripts/package.sh")
+        shutil.copy(ROOT / "scripts/package.py", project / "scripts/package.py")
+        shutil.copy(ROOT / "scripts/common.py", project / "scripts/common.py")
+        shutil.copy(ROOT / "scripts/package.py", project / "scripts/package.py")
         shutil.copy(ROOT / "THIRD-PARTY-NOTICES.txt", project / "THIRD-PARTY-NOTICES.txt")
         (project / "Alpha/Alpha.csproj").write_text("project\n")
         for name in ("mod.yaml", "mod_info.yaml", "README.md"):
@@ -540,31 +543,98 @@ elif sys.argv[1] == "run":
     Path(sys.argv[-1]).write_text("123\\n")
 else:
     target = next(arg.split("=", 1)[1] for arg in sys.argv if arg.startswith("-p:ModOutputDir="))
+    mod = Path(target).name
     Path(target).mkdir(parents=True, exist_ok=True)
-    (Path(target) / "Alpha.dll").write_text("mod\\n")
+    (Path(target) / f"{mod}.dll").write_text("mod\\n")
     (Path(target) / "mod_info.yaml").write_text("version: v1\\n")
+    marker_dir = os.environ.get("DOTNET_MARKERS")
+    if marker_dir:
+        Path(marker_dir, mod).touch()
+        if os.environ.get("DOTNET_REQUIRE_BOTH") == "1":
+            for _ in range(100):
+                if Path(marker_dir, "Alpha").exists() and Path(marker_dir, "Beta").exists():
+                    break
+                import time
+                time.sleep(0.01)
+            else:
+                sys.exit(1)
 """)
         dotnet.chmod(0o755)
         env = dict(os.environ, PATH=f"{bin_dir}:{os.environ['PATH']}")
-        script = str(project / "scripts/package.sh")
+        script = str(project / "scripts/package.py")
         output = self.root / "package-output"
-        subprocess.run(["bash", script, "Alpha", "v1", str(output)], env=env, check=True)
+        subprocess.run(["python3", script, "Alpha", "v1", str(output)], env=env, check=True)
         self.assertTrue((output / "Alpha-123-v1.zip").is_file())
         with zipfile.ZipFile(output / "Alpha-123-v1.zip") as archive:
             self.assertNotIn("Alpha/README.md", archive.namelist())
         unsafe = self.root / "unsafe"
         (unsafe / "Alpha/anim").mkdir(parents=True)
         (unsafe / "Alpha/anim/Assembly-CSharp.DLL").write_text("game")
-        result = subprocess.run(["bash", script, "Alpha", "", str(unsafe)], env=env,
+        result = subprocess.run(["python3", script, "Alpha", "", str(unsafe)], env=env,
                                 text=True, capture_output=True)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("Unexpected DLL", result.stderr)
-        subprocess.run(["bash", script, "Alpha"], env=env, check=True)
+        subprocess.run(["python3", script, "Alpha"], env=env, check=True)
         self.assertEqual((project / "dist/Alpha/mod_info.yaml").read_text(), "version: dev\n")
         env["DOTNET_FAIL"] = "1"
-        result = subprocess.run(["bash", script, "Alpha"], env=env, capture_output=True)
+        result = subprocess.run(["python3", script, "Alpha"], env=env, capture_output=True)
         self.assertNotEqual(result.returncode, 0)
         self.assertFalse((project / "dist/Alpha").exists())
+
+    def test_default_packages_run_in_parallel(self):
+        project = self.root / "package-project"
+        (project / "scripts").mkdir(parents=True)
+        for mod in ("Alpha", "Beta"):
+            (project / mod).mkdir()
+            (project / mod / f"{mod}.csproj").write_text("project\n")
+            for name in ("mod.yaml", "mod_info.yaml", "README.md"):
+                (project / mod / name).write_text("metadata\n")
+        shutil.copy(ROOT / "scripts/package.py", project / "scripts/package.py")
+        shutil.copy(ROOT / "scripts/common.py", project / "scripts/common.py")
+        shutil.copy(ROOT / "scripts/package.py", project / "scripts/package.py")
+        shutil.copy(ROOT / "THIRD-PARTY-NOTICES.txt", project / "THIRD-PARTY-NOTICES.txt")
+        bin_dir = self.root / "bin"
+        bin_dir.mkdir()
+        dotnet = bin_dir / "dotnet"
+        dotnet.write_text("""#!/usr/bin/env python3
+import os
+from pathlib import Path
+import sys
+if sys.argv[1] == "msbuild":
+    print("/game/Managed")
+elif sys.argv[1] == "run":
+    Path(sys.argv[-1]).write_text("123\\n")
+else:
+    target = next(arg.split("=", 1)[1] for arg in sys.argv if arg.startswith("-p:ModOutputDir="))
+    mod = Path(target).name
+    Path(target).mkdir(parents=True, exist_ok=True)
+    (Path(target) / f"{mod}.dll").write_text("mod\\n")
+    (Path(target) / "mod_info.yaml").write_text("version: v1\\n")
+    marker_dir = Path(os.environ["DOTNET_MARKERS"])
+    Path(marker_dir, mod).touch()
+    if mod == "Alpha":
+        for _ in range(100):
+            if Path(marker_dir, "Beta").exists():
+                break
+            import time
+            time.sleep(0.01)
+        else:
+            sys.exit(1)
+""")
+        dotnet.chmod(0o755)
+        marker_dir = self.root / "markers"
+        marker_dir.mkdir()
+        env = dict(os.environ, PATH=f"{bin_dir}:{os.environ['PATH']}",
+                   DOTNET_MARKERS=str(marker_dir))
+        subprocess.run(
+            ["python3", str(project / "scripts/package.py")], env=env, check=True)
+
+        self.assertEqual(
+            (project / "dist/Alpha/mod_info.yaml").read_text(),
+            "version: dev\n")
+        self.assertEqual(
+            (project / "dist/Beta/mod_info.yaml").read_text(),
+            "version: dev\n")
 
 
 if __name__ == "__main__":

@@ -329,7 +329,7 @@ def package():
     directory = Path(os.environ["RUNNER_TEMP"]) / "package"
     for mod in selected_mods():
         name, version = mod["name"], mod["version"]
-        subprocess.run(["bash", "scripts/package.sh", name, version, str(directory)], check=True)
+        subprocess.run(["python3", "scripts/package.py", name, version, str(directory)], check=True)
         package_archive(name, version, build)
 
 

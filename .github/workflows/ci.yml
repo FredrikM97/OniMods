@@ -21,4 +21,4 @@ jobs:
           dotnet-version: 11.0.x
       - name: Run checks
         shell: bash
-        run: bash .github/scripts/check.sh --all-tests
+        run: python3 .github/scripts/check.py --all-tests

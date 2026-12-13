@@ -30,6 +30,6 @@ Builds use the downloaded assemblies or fall back to `lib/`. Set
 `ONI_MANAGED_DIR` to use another Managed directory. Build packages or run checks:
 
 ```bash
-bash scripts/package.sh  # mod-named folders in dist/
-bash .github/scripts/check.sh  # formatting and tests
+python3 scripts/package.py  # mod-named folders in dist/
+python3 .github/scripts/check.py  # formatting and tests
 ```
