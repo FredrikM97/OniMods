@@ -137,6 +137,21 @@ namespace SuitNetworks
         }
     }
 
+    [HarmonyPatch(typeof(GameInputMapping), nameof(GameInputMapping.CompareActionKeyCodes))]
+    internal static class UnboundActionComparisonPatch
+    {
+        private static bool Prefix(Action a, Action b, ref bool __result)
+        {
+            if (a == Action.Invalid || b == Action.Invalid)
+            {
+                __result = false;
+                return false;
+            }
+
+            return true;
+        }
+    }
+
     [HarmonyPatch(typeof(CameraController), "OnKeyDown")]
     internal static class SuitNetworksModalZoomPatch
     {
