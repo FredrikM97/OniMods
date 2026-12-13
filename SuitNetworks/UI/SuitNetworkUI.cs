@@ -71,7 +71,7 @@ namespace SuitNetworks
             return image;
         }
 
-        internal static void AddStencilViewportMask(GameObject scrollPane)
+        internal static void EnsureViewportClip(GameObject scrollPane)
         {
             ScrollRect scrollRect = scrollPane.GetComponent<ScrollRect>();
             if (scrollRect == null || scrollRect.viewport == null)
@@ -83,16 +83,6 @@ namespace SuitNetworks
                 rectMask = viewport.AddComponent<RectMask2D>();
             rectMask.enabled = true;
 
-            RawImage maskGraphic = viewport.GetComponent<RawImage>();
-            if (maskGraphic == null)
-                maskGraphic = viewport.AddComponent<RawImage>();
-            maskGraphic.texture = Texture2D.whiteTexture;
-            maskGraphic.raycastTarget = false;
-
-            Mask mask = viewport.GetComponent<Mask>();
-            if (mask == null)
-                mask = viewport.AddComponent<Mask>();
-            mask.showMaskGraphic = false;
         }
 
         internal static void SetFlexWidth(GameObject element, float flexWidth)

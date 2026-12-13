@@ -275,7 +275,7 @@ namespace SuitNetworks
 
         private void SetupScrollPane(GameObject scrollPane)
         {
-            SuitNetworkUI.AddStencilViewportMask(scrollPane);
+            SuitNetworkUI.EnsureViewportClip(scrollPane);
             scrollRect = scrollPane.GetComponent<ScrollRect>();
             if (scrollRect == null)
                 throw new System.InvalidOperationException("PLib scroll pane has no ScrollRect.");

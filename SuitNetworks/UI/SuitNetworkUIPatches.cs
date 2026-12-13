@@ -32,7 +32,7 @@ namespace SuitNetworks
 
             const string icon = "icon_action_disinfect";
             ToolMenu.ToolCollection collection = ToolMenu.CreateToolCollection(
-                "Suit Groups", icon, Action.NumActions, ToolName,
+                "Suit Groups", icon, Action.Invalid, ToolName,
                 "Manage suit groups and duplicant access.", largeIcon: true);
             collection.tools[0].onSelectCallback = OnToolSelected;
             __instance.basicTools.Insert(Math.Min(3, __instance.basicTools.Count), collection);
@@ -121,19 +121,6 @@ namespace SuitNetworks
                 new Vector2(0.5f, 0.5f), 100f);
             suitIcon.name = "SuitNetworksToolbarIcon";
             return suitIcon;
-        }
-    }
-
-    [HarmonyPatch(typeof(GameInputMapping), nameof(GameInputMapping.CompareActionKeyCodes))]
-    internal static class UnboundActionComparisonPatch
-    {
-        private static bool Prefix(Action a, Action b, ref bool __result)
-        {
-            if (a != Action.NumActions && b != Action.NumActions)
-                return true;
-
-            __result = false;
-            return false;
         }
     }
 

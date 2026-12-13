@@ -48,7 +48,7 @@ namespace SuitNetworks
                 ScrollVertical = true,
                 FlexSize = Vector2.one,
                 TrackSize = 12
-            }.AddOnRealize(SuitNetworkUI.AddStencilViewportMask);
+            }.AddOnRealize(SuitNetworkUI.EnsureViewportClip);
             var heading = new PLabel("NetworksHeading")
             {
                 Text = "Groups",
