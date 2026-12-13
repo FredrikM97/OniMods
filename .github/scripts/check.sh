@@ -34,47 +34,6 @@ while (($#)); do
     esac
 done
 
-if [[ "$without_game" != true ]]; then
-    echo "Checking required ONI libraries..."
-    python3 "$root/.github/scripts/oni_references.py" check "$root/lib"
-    export ONI_MANAGED_DIR="$root/lib"
-    export GameManagedDir="$root/lib"
-fi
-
-export PYTHONDONTWRITEBYTECODE=1
-echo "Testing release scripts..."
-python3 -m unittest discover -s "$root/tests/release"
-if [[ "${ONI_CHECK_SKIP_SELF_TESTS:-false}" != true ]]; then
-    echo "Testing check scripts..."
-    python3 -m unittest discover -s "$root/tests/check"
-fi
-echo "Testing ONI reference handling..."
-bash "$root/tests/oni-references/check.sh"
-
-projects=(
-    "$root"/scripts/OniBuildInfo/OniBuildInfo.csproj
-    "$root"/tests/*/*.csproj
-)
-if [[ "$without_game" == true ]]; then
-    for project in "${projects[@]}"; do
-        echo "Checking formatting: ${project#"$root"/}"
-        dotnet format "$project" --verify-no-changes
-    done
-else
-    projects+=("$root"/*/*.csproj)
-    solution_projects=$(dotnet sln "$root/ONIMods.sln" list)
-    solution_projects=${solution_projects//\\//}
-    for project in "${projects[@]}"; do
-        relative_project=${project#"$root"/}
-        if ! grep -Fxq -- "$relative_project" <<< "$solution_projects"; then
-            echo "Project is missing from ONIMods.sln: $relative_project" >&2
-            exit 1
-        fi
-    done
-    echo "Checking solution formatting..."
-    dotnet format "$root/ONIMods.sln" --verify-no-changes
-fi
-
 changed_paths=()
 if [[ -n "$changed_paths_file" ]]; then
     if [[ ! -f "$changed_paths_file" ]]; then
@@ -93,34 +52,124 @@ fi
 
 test_all=$all_tests
 test_mods=()
+package_mods=()
+format_projects=()
+check_release_scripts=false
+check_check_scripts=false
+check_oni_references=false
+check_solution=false
 if ((${#changed_paths[@]} == 0)); then
-    test_all=true
+    if [[ -z "$changed_paths_file" ]]; then
+        test_all=true
+    fi
 else
     for path in "${changed_paths[@]}"; do
         case "$path" in
             Directory.Build.props|Directory.Build.targets|global.json|lib/*)
                 test_all=true
                 ;;
+            .github/scripts/release/*|tests/release/*)
+                check_release_scripts=true
+                ;;
+            .github/scripts/check.sh|.devcontainer/hooks/pre-commit|tests/check/*)
+                check_check_scripts=true
+                ;;
+            .github/scripts/oni_references.py|tests/oni-references/*)
+                check_oni_references=true
+                ;;
+            ONIMods.sln)
+                check_solution=true
+                ;;
             tests/*/*.csproj)
                 test_dir=${path#tests/}
                 test_dir=${test_dir%%/*}
                 mod=${test_dir%.Tests}
                 test_mods+=("$mod")
+                format_projects+=("$root/tests/$mod.Tests/$mod.Tests.csproj")
                 ;;
             tests/*.Tests/*)
                 test_dir=${path#tests/}
                 test_dir=${test_dir%%/*}
                 mod=${test_dir%.Tests}
                 test_mods+=("$mod")
+                format_projects+=("$root/tests/$mod.Tests/$mod.Tests.csproj")
                 ;;
             */*)
                 mod=${path%%/*}
                 if [[ -f "$root/$mod/$mod.csproj" ]]; then
                     test_mods+=("$mod")
+                    package_mods+=("$mod")
+                    format_projects+=("$root/$mod/$mod.csproj")
                 fi
                 ;;
         esac
     done
+fi
+
+if [[ "$test_all" == true ]]; then
+    check_release_scripts=true
+    check_check_scripts=true
+    check_oni_references=true
+    check_solution=true
+    package_mods=()
+fi
+
+export PYTHONDONTWRITEBYTECODE=1
+if [[ "$check_release_scripts" == true ]]; then
+    echo "Testing release scripts..."
+    python3 -m unittest discover -s "$root/tests/release"
+fi
+if [[ "$check_check_scripts" == true ]]; then
+    echo "Testing check scripts..."
+    python3 -m unittest discover -s "$root/tests/check"
+fi
+if [[ "$check_oni_references" == true ]]; then
+    echo "Testing ONI reference handling..."
+    bash "$root/tests/oni-references/check.sh"
+fi
+
+if [[ "$without_game" != true && ( "$test_all" == true || ${#package_mods[@]} -gt 0 ) ]]; then
+    echo "Checking required ONI libraries..."
+    python3 "$root/.github/scripts/oni_references.py" check "$root/lib"
+    export ONI_MANAGED_DIR="$root/lib"
+    export GameManagedDir="$root/lib"
+fi
+
+if [[ "$test_all" == true ]]; then
+    format_projects=(
+        "$root"/scripts/OniBuildInfo/OniBuildInfo.csproj
+        "$root"/tests/*/*.csproj
+    )
+fi
+
+if [[ "$without_game" != true && "$test_all" == true ]]; then
+    format_projects+=("$root"/*/*.csproj)
+fi
+
+for project in "${format_projects[@]}"; do
+    if [[ -f "$project" ]]; then
+        echo "Checking formatting: ${project#"$root"/}"
+        dotnet format "$project" --verify-no-changes
+    fi
+done
+
+if [[ "$without_game" != true && "$check_solution" == true ]]; then
+    projects=(
+        "$root"/scripts/OniBuildInfo/OniBuildInfo.csproj
+        "$root"/tests/*/*.csproj
+        "$root"/*/*.csproj
+    )
+    solution_projects=$(dotnet sln "$root/ONIMods.sln" list)
+    solution_projects=${solution_projects//\\//}
+    for project in "${projects[@]}"; do
+        relative_project=${project#"$root"/}
+        if ! grep -Fxq -- "$relative_project" <<< "$solution_projects"; then
+            echo "Project is missing from ONIMods.sln: $relative_project" >&2
+            exit 1
+        fi
+    done
+    echo "Checking solution formatting..."
+    dotnet format "$root/ONIMods.sln" --verify-no-changes
 fi
 
 test_projects=()
@@ -169,10 +218,17 @@ if ((${#test_projects[@]})); then
     fi
 fi
 
-if [[ "$without_game" != true ]]; then
+if [[ "$without_game" != true && "$test_all" == true ]]; then
     echo "Building and packaging mods..."
     package_dir=$(mktemp -d "${TMPDIR:-/tmp}/oni-ci-package.XXXXXXXX")
     trap 'rm -rf -- "$package_dir"' EXIT
     bash "$root/scripts/package.sh" --all "" "$package_dir"
+elif [[ "$without_game" != true && ${#package_mods[@]} -gt 0 ]]; then
+    echo "Building and packaging changed mods..."
+    package_dir=$(mktemp -d "${TMPDIR:-/tmp}/oni-ci-package.XXXXXXXX")
+    trap 'rm -rf -- "$package_dir"' EXIT
+    for mod in $(printf '%s\n' "${package_mods[@]}" | sort -u); do
+        bash "$root/scripts/package.sh" "$mod" "" "$package_dir"
+    done
 fi
 echo "All checks passed."

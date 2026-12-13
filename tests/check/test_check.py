@@ -15,6 +15,7 @@ class CheckScriptTests(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
         (self.root / ".github/scripts").mkdir(parents=True)
+        (self.root / ".github/scripts/oni_references.py").write_text("exit(0)\n")
         (self.root / "tests/release").mkdir(parents=True)
         (self.root / "tests/release/test_dummy.py").write_text(
             "import unittest\n"
@@ -25,10 +26,16 @@ class CheckScriptTests(unittest.TestCase):
         (self.root / "tests/oni-references/check.sh").write_text("#!/usr/bin/env bash\nexit 0\n")
         (self.root / "scripts/OniBuildInfo").mkdir(parents=True)
         (self.root / "scripts/OniBuildInfo/OniBuildInfo.csproj").write_text("project\n")
+        (self.root / "scripts/package.sh").write_text(
+            "#!/usr/bin/env bash\n"
+            "printf '%s\\n' \"$*\" >> \"$PACKAGE_LOG\"\n")
+        (self.root / "scripts/package.sh").chmod(0o755)
+        (self.root / "ONIMods.sln").write_text("solution\n")
         (self.root / ".github/scripts/check.sh").write_bytes(CHECK_SCRIPT.read_bytes())
         self.bin = self.root / "bin"
         self.bin.mkdir()
         self.log = self.root / "dotnet.log"
+        self.package_log = self.root / "package.log"
         self.markers = self.root / "markers"
         self.markers.mkdir()
         fake_dotnet = self.bin / "dotnet"
@@ -51,10 +58,13 @@ if [[ "$1" == test ]]; then
         exit 1
     fi
 fi
+if [[ "$1" == sln ]]; then
+    find "$FAKE_ROOT" -name '*.csproj' -print
+fi
 """)
         fake_dotnet.chmod(0o755)
 
-    def run_check(self, changed_paths, require_both=False):
+    def run_check(self, changed_paths, require_both=False, with_game=False):
         changed_file = self.root / "changed-paths"
         changed_file.write_bytes(b"".join(
             path.encode() + b"\0" for path in changed_paths))
@@ -64,13 +74,17 @@ fi
             "DOTNET_LOG": str(self.log),
             "DOTNET_MARKERS": str(self.markers),
             "DOTNET_REQUIRE_BOTH": str(require_both).lower(),
-            "ONI_CHECK_SKIP_SELF_TESTS": "true",
+            "FAKE_ROOT": str(self.root),
+            "PACKAGE_LOG": str(self.package_log),
         })
+        args = ["bash", str(self.root / ".github/scripts/check.sh")]
+        if not with_game:
+            args.append("--without-game")
+        args.extend(["--changed-paths-file", str(changed_file)])
         subprocess.run(
-            ["bash", str(self.root / ".github/scripts/check.sh"),
-             "--without-game", "--changed-paths-file", str(changed_file)],
+            args,
             cwd=self.root, env=env, check=True)
-        return self.log.read_text().splitlines()
+        return self.log.read_text().splitlines() if self.log.exists() else []
 
     def create_test_project(self, mod):
         project = self.root / f"tests/{mod}.Tests/{mod}.Tests.csproj"
@@ -102,6 +116,45 @@ fi
         self.assertEqual(2, len(test_calls))
         self.assertTrue(any("Alpha.Tests.csproj" in call for call in test_calls))
         self.assertTrue(any("Beta.Tests.csproj" in call for call in test_calls))
+
+    def test_agent_change_runs_no_mod_checks(self):
+        self.create_test_project("Alpha")
+
+        calls = self.run_check(["AGENTS.md"], with_game=True)
+
+        self.assertFalse(any(call.startswith("test ") for call in calls))
+        self.assertFalse(any(call.startswith("format ") for call in calls))
+        self.assertFalse(self.package_log.exists())
+
+    def test_empty_staged_path_file_runs_no_checks(self):
+        self.create_test_project("Alpha")
+
+        calls = self.run_check([], with_game=True)
+
+        self.assertFalse(any(call.startswith("test ") for call in calls))
+        self.assertFalse(any(call.startswith("format ") for call in calls))
+        self.assertFalse(self.package_log.exists())
+
+    def test_test_only_change_does_not_package_mod(self):
+        self.create_test_project("Alpha")
+
+        calls = self.run_check(
+            ["tests/Alpha.Tests/Alpha.Tests.csproj"], with_game=True)
+
+        test_calls = [call for call in calls if call.startswith("test ")]
+        self.assertEqual(1, len(test_calls))
+        self.assertFalse(self.package_log.exists())
+
+    def test_changed_mod_packages_only_that_mod(self):
+        self.create_test_project("Alpha")
+        self.create_test_project("Beta")
+
+        self.run_check(["Alpha/Alpha.csproj"], with_game=True)
+
+        packages = self.package_log.read_text().splitlines()
+        self.assertEqual(1, len(packages))
+        self.assertTrue(packages[0].startswith("Alpha "))
+        self.assertNotIn("Beta", packages[0])
 
 
 if __name__ == "__main__":
