@@ -1,5 +1,6 @@
 import importlib
 from datetime import datetime, timezone
+from io import StringIO
 import json
 import os
 from pathlib import Path
@@ -22,6 +23,10 @@ with mock.patch.dict(os.environ, {"GITHUB_WORKSPACE": str(ROOT)}), \
 
 class ReleaseTests(unittest.TestCase):
     def setUp(self):
+        self.output_capture = StringIO()
+        self.stdout_patch = mock.patch("sys.stdout", self.output_capture)
+        self.stdout_patch.start()
+        self.addCleanup(self.stdout_patch.stop)
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
