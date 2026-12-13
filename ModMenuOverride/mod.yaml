@@ -1,0 +1,3 @@
+title: "Mod Menu Override"
+description: "Split the mod menu into subscribed and local tabs, with local mods overriding matching subscribed mods."
+staticID: "ModMenuOverride"
