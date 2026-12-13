@@ -2,6 +2,11 @@
 
 Do not run tests unless the user explicitly asks you to.
 
+When fixing a bug or issue, add focused regression tests that cover the problem
+and prevent it from returning.
+
+Never create a git commit
+
 Use plain, natural language in replies and documentation. Keep sentences short
 and concrete. Avoid jargon, filler, and stiff or formulaic wording. Use tables
 when they make rules, options, or examples easier to compare.
