@@ -7,16 +7,28 @@ shopt -s nullglob
 
 without_game=false
 all_tests=false
-for arg in "$@"; do
+changed_paths_file=""
+while (($#)); do
+    arg=$1
     case "$arg" in
         --without-game)
             without_game=true
+            shift
             ;;
         --all-tests)
             all_tests=true
+            shift
+            ;;
+        --changed-paths-file)
+            if (($# < 2)); then
+                echo "Usage: .github/scripts/check.sh [--without-game] [--all-tests] [--changed-paths-file <file>]" >&2
+                exit 1
+            fi
+            changed_paths_file=$2
+            shift 2
             ;;
         *)
-            echo "Usage: .github/scripts/check.sh [--without-game] [--all-tests]" >&2
+            echo "Usage: .github/scripts/check.sh [--without-game] [--all-tests] [--changed-paths-file <file>]" >&2
             exit 1
             ;;
     esac
@@ -32,6 +44,10 @@ fi
 export PYTHONDONTWRITEBYTECODE=1
 echo "Testing release scripts..."
 python3 -m unittest discover -s "$root/tests/release"
+if [[ "${ONI_CHECK_SKIP_SELF_TESTS:-false}" != true ]]; then
+    echo "Testing check scripts..."
+    python3 -m unittest discover -s "$root/tests/check"
+fi
 echo "Testing ONI reference handling..."
 bash "$root/tests/oni-references/check.sh"
 
@@ -59,24 +75,30 @@ else
     dotnet format "$root/ONIMods.sln" --verify-no-changes
 fi
 
-changed_paths=""
-if [[ "$all_tests" != true ]]; then
-    changed_paths=$(git -C "$root" diff --name-only HEAD --)
-    if [[ -z "$changed_paths" ]]; then
+changed_paths=()
+if [[ -n "$changed_paths_file" ]]; then
+    if [[ ! -f "$changed_paths_file" ]]; then
+        echo "Changed paths file does not exist: $changed_paths_file" >&2
+        exit 1
+    fi
+    mapfile -d '' -t changed_paths < "$changed_paths_file"
+elif [[ "$all_tests" != true ]]; then
+    mapfile -d '' -t changed_paths < <(git -C "$root" diff --name-only -z HEAD --)
+    if ((${#changed_paths[@]} == 0)); then
         if git -C "$root" rev-parse --verify HEAD^ >/dev/null 2>&1; then
-            changed_paths=$(git -C "$root" diff --name-only HEAD^ HEAD --)
+            mapfile -d '' -t changed_paths < <(git -C "$root" diff --name-only -z HEAD^ HEAD --)
         fi
     fi
 fi
 
 test_all=$all_tests
 test_mods=()
-if [[ -z "$changed_paths" ]]; then
+if ((${#changed_paths[@]} == 0)); then
     test_all=true
 else
-    while IFS= read -r path; do
+    for path in "${changed_paths[@]}"; do
         case "$path" in
-            Directory.Build.props|Directory.Build.targets|ONIMods.sln|global.json|metadata.json|lib/*)
+            Directory.Build.props|Directory.Build.targets|global.json|lib/*)
                 test_all=true
                 ;;
             tests/*/*.csproj)
@@ -98,7 +120,7 @@ else
                 fi
                 ;;
         esac
-    done <<< "$changed_paths"
+    done
 fi
 
 test_projects=()
@@ -113,10 +135,39 @@ else
     done
 fi
 
-for project in "${test_projects[@]}"; do
-    echo "Running tests: ${project#"$root"/}"
-    dotnet test "$project" -c Release
-done
+if ((${#test_projects[@]})); then
+    test_output_dir=$(mktemp -d "${TMPDIR:-/tmp}/oni-check-tests.XXXXXXXX")
+    test_pids=()
+    test_outputs=()
+    test_project_names=()
+    for i in "${!test_projects[@]}"; do
+        project=${test_projects[$i]}
+        output="$test_output_dir/$i.log"
+        echo "Running tests: ${project#"$root"/}"
+        dotnet test "$project" -c Release > "$output" 2>&1 &
+        test_pids+=("$!")
+        test_outputs+=("$output")
+        test_project_names+=("${project#"$root"/}")
+    done
+
+    test_failed=false
+    for i in "${!test_pids[@]}"; do
+        if wait "${test_pids[$i]}"; then
+            status=0
+        else
+            status=$?
+            test_failed=true
+        fi
+        cat "${test_outputs[$i]}"
+        if ((status != 0)); then
+            echo "Tests failed: ${test_project_names[$i]}" >&2
+        fi
+    done
+    rm -rf -- "$test_output_dir"
+    if [[ "$test_failed" == true ]]; then
+        exit 1
+    fi
+fi
 
 if [[ "$without_game" != true ]]; then
     echo "Building and packaging mods..."

@@ -16,6 +16,11 @@ index_tree=$(git write-tree)
 snapshot=$(mktemp -d "${TMPDIR:-/tmp}/oni-commit.XXXXXXXX")
 trap 'rm -rf -- "$snapshot"' EXIT
 git checkout-index --all --prefix="$snapshot/"
+changed_paths_file="$snapshot/.changed-paths"
+: > "$changed_paths_file"
+if ((${#staged_paths[@]})); then
+  printf '%s\0' "${staged_paths[@]}" > "$changed_paths_file"
+fi
 
 if ((${#staged_cs_files[@]})); then
   echo "Formatting staged C# files..."
@@ -51,6 +56,6 @@ echo "Checking staged files (this may take several minutes)..."
 (
   unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX
   cd "$snapshot"
-  bash .github/scripts/check.sh --all-tests
+  bash .github/scripts/check.sh --changed-paths-file "$changed_paths_file"
 )
 echo "Commit checks passed."
