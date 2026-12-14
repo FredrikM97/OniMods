@@ -3,6 +3,19 @@ using System.Reflection;
 
 namespace HarmonyLib
 {
+    [AttributeUsage(AttributeTargets.Class)]
+    internal sealed class HarmonyPatch : Attribute
+    {
+        internal HarmonyPatch(Type type, string method)
+        {
+        }
+    }
+
+    public sealed class Harmony
+    {
+        internal static bool PatchesApplied;
+    }
+
     internal static class AccessTools
     {
         internal static FieldInfo Field(Type type, string name)
@@ -19,6 +32,23 @@ namespace HarmonyLib
 
 namespace KMod
 {
+    [Flags]
+    public enum Content
+    {
+        DLL = 1,
+        Strings = 2
+    }
+
+    public class UserMod2
+    {
+        public Mod mod;
+
+        public virtual void OnLoad(HarmonyLib.Harmony harmony)
+        {
+            HarmonyLib.Harmony.PatchesApplied = true;
+        }
+    }
+
     public struct Label
     {
         public enum DistributionPlatform
@@ -40,19 +70,83 @@ namespace KMod
         public bool is_subscribed;
         public string staticID;
         public string title;
+        public Content loaded_content;
+        public Action OnLoad;
         public bool IsLocal { get; set; }
         public bool IsDev { get; set; }
         public bool EnabledForActiveDlc { get; set; } = true;
 
         public bool IsEnabledForActiveDlc()
         {
-            return EnabledForActiveDlc;
+            bool result = EnabledForActiveDlc;
+            if (HarmonyLib.Harmony.PatchesApplied)
+                ModMenuOverride.EnabledModPatch.Postfix(this, ref result);
+            return result;
+        }
+
+        public void Load(Content content)
+        {
+            content &= ~loaded_content;
+            if ((content & Content.DLL) != 0)
+                OnLoad?.Invoke();
+            loaded_content |= content;
         }
     }
 
     public sealed class Manager
     {
         public System.Collections.Generic.List<Mod> mods;
+        internal readonly List<Mod> LoadErrors = new();
+        internal static readonly List<(string Title, string Text, Action Confirm)> Dialogs = new();
+        internal bool SaveSucceeds = true;
+        internal List<Mod> SavedOrder;
+
+        public void Load(Content content)
+        {
+            foreach (Mod mod in mods)
+            {
+                if (mod.IsEnabledForActiveDlc())
+                    mod.Load(content);
+            }
+            foreach (Mod mod in mods)
+            {
+                if (mod.IsEnabledForActiveDlc() && (mod.loaded_content & content) != content)
+                    LoadErrors.Add(mod);
+            }
+        }
+
+        public static void Dialog(UnityEngine.GameObject parent, string title = null,
+            string text = null, string confirm_text = null, Action on_confirm = null,
+            string cancel_text = null)
+        {
+            Dialogs.Add((title, text, on_confirm));
+        }
+
+        public void Reinsert(int source_index, int target_index, bool move_to_end, object caller)
+        {
+            Mod item = mods[source_index];
+            mods.RemoveAt(source_index);
+            if (source_index > target_index)
+                target_index++;
+            mods.Insert(target_index, item);
+        }
+
+        public bool Save()
+        {
+            if (SaveSucceeds)
+                SavedOrder = new List<Mod>(mods);
+            return SaveSucceeds;
+        }
+    }
+}
+
+namespace PeterHan.PLib.Core
+{
+    public static class PUtil
+    {
+        public static void InitLibrary(bool log)
+        {
+        }
     }
 }
 
@@ -79,6 +173,7 @@ namespace PeterHan.PLib.UI
         public int Spacing { get; set; }
         public UnityEngine.Vector2 FlexSize { get; set; }
         public UnityEngine.Color BackColor { get; set; }
+        public UnityEngine.RectOffset Margin { get; set; }
 
         public PPanel AddChild(IUIComponent child)
         {
@@ -95,6 +190,8 @@ namespace PeterHan.PLib.UI
 
     public sealed class PButton : IUIComponent
     {
+        private PUIDelegates.OnRealize onRealize;
+
         public PButton(string name)
         {
         }
@@ -108,7 +205,19 @@ namespace PeterHan.PLib.UI
 
         public PButton AddOnRealize(PUIDelegates.OnRealize onRealize)
         {
+            this.onRealize += onRealize;
             return this;
+        }
+
+        public UnityEngine.GameObject Build()
+        {
+            var go = new UnityEngine.GameObject
+            {
+                KButtonComponent = new KButton { bgImage = new KImage() },
+                LocTextComponent = new LocText()
+            };
+            onRealize?.Invoke(go);
+            return go;
         }
 
         public PButton SetKleiBlueStyle()
@@ -133,8 +242,13 @@ namespace PeterHan.PLib.UI
         public static class Colors
         {
             public static UnityEngine.Color DialogDarkBackground => UnityEngine.Color.black;
-            public static UnityEngine.Color SelectionForeground => UnityEngine.Color.blue;
+            public static UnityEngine.Color SelectionForeground => UnityEngine.Color.black;
             public static UnityEngine.Color SelectionBackground => UnityEngine.Color.blue;
+            public static ColorStyleSetting ButtonBlueStyle { get; } = new()
+            {
+                inactiveColor = UnityEngine.Color.black,
+                hoverColor = UnityEngine.Color.grey
+            };
         }
     }
 }
@@ -146,6 +260,23 @@ namespace UnityEngine
         public static void Destroy(Object target)
         {
         }
+    }
+
+    public class ScriptableObject : Object
+    {
+        public static T CreateInstance<T>() where T : ScriptableObject, new()
+        {
+            return new T();
+        }
+    }
+
+    public static class Debug
+    {
+        internal static readonly List<string> Warnings = new();
+        internal static readonly List<string> Errors = new();
+
+        public static void LogWarning(string message) => Warnings.Add(message);
+        public static void LogError(string message) => Errors.Add(message);
     }
 
     public struct Vector2
@@ -165,10 +296,12 @@ namespace UnityEngine
 
     public struct Color
     {
-        public static Color white => new();
-        public static Color blue => new();
-        public static Color black => new();
-        public static Color clear => new();
+        private int value { get; set; }
+        public static Color white => new() { value = 1 };
+        public static Color blue => new() { value = 2 };
+        public static Color black => new() { value = 3 };
+        public static Color clear => new() { value = 4 };
+        public static Color grey => new() { value = 5 };
     }
 
     public sealed class RectOffset
@@ -228,11 +361,44 @@ public sealed class KButton
 
 public sealed class KImage
 {
+    public enum ColorSelector
+    {
+        Active,
+        Inactive,
+        Hover
+    }
+
     public UnityEngine.GameObject gameObject = new();
     public bool enabled = true;
     public bool raycastTarget;
     public UnityEngine.Color color;
     public object sprite = new();
+    public UnityEngine.UI.Image.Type type;
+    public ColorStyleSetting colorStyleSetting;
+    public ColorSelector ColorState
+    {
+        set
+        {
+            color = value switch
+            {
+                ColorSelector.Active => colorStyleSetting.activeColor,
+                ColorSelector.Hover => colorStyleSetting.hoverColor,
+                _ => colorStyleSetting.inactiveColor
+            };
+        }
+    }
+}
+
+public sealed class ColorStyleSetting : UnityEngine.ScriptableObject
+{
+    public UnityEngine.Color activeColor;
+    public UnityEngine.Color inactiveColor;
+    public UnityEngine.Color hoverColor;
+
+    public void Init(UnityEngine.Color color)
+    {
+        activeColor = inactiveColor = hoverColor = color;
+    }
 }
 
 public sealed class LocText
@@ -243,6 +409,14 @@ public sealed class LocText
 
 namespace UnityEngine.UI
 {
+    public class Image
+    {
+        public enum Type
+        {
+            Simple
+        }
+    }
+
     public enum TextAnchor
     {
         MiddleCenter
@@ -252,6 +426,50 @@ namespace UnityEngine.UI
 public sealed class ModsScreen
 {
     public UnityEngine.Transform entryParent;
+    internal int BuildCount;
+    internal int ToggleAllUpdateCount;
+    internal readonly List<KMod.Mod> DisplayedMods = new();
+    internal bool AnyDisplayedModDisabled;
+
+    private void RebuildDisplay(object change_source)
+    {
+        if (change_source != this)
+            BuildDisplay();
+    }
+
+    private void BuildDisplay()
+    {
+        BuildCount++;
+        DisplayedMods.Clear();
+        if (Global.Instance?.modManager?.mods == null)
+            return;
+        foreach (KMod.Mod mod in Global.Instance.modManager.mods)
+        {
+            bool visible = true;
+            ModMenuOverride.ModMenuTabs.FilterResult(mod, ref visible);
+            if (visible)
+                DisplayedMods.Add(mod);
+        }
+    }
+
+    private void UpdateToggleAllButton()
+    {
+        ToggleAllUpdateCount++;
+        AnyDisplayedModDisabled = DisplayedMods.Any(mod => !mod.IsEnabledForActiveDlc());
+    }
+}
+
+public sealed class MainMenu
+{
+    public UnityEngine.GameObject gameObject = new();
+}
+
+public sealed class App
+{
+    public static App instance = new();
+    internal int RestartCount;
+
+    public void Restart() => RestartCount++;
 }
 
 public sealed class Global

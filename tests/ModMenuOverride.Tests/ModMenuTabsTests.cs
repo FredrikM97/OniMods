@@ -5,6 +5,18 @@ namespace ModMenuOverride
 {
     public sealed class ModMenuTabsTests
     {
+        public ModMenuTabsTests()
+        {
+            Global.Instance = null;
+            HarmonyLib.Harmony.PatchesApplied = false;
+            ModMenuTabs.SetLocalTab(false);
+            Manager.Dialogs.Clear();
+            UnityEngine.Debug.Warnings.Clear();
+            UnityEngine.Debug.Errors.Clear();
+            App.instance = new App();
+            LoadOrderWarning.Check(null, null);
+        }
+
         [Fact]
         public void EnabledLocalModOverridesSubscribedModWithSameStaticId()
         {
@@ -39,9 +51,19 @@ namespace ModMenuOverride
         {
             Mod subscribed = Subscribed("Shared");
             Mod local = Local("Shared");
-            local.enabled = false;
+            local.EnabledForActiveDlc = false;
 
             Assert.False(ModMenuTabs.IsOverriddenByLocal(subscribed, new[] { subscribed, local }));
+        }
+
+        [Fact]
+        public void LegacyEnabledFlagDoesNotControlOverrides()
+        {
+            Mod subscribed = Subscribed("Shared");
+            Mod local = Local("Shared");
+            local.enabled = false;
+
+            Assert.True(ModMenuTabs.IsOverriddenByLocal(subscribed, new[] { subscribed, local }));
         }
 
         [Fact]
@@ -199,33 +221,38 @@ namespace ModMenuOverride
         }
 
         [Fact]
-        public void HidingTabBackgroundKeepsTheButtonActive()
+        public void InactiveTabHasASolidClickableBackground()
         {
             var button = new KButton
             {
                 bgImage = new KImage()
             };
 
-            ModMenuTabs.HideBackground(button, ModMenuTabs.Tab.Local);
+            ModMenuTabs.ConfigureBackground(button, ModMenuTabs.Tab.Local);
 
             Assert.True(button.bgImage.enabled);
             Assert.True(button.bgImage.raycastTarget);
-            Assert.Equal(UnityEngine.Color.clear, button.bgImage.color);
-            Assert.NotNull(button.bgImage.sprite);
+            Assert.Equal(PUITuning.Colors.ButtonBlueStyle.inactiveColor, button.bgImage.color);
+            Assert.NotEqual(UnityEngine.Color.clear, button.bgImage.color);
+            Assert.Null(button.bgImage.sprite);
             Assert.True(button.bgImage.gameObject.activeSelf);
         }
 
         [Fact]
-        public void SelectedTabUsesAVisibleBackground()
+        public void SelectedTabStaysHighlightedOnHoverAndPress()
         {
             var button = new KButton
             {
                 bgImage = new KImage()
             };
 
-            ModMenuTabs.HideBackground(button, ModMenuTabs.Tab.Subscribed);
+            ModMenuTabs.ConfigureBackground(button, ModMenuTabs.Tab.Subscribed);
 
-            Assert.Equal(UnityEngine.Color.blue, button.bgImage.color);
+            Assert.Equal(PUITuning.Colors.SelectionBackground, button.bgImage.color);
+            button.bgImage.ColorState = KImage.ColorSelector.Hover;
+            Assert.Equal(PUITuning.Colors.SelectionBackground, button.bgImage.color);
+            button.bgImage.ColorState = KImage.ColorSelector.Active;
+            Assert.Equal(PUITuning.Colors.SelectionBackground, button.bgImage.color);
         }
 
         [Fact]
@@ -265,29 +292,57 @@ namespace ModMenuOverride
         {
             Mod subscribed = Subscribed("Subscribed");
             Mod local = Local("Local");
+            local.EnabledForActiveDlc = false;
+            Global.Instance = new Global
+            {
+                modManager = new Manager
+                {
+                    mods = new List<Mod> { subscribed, local }
+                }
+            };
+            var screen = new ModsScreen();
             ModMenuTabs.SetLocalTab(false);
             PButton localButton = ModMenuTabs.CreateTab(
-                new ModsScreen(), "LocalModsTab", "Local / Dev", "",
+                screen, "LocalModsTab", "Local / Dev", "",
                 ModMenuTabs.Tab.Local);
             PButton subscribedButton = ModMenuTabs.CreateTab(
-                new ModsScreen(), "SubscribedModsTab", "Subscribed", "",
+                screen, "SubscribedModsTab", "Subscribed", "",
                 ModMenuTabs.Tab.Subscribed);
+            UnityEngine.GameObject localGo = localButton.Build();
+            UnityEngine.GameObject subscribedGo = subscribedButton.Build();
 
-            localButton.OnClick(new UnityEngine.GameObject());
+            localButton.OnClick(localGo);
             bool localResult = true;
             bool subscribedResult = true;
             ModMenuTabs.FilterResult(local, ref localResult);
             ModMenuTabs.FilterResult(subscribed, ref subscribedResult);
             Assert.True(localResult);
             Assert.False(subscribedResult);
+            Assert.Equal(new[] { local }, screen.DisplayedMods);
+            Assert.Equal(1, screen.BuildCount);
+            Assert.True(screen.AnyDisplayedModDisabled);
+            Assert.Equal(PUITuning.Colors.SelectionBackground, localGo.KButtonComponent.bgImage.color);
+            Assert.Equal(PUITuning.Colors.SelectionForeground, localGo.LocTextComponent.color);
+            Assert.Equal(PUITuning.Colors.ButtonBlueStyle.inactiveColor,
+                subscribedGo.KButtonComponent.bgImage.color);
+            localButton.OnClick(localGo);
+            Assert.Equal(1, screen.BuildCount);
 
-            subscribedButton.OnClick(new UnityEngine.GameObject());
+            subscribedButton.OnClick(subscribedGo);
             localResult = true;
             subscribedResult = true;
             ModMenuTabs.FilterResult(local, ref localResult);
             ModMenuTabs.FilterResult(subscribed, ref subscribedResult);
             Assert.False(localResult);
             Assert.True(subscribedResult);
+            Assert.Equal(new[] { subscribed }, screen.DisplayedMods);
+            Assert.Equal(2, screen.BuildCount);
+            Assert.False(screen.AnyDisplayedModDisabled);
+            Assert.Equal(2, screen.ToggleAllUpdateCount);
+            Assert.Equal(PUITuning.Colors.SelectionBackground,
+                subscribedGo.KButtonComponent.bgImage.color);
+            Assert.Equal(PUITuning.Colors.ButtonBlueStyle.inactiveColor,
+                localGo.KButtonComponent.bgImage.color);
 
             ModMenuTabs.SetLocalTab(false);
         }
@@ -297,7 +352,7 @@ namespace ModMenuOverride
         {
             Mod subscribed = Subscribed("Shared");
             Mod local = Local("Shared");
-            local.enabled = false;
+            local.EnabledForActiveDlc = false;
             Global.Instance = new Global
             {
                 modManager = new Manager
@@ -311,6 +366,125 @@ namespace ModMenuOverride
 
             Assert.Equal("Shared [Subscribed copy]", local.title);
             ModMenuTabs.RestoreTitles(changes);
+        }
+
+        [Fact]
+        public void TogglingLocalCopyRefreshesTheListAndBulkAction()
+        {
+            Mod local = Local("Local");
+            Global.Instance = new Global
+            {
+                modManager = new Manager { mods = new List<Mod> { local } }
+            };
+            ModMenuTabs.SetLocalTab(true);
+            var screen = new ModsScreen();
+            local.EnabledForActiveDlc = false;
+
+            ToggleModPatch.Postfix(screen);
+
+            Assert.Equal(new[] { local }, screen.DisplayedMods);
+            Assert.Equal(1, screen.BuildCount);
+            Assert.True(screen.AnyDisplayedModDisabled);
+        }
+
+        [Fact]
+        public void InstallingPatchesDuringStartupSkipsSubscribedContentWithoutLoadErrors()
+        {
+            Mod owner = Local("ModMenuOverride");
+            owner.OnLoad = () => new ModEntry { mod = owner }.OnLoad(new HarmonyLib.Harmony());
+            Mod subscribed = Subscribed("Shared");
+            Mod local = Local("Shared");
+            local.enabled = false;
+            var mods = new List<Mod> { owner, subscribed, local };
+            var manager = new Manager { mods = mods };
+            Global.Instance = new Global { modManager = manager };
+
+            manager.Load(Content.DLL);
+            manager.Load(Content.Strings);
+
+            Assert.Equal((Content)0, subscribed.loaded_content);
+            Assert.Equal(Content.DLL | Content.Strings, local.loaded_content);
+            Assert.Empty(manager.LoadErrors);
+            Assert.Same(mods, manager.mods);
+            Assert.True(subscribed.EnabledForActiveDlc);
+        }
+
+        [Fact]
+        public void DisablingLocalCopyRestoresSubscribedEnabledStateWithoutChangingPreferences()
+        {
+            Mod subscribed = Subscribed("Shared");
+            Mod local = Local("Shared");
+            Global.Instance = new Global
+            {
+                modManager = new Manager { mods = new List<Mod> { subscribed, local } }
+            };
+            HarmonyLib.Harmony.PatchesApplied = true;
+
+            Assert.False(subscribed.IsEnabledForActiveDlc());
+            Assert.True(subscribed.EnabledForActiveDlc);
+            local.EnabledForActiveDlc = false;
+            Assert.True(subscribed.IsEnabledForActiveDlc());
+            subscribed.EnabledForActiveDlc = false;
+            Assert.False(subscribed.IsEnabledForActiveDlc());
+        }
+
+        [Fact]
+        public void LateStartupWarnsAndCanSaveTheCorrectOrderBeforeRestarting()
+        {
+            Mod subscribed = Subscribed("Shared");
+            Mod owner = Local("ModMenuOverride");
+            owner.OnLoad = () => new ModEntry { mod = owner }.OnLoad(new HarmonyLib.Harmony());
+            Mod local = Local("Shared");
+            var manager = new Manager { mods = new List<Mod> { subscribed, owner, local } };
+            Global.Instance = new Global { modManager = manager };
+
+            manager.Load(Content.DLL);
+            LoadOrderWarning.Show(new UnityEngine.GameObject());
+            LoadOrderWarning.Show(new UnityEngine.GameObject());
+
+            var warning = Assert.Single(Manager.Dialogs);
+            Assert.Contains("Shared", warning.Text);
+            Assert.Single(UnityEngine.Debug.Warnings);
+            warning.Confirm();
+            Assert.Equal(new[] { owner, subscribed, local }, manager.SavedOrder);
+            Assert.Equal(1, App.instance.RestartCount);
+        }
+
+        [Fact]
+        public void FailedOrderSaveShowsAnErrorAndDoesNotRestart()
+        {
+            Mod subscribed = Subscribed("Shared");
+            subscribed.loaded_content = Content.DLL;
+            Mod owner = Local("ModMenuOverride");
+            Mod local = Local("Shared");
+            var manager = new Manager
+            {
+                mods = new List<Mod> { subscribed, owner, local },
+                SaveSucceeds = false
+            };
+            Global.Instance = new Global { modManager = manager };
+            LoadOrderWarning.Check(owner, manager.mods);
+            LoadOrderWarning.Show(new UnityEngine.GameObject());
+
+            Manager.Dialogs[0].Confirm();
+
+            Assert.Equal(0, App.instance.RestartCount);
+            Assert.Single(UnityEngine.Debug.Errors);
+            Assert.Contains("Could not save", Manager.Dialogs[1].Text);
+        }
+
+        [Fact]
+        public void CorrectLoadOrderDoesNotShowAWarning()
+        {
+            Mod owner = Local("ModMenuOverride");
+            Mod subscribed = Subscribed("Shared");
+            Mod local = Local("Shared");
+
+            LoadOrderWarning.Check(owner, new[] { owner, subscribed, local });
+            LoadOrderWarning.Show(new UnityEngine.GameObject());
+
+            Assert.Empty(Manager.Dialogs);
+            Assert.Empty(UnityEngine.Debug.Warnings);
         }
 
         private static Mod Subscribed(string staticId)

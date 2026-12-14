@@ -15,5 +15,6 @@
 
   <ItemGroup>
     <Compile Include="../../ModMenuOverride/ModMenuTabs.cs" Link="Production/ModMenuTabs.cs" />
+    <Compile Include="../../ModMenuOverride/ModEntry.cs" Link="Production/ModEntry.cs" />
   </ItemGroup>
 </Project>

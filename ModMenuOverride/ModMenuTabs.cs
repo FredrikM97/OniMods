@@ -25,6 +25,15 @@ namespace ModMenuOverride
 
         private static Tab selectedTab = Tab.Subscribed;
         private static GameObject tabHost;
+        private static readonly Dictionary<Tab, GameObject> tabButtons =
+            new Dictionary<Tab, GameObject>();
+        private static readonly MethodInfo buildDisplay = AccessTools.Method(
+            typeof(ModsScreen), "BuildDisplay") ??
+            throw new MissingMethodException(typeof(ModsScreen).FullName, "BuildDisplay");
+        private static readonly MethodInfo updateToggleAllButton = AccessTools.Method(
+            typeof(ModsScreen), "UpdateToggleAllButton") ??
+            throw new MissingMethodException(typeof(ModsScreen).FullName, "UpdateToggleAllButton");
+        private static ColorStyleSetting selectedStyle;
 
         internal static void EnsureTabs(ModsScreen screen)
         {
@@ -101,13 +110,15 @@ namespace ModMenuOverride
         {
             if (tabHost != null)
                 UnityEngine.Object.Destroy(tabHost);
+            tabButtons.Clear();
 
             var panel = new PPanel("ModMenuTabs")
             {
                 Direction = PanelDirection.Horizontal,
                 Alignment = TextAnchor.MiddleCenter,
-                Spacing = 0,
-                BackColor = PUITuning.Colors.DialogDarkBackground,
+                Spacing = 2,
+                BackColor = PUITuning.Colors.SelectionBackground,
+                Margin = new RectOffset(0, 0, 0, 3),
                 FlexSize = new Vector2(1, 0)
             };
             panel.AddChild(CreateTab(screen, "SubscribedModsTab", "Subscribed",
@@ -128,11 +139,15 @@ namespace ModMenuOverride
                 Text = text,
                 ToolTip = tooltip,
                 DynamicSize = true,
-                Margin = new RectOffset(0, 0, 0, 0),
+                Margin = new RectOffset(18, 18, 10, 10),
                 FlexSize = new Vector2(0.5f, 0)
-            };
+            }.SetKleiBlueStyle();
             button.OnClick += source => SelectTab(screen, tab);
-            button.AddOnRealize(go => ConfigureTab(go, tab));
+            button.AddOnRealize(go =>
+            {
+                tabButtons[tab] = go;
+                ConfigureTab(go, tab);
+            });
             return button;
         }
 
@@ -144,7 +159,7 @@ namespace ModMenuOverride
         internal static void ConfigureTab(GameObject go, Tab tab)
         {
             KButton button = go.GetComponent<KButton>();
-            HideBackground(button, tab);
+            ConfigureBackground(button, tab);
 
             LocText text = go.GetComponentInChildren<LocText>();
             if (text != null)
@@ -156,26 +171,43 @@ namespace ModMenuOverride
             }
         }
 
-        internal static void HideBackground(KButton button, Tab tab)
+        internal static void ConfigureBackground(KButton button, Tab tab)
         {
             if (button == null || button.bgImage == null)
                 return;
+            if (selectedStyle == null)
+            {
+                selectedStyle = ScriptableObject.CreateInstance<ColorStyleSetting>();
+                selectedStyle.Init(PUITuning.Colors.SelectionBackground);
+            }
             button.bgImage.enabled = true;
             button.bgImage.raycastTarget = true;
-            button.bgImage.color = tab == selectedTab
-                ? PUITuning.Colors.SelectionBackground
-                : Color.clear;
+            button.bgImage.sprite = null;
+            button.bgImage.type = Image.Type.Simple;
+            button.bgImage.colorStyleSetting = tab == selectedTab
+                ? selectedStyle
+                : PUITuning.Colors.ButtonBlueStyle;
+            button.bgImage.ColorState = KImage.ColorSelector.Inactive;
         }
 
         private static void SelectTab(ModsScreen screen, Tab tab)
         {
+            if (selectedTab == tab)
+                return;
             selectedTab = tab;
-            Transform parent = GetEntryParent(screen);
-            if (parent != null)
-                BuildTabs(screen, parent);
+            foreach (KeyValuePair<Tab, GameObject> button in tabButtons)
+            {
+                if (button.Value != null)
+                    ConfigureTab(button.Value, button.Key);
+            }
 
-            MethodInfo rebuild = AccessTools.Method(typeof(ModsScreen), "RebuildDisplay");
-            rebuild?.Invoke(screen, new object[] { screen });
+            RefreshDisplay(screen);
+        }
+
+        internal static void RefreshDisplay(ModsScreen screen)
+        {
+            buildDisplay.Invoke(screen, null);
+            updateToggleAllButton.Invoke(screen, null);
         }
 
         private static Transform GetEntryParent(ModsScreen screen)
@@ -184,7 +216,7 @@ namespace ModMenuOverride
             return field?.GetValue(screen) as Transform;
         }
 
-        private static IEnumerable<Mod> GetMods()
+        internal static IEnumerable<Mod> GetMods()
         {
             Global instance = Global.Instance;
             return instance == null || instance.modManager == null
@@ -209,7 +241,7 @@ namespace ModMenuOverride
 
         private static bool IsEnabled(Mod mod)
         {
-            return mod.enabled && mod.IsEnabledForActiveDlc();
+            return mod.IsEnabledForActiveDlc();
         }
 
         private static bool IsOverriddenByLocalForHighlight(Mod mod, IEnumerable<Mod> mods)
