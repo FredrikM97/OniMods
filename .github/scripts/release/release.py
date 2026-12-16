@@ -298,6 +298,47 @@ def publish():
                 "--notes-file", str(notes), "--target", os.environ["COMMIT"], "--latest")
 
 
+def prepare_preview():
+    ids = workshop_ids()
+    output(mods=[dict(name=mod, version=mod_info(mod, ids)[0]) for mod in projects()])
+
+
+def preview():
+    mods = selected_mods()
+    build = validated_build()
+    archives = [str(package_archive(mod["name"], mod["version"], build)) for mod in mods]
+    existing = next((item for item in release_list() if item["tagName"] == "preview"), None)
+    if existing and not existing["isDraft"]:
+        raise ValueError("The preview release already exists and is not a draft.")
+
+    notes = Path(os.environ["RUNNER_TEMP"]) / "preview-notes.md"
+    included = "\n".join(f"- **{mod['name']}** - package version {mod['version']}" for mod in mods)
+    notes.write_text(
+        "# Preview packages\n\n"
+        "Development builds for manual testing. Not a stable release. "
+        "These packages are not uploaded to Steam Workshop.\n\n"
+        f"**Commit**: {os.environ['COMMIT']}\n\n"
+        f"**ONI build**: {build}\n\n"
+        f"**Built**: {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC')}\n\n"
+        "Packages keep their configured mod versions; use the commit above to identify this preview.\n\n"
+        "Back up your save before testing. Extract a mod's ZIP into the game's local mods folder "
+        "and disable its Workshop copy to avoid loading both.\n\n"
+        "## Included mods\n\n" + included + "\n",
+        encoding="utf-8")
+    if existing:
+        command("gh", "release", "upload", "preview", *archives, "--clobber")
+        assets = json.loads(command("gh", "release", "view", "preview", "--json", "assets"))["assets"]
+        expected = {Path(archive).name for archive in archives}
+        for asset in assets:
+            if asset["name"] not in expected:
+                command("gh", "release", "delete-asset", "preview", asset["name"], "--yes")
+        command("gh", "release", "edit", "preview", "--title", "Preview packages",
+                "--notes-file", str(notes), "--target", os.environ["COMMIT"], "--draft")
+    else:
+        command("gh", "release", "create", "preview", *archives, "--title", "Preview packages",
+                "--notes-file", str(notes), "--target", os.environ["COMMIT"], "--draft")
+
+
 def selected_mods():
     mods = json.loads(os.environ["MODS"])
     if not isinstance(mods, list) or not mods or not all(
@@ -362,4 +403,5 @@ def run(actions):
 
 if __name__ == "__main__":
     run({"prepare": prepare, "draft": draft, "publish": publish,
-         "package": package, "test": test_mods, "oni-build": oni_build})
+         "package": package, "test": test_mods, "oni-build": oni_build,
+         "prepare-preview": prepare_preview, "preview": preview})

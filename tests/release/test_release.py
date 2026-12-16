@@ -131,6 +131,61 @@ class ReleaseTests(unittest.TestCase):
                 archive.writestr(name, content)
         return path
 
+    def test_preview_includes_all_mods_without_workshop_opt_in(self):
+        self.metadata.write_text('{"workshopIds":{}}')
+        release.prepare_preview()
+        self.assertEqual(json.loads(self.result()["mods"]), [
+            {"name": "Alpha", "version": "1.0.0"},
+            {"name": "Beta", "version": "1.0.0"},
+        ])
+
+    def test_preview_creates_draft_with_all_packages(self):
+        archives = [self.package_file(mod) for mod in ("Alpha", "Beta")]
+        os.environ["MODS"] = json.dumps([
+            {"name": mod, "version": "v1"} for mod in ("Alpha", "Beta")
+        ])
+        release.preview()
+        create = next(call for call in self.calls if call[:3] == ("gh", "release", "create"))
+        self.assertEqual(create[3], "preview")
+        self.assertIn("--draft", create)
+        self.assertNotIn("--latest", create)
+        for archive in archives:
+            self.assertIn(str(archive), create)
+        notes = (self.runner / "preview-notes.md").read_text()
+        self.assertIn("**Commit**: HEAD", notes)
+        self.assertIn("**ONI build**: 123", notes)
+
+    def test_preview_updates_draft_and_removes_obsolete_assets(self):
+        archive = self.package_file()
+        os.environ["MODS"] = '[{"name":"Alpha","version":"v1"}]'
+        self.assets["preview"] = [archive.name, "Alpha-122-v1.zip", "Removed-123-v1.zip"]
+        with mock.patch.object(release, "release_list", return_value=[
+            {"tagName": "preview", "isDraft": True}
+        ]):
+            release.preview()
+        upload = next(call for call in self.calls if call[:3] == ("gh", "release", "upload"))
+        self.assertEqual(upload, ("gh", "release", "upload", "preview", str(archive), "--clobber"))
+        deletions = [call[4] for call in self.calls if call[:3] == ("gh", "release", "delete-asset")]
+        self.assertEqual(deletions, ["Alpha-122-v1.zip", "Removed-123-v1.zip"])
+        edit = next(call for call in self.calls if call[:3] == ("gh", "release", "edit"))
+        self.assertIn("--draft", edit)
+
+    def test_preview_rejects_missing_package_before_changing_release(self):
+        self.package_file()
+        os.environ["MODS"] = '[{"name":"Alpha","version":"v1"},{"name":"Beta","version":"v1"}]'
+        with self.assertRaisesRegex(ValueError, "missing"):
+            release.preview()
+        self.assertEqual(self.calls, [])
+
+    def test_preview_refuses_to_change_published_release(self):
+        self.package_file()
+        os.environ["MODS"] = '[{"name":"Alpha","version":"v1"}]'
+        with mock.patch.object(release, "release_list", return_value=[
+            {"tagName": "preview", "isDraft": False}
+        ]), self.assertRaisesRegex(ValueError, "not a draft"):
+            release.preview()
+        self.assertEqual(self.calls, [])
+
     def test_prepare_selects_only_mods_with_unreleased_commits(self):
         self.git("tag", "v1.0.0")
         self.releases = ["v1.0.0"]

@@ -1,0 +1,46 @@
+name: Preview packages
+
+on:
+  schedule:
+    - cron: '0 0 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  preview:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 11.0.x
+      - name: Prepare ONI references
+        run: python3 .github/scripts/oni_references.py prepare "$RUNNER_TEMP/oni-libs"
+      - name: Prepare all mods
+        id: prepare
+        run: python3 .github/scripts/release/release.py prepare-preview
+      - name: Determine ONI build
+        id: oni_build
+        run: python3 .github/scripts/release/release.py oni-build
+      - name: Build preview packages
+        env:
+          MODS: ${{ steps.prepare.outputs.mods }}
+          ONI_BUILD: ${{ steps.oni_build.outputs.build }}
+        run: python3 .github/scripts/release/release.py package
+      - name: Update draft preview
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MODS: ${{ steps.prepare.outputs.mods }}
+          ONI_BUILD: ${{ steps.oni_build.outputs.build }}
+          COMMIT: ${{ github.sha }}
+        run: python3 .github/scripts/release/release.py preview
