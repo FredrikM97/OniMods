@@ -9,13 +9,13 @@
     "NoAccidentalUprooting": "3849262108",
     "DuplicantFootprints": "3849280489",
     "WhichPlantDied": "3849262955",
-    "SolarPanelAutoClearing": "",
-    "BuildingAutoClearing": "",
-    "AutoPrinterceptor": "",
+    "SolarPanelAutoClearing": "n/a",
+    "BuildingAutoClearing": "n/a",
+    "AutoPrinterceptor": "n/a",
     "MachineRecipePriority": "3853375770",
-    "LiquidMassGuard": "",
+    "LiquidMassGuard": "n/a",
     "AutoFillingCritterDropoffs": "3853380114",
-    "transitTubeOverlayFixed": "",
-    "ModMenuOverride": ""
+    "transitTubeOverlayFixed": "n/a",
+    "ModMenuOverride": "n/a"
   }
 }
