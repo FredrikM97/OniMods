@@ -12,9 +12,9 @@ namespace NoMoreDispenserLoops
 
         [JsonProperty]
         [Option("Separate dispenser priority",
-            "Give Automatic Dispenser deliveries their own Duplicant priority instead of using Storing. Enabled by default; restart required.")]
+            "Give Automatic Dispenser deliveries their own Duplicant priority instead of using Storing. Disabled by default; restart required.")]
         [RestartRequired]
-        public bool SeparatePriority { get; set; } = true;
+        public bool SeparatePriority { get; set; }
 
         public IEnumerable<IOptionsEntry> CreateOptions()
         {

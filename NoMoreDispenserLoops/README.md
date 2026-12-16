@@ -9,6 +9,6 @@ Other storage can still collect them.
 
 Dispensers only collect stored items from lower-priority storage.
 
-**Dispensing** has its own duplicant priority, separate from **Storing** by
-default. Disable **Separate dispenser priority** in mod settings to use Storing
-instead; changing this setting requires a restart.
+Dispenser deliveries use **Storing** by default. Enable **Separate dispenser
+priority** in mod settings to give them their own **Dispensing** priority;
+changing this setting requires a restart.
