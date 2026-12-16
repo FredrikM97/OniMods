@@ -247,6 +247,10 @@ internal static class DispenserFindFetchTargetPatch
 {
     internal static bool Prefix(FetchChore __instance, ChoreConsumerState consumer_state, ref Pickupable __result)
     {
+        // Auto-Sweepers must search their own reachable pickups, not a duplicant's cached list.
+        if (consumer_state != null && consumer_state.hasSolidTransferArm)
+            return true;
+
         if (!DropTileRegistry.HasExcludedCells || !DropTileRegistry.IsDispenser(__instance.destination))
             return true;
 

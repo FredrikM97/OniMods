@@ -130,10 +130,6 @@ public sealed class FetchFilterTests : RegistryTest
         Assert.Same(scenario.Alternate, result);
 
         result = scenario.DropPile;
-        Assert.False(DispenserFindFetchTargetPatch.Prefix(scenario.Chore, Sweeper(), ref result));
-        Assert.Same(scenario.Alternate, result);
-
-        result = scenario.DropPile;
         Assert.False(DispenserFindFetchTargetPatch.Prefix(scenario.Chore, null, ref result));
         Assert.Same(scenario.Alternate, result);
 
@@ -141,6 +137,32 @@ public sealed class FetchFilterTests : RegistryTest
         result = scenario.DropPile;
         Assert.True(DispenserFindFetchTargetPatch.Prefix(binChore, Duplicant(), ref result));
         Assert.Same(scenario.DropPile, result);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void SweeperKeepsItsOwnPickupSearchAndDispenserRestrictions(bool protectedDropTile)
+    {
+        var scenario = new FetchScenario();
+        if (!protectedDropTile)
+            DropTileRegistry.RemoveCell(10);
+        Game.Instance.fetchManager = scenario.Manager;
+        Pickupable result = null;
+
+        Assert.True(DispenserFindFetchTargetPatch.Prefix(scenario.Chore, Sweeper(), ref result));
+        Assert.Null(result);
+
+        bool fetchable = true;
+        Assert.Equal(!protectedDropTile, DispenserFetchablePickupPatch.Prefix(
+            scenario.DropPile, scenario.Chore, scenario.Dispenser, ref fetchable));
+        Assert.Equal(!protectedDropTile, fetchable);
+
+        fetchable = true;
+        var stored = new Pickupable { storage = scenario.Bin };
+        Assert.False(DispenserFetchablePickupPatch.Prefix(
+            stored, scenario.Chore, scenario.Dispenser, ref fetchable));
+        Assert.False(fetchable);
     }
 
     [Fact]
