@@ -1,0 +1,151 @@
+using DuplicantPriorityGroups;
+using PeterHan.PLib.UI;
+using TMPro;
+using UnityEngine;
+using UnityEngine.UI;
+
+internal sealed class PriorityScreenScenario : IDisposable
+{
+    internal readonly PriorityGroupsData Data = new();
+    internal readonly ChoreGroup Build = new() { Id = "Build", Name = "Building" };
+    internal readonly ChoreGroup Clean = new() { Id = "Clean", Name = "Tidying" };
+    internal readonly JobsTableScreen Screen;
+    internal readonly PriorityGroupsScreen Owner;
+    internal readonly Dictionary<string, TableColumn> Columns = new();
+    internal readonly PriorityGroup Builders;
+    internal readonly TableRow DefaultRow;
+    internal readonly RectTransform CanvasRect;
+    internal readonly ScrollRect Scroll;
+    internal int PriorityLoads;
+    internal int NameLoads;
+
+    internal PriorityScreenScenario()
+    {
+        Components.LiveMinionIdentities.Items.Clear();
+        Components.MinionAssignablesProxy.Items.Clear();
+        WorldExtensions.Worlds.Clear();
+        Db.Get().ChoreGroups.resources.Clear();
+        Db.Get().ChoreGroups.resources.AddRange(new[] { Build, Clean });
+        Immigration.Instance = new Immigration();
+        SaveGame.Instance = new SaveGame();
+        SaveGame.Instance.Attached[typeof(PriorityGroupsData)] = Data;
+        PDialog.Root = new GameObject("Dialogs");
+        PDialog.Active = null;
+        Debug.Warnings.Clear();
+        Time.unscaledTime = 0;
+        Builders = Data.State.Create("Builders",
+            new Dictionary<string, int> { ["Build"] = 5, ["Clean"] = 1 });
+        Builders.Id = "Builders";
+        var canvas = new GameObject("Canvas");
+        canvas.AddComponent<Canvas>();
+        CanvasRect = canvas.transform;
+        CanvasRect.rect = new Rect(0, 0, 1920, 1080);
+        var screen = new GameObject("Priorities");
+        screen.transform.SetParent(canvas.transform, false);
+        Screen = screen.AddComponent<JobsTableScreen>();
+        var header = new GameObject("Header");
+        header.transform.SetParent(screen.transform, false);
+        Screen.header_content_transform = header.transform;
+        var list = new GameObject("List");
+        list.transform.SetParent(screen.transform, false);
+        Scroll = list.AddComponent<ScrollRect>();
+        Scroll.viewport = list.transform;
+        Scroll.viewport.pivot = Vector2.zero;
+        var contents = new GameObject("Contents");
+        contents.transform.SetParent(list.transform, false);
+        Scroll.content = contents.transform;
+        Screen.scroll_content_transform = contents.transform;
+        Columns.Add("Names", new TableColumn((identity, widget) => NameLoads++));
+        AddPriorityColumn(Build);
+        AddPriorityColumn(Clean);
+        Owner = screen.AddComponent<PriorityGroupsScreen>();
+        Owner.Initialize(Screen, Columns);
+        DefaultRow = AddRow(null);
+    }
+
+    private void AddPriorityColumn(ChoreGroup chore)
+    {
+        var column = new PrioritizationGroupTableColumn();
+        column.on_load_action = (identity, widget) =>
+        {
+            PriorityLoads++;
+            widget.GetComponent<TMP_Text>().text = identity is MinionIdentity minion
+                ? minion.GetComponent<ChoreConsumer>().Priorities.GetValueOrDefault(chore.Id, 3).ToString()
+                : Immigration.Instance.GetPersonalPriority(chore).ToString();
+        };
+        Columns.Add(chore.Id, column);
+    }
+
+    internal (TableRow Row, MinionIdentity Minion, MinionAssignablesProxy Proxy, ChoreConsumer Consumer)
+        AddMember(int id, string name = "Duplicant")
+    {
+        var go = new GameObject(name);
+        MinionIdentity minion = go.AddComponent<MinionIdentity>();
+        minion.Name = name;
+        minion.Owner = new Ownables();
+        minion.Owner.Attached[typeof(KPrefabID)] = new KPrefabID { InstanceID = id };
+        var proxy = new MinionAssignablesProxy { target = minion };
+        proxy.Attached[typeof(KPrefabID)] = minion.Owner.GetComponent<KPrefabID>();
+        minion.Owner.Attached[typeof(MinionAssignablesProxy)] = proxy;
+        var consumer = new ChoreConsumer();
+        minion.Attached[typeof(ChoreConsumer)] = consumer;
+        Components.LiveMinionIdentities.Items.Add(minion);
+        Components.MinionAssignablesProxy.Items.Add(proxy);
+        TableRow row = AddRow(minion);
+        return (row, minion, proxy, consumer);
+    }
+
+    private TableRow AddRow(MinionIdentity minion)
+    {
+        var go = new GameObject(minion?.Name ?? "NewDuplicants");
+        go.transform.SetParent(Screen.scroll_content_transform, false);
+        TableRow row = go.AddComponent<TableRow>();
+        row.Identity = minion;
+        row.rowType = minion == null ? TableRow.RowType.Default : TableRow.RowType.Minion;
+        Screen.rows.Add(row);
+        if (minion != null)
+            Screen.all_sortable_rows.Add(row);
+        foreach (KeyValuePair<string, TableColumn> entry in Columns)
+        {
+            TableColumn column = entry.Value;
+            GameObject widget;
+            if (column is GroupColumn)
+                widget = minion == null ? column.GetDefaultWidget(go) : column.GetMinionWidget(go);
+            else
+            {
+                widget = new GameObject(entry.Key);
+                widget.AddComponent<TMP_Text>();
+                widget.transform.SetParent(go.transform, false);
+            }
+            column.widgets_by_row.Add(row, widget);
+            column.on_load_action?.Invoke(minion, widget);
+        }
+        return row;
+    }
+
+    internal GameObject GroupButton(TableRow row) =>
+        Columns["DuplicantPriorityGroups"].widgets_by_row[row];
+
+    internal GameObject Header(string groupId) =>
+        Screen.scroll_content_transform.Find("PriorityGroup_" + groupId).gameObject;
+
+    internal static GameObject Find(GameObject root, string name) =>
+        root.Descendants<Transform>().First(node => node.gameObject.name == name).gameObject;
+
+    internal static void Click(GameObject root, string name) => Find(root, name).GetComponent<KButton>().Click();
+
+    internal static void Lifecycle(object component, string method, params object[] arguments) =>
+        component.GetType().GetMethod(method,
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
+            .Invoke(component, arguments);
+
+    public void Dispose()
+    {
+        Db.Get().ChoreGroups.resources.Clear();
+        Components.LiveMinionIdentities.Items.Clear();
+        Components.MinionAssignablesProxy.Items.Clear();
+        WorldExtensions.Worlds.Clear();
+        SaveGame.Instance = null;
+        PDialog.Active = null;
+    }
+}

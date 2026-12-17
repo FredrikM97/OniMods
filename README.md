@@ -10,6 +10,7 @@ refill Automatic Dispensers. Other errands and Auto-Sweepers are unaffected.
 - [Suit Dock Resupply](./SuitDockResupply/README.md)
 - [No Accidental Uprooting](./NoAccidentalUprooting/README.md)
 - [Duplicant Footprints](./DuplicantFootprints/README.md)
+- [Duplicant Priority Groups](./DuplicantPriorityGroups/README.md)
 - [Which Plant Died?](./WhichPlantDied/README.md)
 - [Solar Panel Auto Clearing](./SolarPanelAutoClearing/README.md)
 - [Building Auto Clearing](./BuildingAutoClearing/README.md)
