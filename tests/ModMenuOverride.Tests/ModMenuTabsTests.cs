@@ -180,8 +180,10 @@ namespace ModMenuOverride
             ModMenuTabs.SetLocalTab(false);
         }
 
-        [Fact]
-        public void SubscribedTabHidesSubscribedModOverriddenByLocal()
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public void SubscribedTabKeepsOverriddenCopyWithoutBypassingGameFilters(bool visible)
         {
             Mod subscribed = Subscribed("Shared");
             Mod local = Local("Shared");
@@ -192,18 +194,27 @@ namespace ModMenuOverride
                     mods = new System.Collections.Generic.List<Mod> { subscribed, local }
                 }
             };
-            bool result = true;
+            HarmonyLib.Harmony.PatchesApplied = true;
+            bool result = visible;
 
             ModMenuTabs.FilterResult(subscribed, ref result);
 
-            Assert.False(result);
+            Assert.Equal(visible, result);
+            Assert.False(subscribed.IsEnabledForActiveDlc());
         }
 
-        [Fact]
-        public void LocalOverrideGetsAVisibleHighlight()
+        [Theory]
+        [InlineData(true, true, "Overridden by Local / Dev", "Local / Dev selected")]
+        [InlineData(true, false, "Overridden by Local / Dev", "Local / Dev selected")]
+        [InlineData(false, true, "Subscribed selected", "Disabled; Subscribed selected")]
+        [InlineData(false, false, "Disabled", "Disabled")]
+        public void BothCopiesShowWhichSourceIsSelected(bool localEnabled, bool subscribedEnabled,
+            string subscribedStatus, string localStatus)
         {
             Mod subscribed = Subscribed("Shared");
             Mod local = Local("Shared");
+            local.EnabledForActiveDlc = localEnabled;
+            subscribed.EnabledForActiveDlc = subscribedEnabled;
             Global.Instance = new Global
             {
                 modManager = new Manager
@@ -211,12 +222,17 @@ namespace ModMenuOverride
                     mods = new System.Collections.Generic.List<Mod> { subscribed, local }
                 }
             };
+            HarmonyLib.Harmony.PatchesApplied = true;
 
             System.Collections.Generic.List<ModMenuTabs.TitleChange> changes =
-                ModMenuTabs.HighlightLocalOverrides();
+                ModMenuTabs.HighlightOverrides();
 
-            Assert.Equal("Shared [Local override]", local.title);
+            Assert.Equal("Shared [" + subscribedStatus + "]", subscribed.title);
+            Assert.Equal("Shared [" + localStatus + "]", local.title);
+            Assert.Equal(subscribedEnabled, subscribed.EnabledForActiveDlc);
+            Assert.Equal(localEnabled, local.EnabledForActiveDlc);
             ModMenuTabs.RestoreTitles(changes);
+            Assert.Equal("Shared", subscribed.title);
             Assert.Equal("Shared", local.title);
         }
 
@@ -379,11 +395,10 @@ namespace ModMenuOverride
         }
 
         [Fact]
-        public void DisabledLocalCopyGetsASubscribedCopyHighlight()
+        public void DisablingLocalCopyUpdatesBothSourceLabels()
         {
             Mod subscribed = Subscribed("Shared");
             Mod local = Local("Shared");
-            local.EnabledForActiveDlc = false;
             Global.Instance = new Global
             {
                 modManager = new Manager
@@ -391,12 +406,41 @@ namespace ModMenuOverride
                     mods = new System.Collections.Generic.List<Mod> { subscribed, local }
                 }
             };
+            HarmonyLib.Harmony.PatchesApplied = true;
 
             System.Collections.Generic.List<ModMenuTabs.TitleChange> changes =
-                ModMenuTabs.HighlightLocalOverrides();
+                ModMenuTabs.HighlightOverrides();
 
-            Assert.Equal("Shared [Subscribed copy]", local.title);
+            Assert.Equal("Shared [Overridden by Local / Dev]", subscribed.title);
+            Assert.Equal("Shared [Local / Dev selected]", local.title);
             ModMenuTabs.RestoreTitles(changes);
+            local.EnabledForActiveDlc = false;
+
+            changes = ModMenuTabs.HighlightOverrides();
+
+            Assert.Equal("Shared [Subscribed selected]", subscribed.title);
+            Assert.Equal("Shared [Disabled; Subscribed selected]", local.title);
+            ModMenuTabs.RestoreTitles(changes);
+        }
+
+        [Theory]
+        [InlineData("Different")]
+        [InlineData("")]
+        [InlineData(null)]
+        public void UnmatchedOrEmptyStaticIdsDoNotGetOverrideLabels(string localId)
+        {
+            Mod subscribed = Subscribed(string.IsNullOrEmpty(localId) ? localId : "Subscribed");
+            Mod local = Local(localId);
+            Global.Instance = new Global
+            {
+                modManager = new Manager { mods = new List<Mod> { subscribed, local } }
+            };
+
+            List<ModMenuTabs.TitleChange> changes = ModMenuTabs.HighlightOverrides();
+
+            Assert.Empty(changes);
+            Assert.Equal(subscribed.staticID, subscribed.title);
+            Assert.Equal(local.staticID, local.title);
         }
 
         [Fact]

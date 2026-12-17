@@ -21,7 +21,7 @@ namespace ModMenuOverride
     {
         private static void Prefix(ref List<ModMenuTabs.TitleChange> __state)
         {
-            __state = ModMenuTabs.HighlightLocalOverrides();
+            __state = ModMenuTabs.HighlightOverrides();
         }
 
         private static void Postfix(ModsScreen __instance)

@@ -53,7 +53,7 @@ namespace ModMenuOverride
                 return;
 
             if (selectedTab == Tab.Subscribed)
-                result = IsSubscribed(mod) && !IsOverriddenByLocal(mod, GetMods());
+                result = IsSubscribed(mod);
             else
                 result = IsLocal(mod);
         }
@@ -65,20 +65,19 @@ namespace ModMenuOverride
 
         internal static bool IsOverriddenByLocal(Mod mod, IEnumerable<Mod> mods)
         {
-            if (!IsSubscribed(mod) || string.IsNullOrEmpty(mod.staticID) || mods == null)
+            if (!IsSubscribed(mod))
                 return false;
 
-            foreach (Mod candidate in mods)
+            foreach (Mod candidate in MatchingCopies(mod, mods))
             {
-                if (IsLocal(candidate) && IsEnabled(candidate) &&
-                    string.Equals(mod.staticID, candidate.staticID, StringComparison.OrdinalIgnoreCase))
+                if (IsEnabled(candidate))
                     return true;
             }
 
             return false;
         }
 
-        internal static List<TitleChange> HighlightLocalOverrides()
+        internal static List<TitleChange> HighlightOverrides()
         {
             IEnumerable<Mod> mods = GetMods();
             var changes = new List<TitleChange>();
@@ -87,12 +86,30 @@ namespace ModMenuOverride
 
             foreach (Mod mod in mods)
             {
-                if (!IsLocal(mod) || !IsOverriddenByLocalForHighlight(mod, mods))
+                bool hasCopy = false;
+                bool otherCopyEnabled = false;
+                foreach (Mod candidate in MatchingCopies(mod, mods))
+                {
+                    hasCopy = true;
+                    if (IsEnabled(candidate))
+                    {
+                        otherCopyEnabled = true;
+                        break;
+                    }
+                }
+                if (!hasCopy)
                     continue;
+
+                string status;
+                if (IsSubscribed(mod) && otherCopyEnabled)
+                    status = "Overridden by Local / Dev";
+                else if (IsEnabled(mod))
+                    status = IsLocal(mod) ? "Local / Dev selected" : "Subscribed selected";
+                else
+                    status = otherCopyEnabled ? "Disabled; Subscribed selected" : "Disabled";
+
                 changes.Add(new TitleChange { Mod = mod, Title = mod.title });
-                mod.title = mod.title + (IsEnabled(mod)
-                    ? " [Local override]"
-                    : " [Subscribed copy]");
+                mod.title = mod.title + " [" + status + "]";
             }
 
             return changes;
@@ -122,9 +139,10 @@ namespace ModMenuOverride
                 FlexSize = new Vector2(1, 0)
             };
             panel.AddChild(CreateTab(screen, "SubscribedModsTab", "Subscribed",
-                "Show subscribed workshop mods", Tab.Subscribed));
+                "Show subscribed mods, including copies overridden by Local / Dev", Tab.Subscribed));
             panel.AddChild(CreateTab(screen, "LocalModsTab", "Local / Dev",
-                "Show local and development mods", Tab.Local));
+                "Show local and development mods; enabled copies override subscribed mods with the same static ID",
+                Tab.Local));
 
             tabHost = panel.Build();
             tabHost.transform.SetParent(parent, false);
@@ -247,19 +265,18 @@ namespace ModMenuOverride
             return mod.IsEnabledForActiveDlc();
         }
 
-        private static bool IsOverriddenByLocalForHighlight(Mod mod, IEnumerable<Mod> mods)
+        private static IEnumerable<Mod> MatchingCopies(Mod mod, IEnumerable<Mod> mods)
         {
-            if (!IsLocal(mod) || string.IsNullOrEmpty(mod.staticID))
-                return false;
+            bool local = IsLocal(mod);
+            if ((!local && !IsSubscribed(mod)) || string.IsNullOrEmpty(mod.staticID) || mods == null)
+                yield break;
 
             foreach (Mod candidate in mods)
             {
-                if (IsSubscribed(candidate) &&
+                if ((local ? IsSubscribed(candidate) : IsLocal(candidate)) &&
                     string.Equals(mod.staticID, candidate.staticID, StringComparison.OrdinalIgnoreCase))
-                    return true;
+                    yield return candidate;
             }
-
-            return false;
         }
     }
 }
