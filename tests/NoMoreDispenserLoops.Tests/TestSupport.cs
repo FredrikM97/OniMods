@@ -46,6 +46,7 @@ internal sealed class FetchScenario
     internal readonly FetchManager Manager = new();
     internal readonly FetchManager.FetchablesByPrefabId Group = new();
     internal readonly FetchChore Chore;
+    internal readonly NoMoreDispenserLoopsComponent Component;
 
     internal FetchScenario()
     {
@@ -56,9 +57,9 @@ internal sealed class FetchScenario
             Dispenser = new ObjectDispenser(),
             Prioritizable = new Prioritizable()
         };
-        var component = new NoMoreDispenserLoopsComponent { gameObject = go };
-        component.TestPrefabInit();
-        component.TestSpawn();
+        Component = new NoMoreDispenserLoopsComponent { gameObject = go };
+        Component.TestPrefabInit();
+        Component.TestSpawn();
         Chore = new FetchChore { destination = Dispenser };
         var excluded = Candidate(DropPile, 1);
         Group.finalPickups.Add(excluded);

@@ -115,6 +115,44 @@ public sealed class FetchFilterTests : RegistryTest
         Assert.Same(blocked ? scenario.Alternate : stored, scenario.FindTarget());
     }
 
+    [Theory]
+    [InlineData(4)]
+    [InlineData(5)]
+    [InlineData(6)]
+    public void DebrisOnlyBlocksStorageAtAnyPriority(int sourcePriority)
+    {
+        var scenario = new FetchScenario();
+        scenario.Component.SetDebrisOnly(true);
+        scenario.Bin.masterPriority = new PrioritySetting { Value = sourcePriority };
+        var stored = new Pickupable { cachedCell = 12, storage = scenario.Bin };
+
+        Assert.True(DispenserFetchFilter.IsExcluded(stored, scenario.Dispenser));
+        Assert.False(DispenserFetchFilter.IsExcluded(scenario.Alternate, scenario.Dispenser));
+        Assert.False(DispenserFetchFilter.IsExcluded(stored, new Storage { Id = 3 }));
+    }
+
+    [Fact]
+    public void DebrisOnlyFindsLooseItemBehindNearerStoredItem()
+    {
+        var scenario = new FetchScenario();
+        DropTileRegistry.RemoveCell(10);
+        scenario.Bin.masterPriority = new PrioritySetting { Value = 4 };
+        var stored = new Pickupable { cachedCell = 12, storage = scenario.Bin };
+        var storedCandidate = FetchScenario.Candidate(stored, 0);
+        scenario.Group.finalPickups[0] = storedCandidate;
+        scenario.Group.eligible.Add(storedCandidate);
+        scenario.Group.costs.Add(12, 0);
+        scenario.Manager.pickups[0] = storedCandidate;
+        Game.Instance.fetchManager = scenario.Manager;
+        Pickupable result = null;
+
+        Assert.True(DispenserFindFetchTargetPatch.Prefix(scenario.Chore, Duplicant(), ref result));
+
+        scenario.Component.SetDebrisOnly(true);
+        Assert.False(DispenserFindFetchTargetPatch.Prefix(scenario.Chore, Duplicant(), ref result));
+        Assert.Same(scenario.DropPile, result);
+    }
+
     [Fact]
     public void FetchPatchFindsAlternativeOnlyForFilteredErrands()
     {

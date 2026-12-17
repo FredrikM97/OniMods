@@ -15,14 +15,15 @@ internal static class DispenserFetchFilter
 
     internal static bool IsExcluded(Pickupable pickup, Storage destination)
     {
-        if (pickup == null || !DropTileRegistry.IsDispenser(destination))
+        NoMoreDispenserLoopsComponent dispenser;
+        if (pickup == null || !DropTileRegistry.TryGetDispenser(destination, out dispenser))
             return false;
         Storage source = pickup.storage;
         int cell = pickup.cachedCell;
         if (source == null && !DropTileRegistry.IsCellExcluded(cell))
             return false;
         if (source != null)
-            return source.masterPriority >= destination.masterPriority;
+            return dispenser.DebrisOnly || source.masterPriority >= destination.masterPriority;
 
         IReadOnlyList<NoMoreDispenserLoopsComponent> owners;
         if (!DropTileRegistry.TryGetCellOwners(cell, out owners))
@@ -251,7 +252,9 @@ internal static class DispenserFindFetchTargetPatch
         if (consumer_state != null && consumer_state.hasSolidTransferArm)
             return true;
 
-        if (!DropTileRegistry.HasExcludedCells || !DropTileRegistry.IsDispenser(__instance.destination))
+        NoMoreDispenserLoopsComponent dispenser;
+        if (!DropTileRegistry.TryGetDispenser(__instance.destination, out dispenser) ||
+            (!DropTileRegistry.HasExcludedCells && !dispenser.DebrisOnly))
             return true;
 
         __result = DispenserFetchFilter.FindTarget(Game.Instance.fetchManager, __instance.destination, __instance);

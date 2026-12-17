@@ -31,6 +31,24 @@ public sealed class PickupModeButtonTests : RegistryTest
         Assert.Equal("Prevent Pickup", GetButton(component).text);
     }
 
+    [Fact]
+    public void RefillSourceButtonTogglesDebrisOnly()
+    {
+        var (component, _) = Dispenser(1, 20, 4);
+
+        KIconButtonMenu.ButtonInfo button = GetButton(component, "action_empty_contents");
+        Assert.Equal("Debris Only", button.text);
+        AssertTooltipHasTwoNaturalLines(button);
+        button.onClick();
+        Assert.True(component.DebrisOnly);
+
+        button = GetButton(component, "action_empty_contents");
+        Assert.Equal("Allow Stored Items", button.text);
+        AssertTooltipHasTwoNaturalLines(button);
+        button.onClick();
+        Assert.False(component.DebrisOnly);
+    }
+
     private static void AssertTooltipHasTwoNaturalLines(KIconButtonMenu.ButtonInfo button)
     {
         Assert.Equal(2, button.tooltipText.Split('\n').Length);
@@ -39,11 +57,13 @@ public sealed class PickupModeButtonTests : RegistryTest
         Assert.DoesNotContain(";", button.tooltipText);
     }
 
-    private static KIconButtonMenu.ButtonInfo GetButton(NoMoreDispenserLoopsComponent component)
+    private static KIconButtonMenu.ButtonInfo GetButton(NoMoreDispenserLoopsComponent component,
+        string iconName = "action_building_disabled")
     {
         Game.Instance.userMenu.Buttons.Clear();
         component.Trigger(493375141);
-        return Assert.Single(Game.Instance.userMenu.Buttons);
+        Assert.Equal(2, Game.Instance.userMenu.Buttons.Count);
+        return Assert.Single(Game.Instance.userMenu.Buttons, button => button.iconName == iconName);
     }
 
     private static (NoMoreDispenserLoopsComponent Component, UnityEngine.GameObject Object) Dispenser(

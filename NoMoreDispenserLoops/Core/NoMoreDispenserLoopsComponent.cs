@@ -21,6 +21,9 @@ public sealed class NoMoreDispenserLoopsComponent : KMonoBehaviour, ISaveLoadabl
     [Serialize]
     private bool allowHigherPriority = false;
 
+    [Serialize]
+    private bool debrisOnly = false;
+
     private int registeredCell = Grid.InvalidCell;
     private int dropCell = Grid.InvalidCell;
     private int watchedBottomCell = Grid.InvalidCell;
@@ -45,6 +48,7 @@ public sealed class NoMoreDispenserLoopsComponent : KMonoBehaviour, ISaveLoadabl
     }
 
     internal bool AllowHigherPriority { get { return allowHigherPriority; } }
+    internal bool DebrisOnly { get { return debrisOnly; } }
     internal int StorageId { get { return storageId; } }
     internal PrioritySetting Priority { get { return prioritizable.GetMasterPriority(); } }
     internal int RegisteredCell { get { return registeredCell; } }
@@ -77,6 +81,11 @@ public sealed class NoMoreDispenserLoopsComponent : KMonoBehaviour, ISaveLoadabl
         if (registeredCell != Grid.InvalidCell)
             DropTileRegistry.PriorityExceptionChanged(value);
         allowHigherPriority = value;
+    }
+
+    internal void SetDebrisOnly(bool value)
+    {
+        debrisOnly = value;
     }
 
     protected override void OnPrefabInit()
@@ -123,7 +132,29 @@ public sealed class NoMoreDispenserLoopsComponent : KMonoBehaviour, ISaveLoadabl
 
     private static void OnRefreshUserMenu(object context, object data)
     {
-        ((NoMoreDispenserLoopsComponent)context).AddPickupModeButton();
+        var component = (NoMoreDispenserLoopsComponent)context;
+        component.AddPickupModeButton();
+        component.AddRefillSourceButton();
+    }
+
+    private void AddRefillSourceButton()
+    {
+        string label;
+        string tooltip;
+        if (debrisOnly)
+        {
+            label = "Allow Stored Items";
+            tooltip = "This dispenser refills only from loose items on the ground.\nChoose this to also allow items from lower-priority storage.";
+        }
+        else
+        {
+            label = "Debris Only";
+            tooltip = "This dispenser refills from loose items and from lower-priority storage.\nChoose this to refill only from loose items on the ground.";
+        }
+
+        Game.Instance.userMenu.AddButton(gameObject,
+            new KIconButtonMenu.ButtonInfo(iconName: "action_empty_contents", text: label,
+                on_click: () => SetDebrisOnly(!debrisOnly), tooltipText: tooltip));
     }
 
     private void AddPickupModeButton()
