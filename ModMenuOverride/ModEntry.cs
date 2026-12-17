@@ -19,19 +19,10 @@ namespace ModMenuOverride
     [HarmonyPatch(typeof(ModsScreen), "BuildDisplay")]
     internal static class BuildDisplayPatch
     {
-        private static void Prefix(ref List<ModMenuTabs.TitleChange> __state)
+        internal static void Postfix(ModsScreen __instance, System.Collections.IEnumerable ___displayedMods)
         {
-            __state = ModMenuTabs.HighlightOverrides();
-        }
-
-        private static void Postfix(ModsScreen __instance)
-        {
+            ModMenuTabs.HighlightOverrides(___displayedMods);
             ModMenuTabs.EnsureTabs(__instance);
-        }
-
-        internal static void Finalizer(List<ModMenuTabs.TitleChange> __state)
-        {
-            ModMenuTabs.RestoreTitles(__state);
         }
     }
 

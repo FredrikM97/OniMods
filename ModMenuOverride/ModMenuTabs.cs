@@ -1,9 +1,11 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Reflection;
 using HarmonyLib;
 using KMod;
 using PeterHan.PLib.UI;
+using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -11,12 +13,6 @@ namespace ModMenuOverride
 {
     internal static class ModMenuTabs
     {
-        internal sealed class TitleChange
-        {
-            internal Mod Mod;
-            internal string Title;
-        }
-
         internal enum Tab
         {
             Subscribed,
@@ -77,15 +73,17 @@ namespace ModMenuOverride
             return false;
         }
 
-        internal static List<TitleChange> HighlightOverrides()
+        internal static void HighlightOverrides(IEnumerable displayedMods)
         {
-            IEnumerable<Mod> mods = GetMods();
-            var changes = new List<TitleChange>();
+            List<Mod> mods = GetMods();
             if (mods == null)
-                return changes;
+                return;
 
-            foreach (Mod mod in mods)
+            foreach (object displayedMod in displayedMods)
             {
+                Type entryType = displayedMod.GetType();
+                int index = (int)AccessTools.Field(entryType, "mod_index").GetValue(displayedMod);
+                Mod mod = mods[index];
                 bool hasCopy = false;
                 bool otherCopyEnabled = false;
                 foreach (Mod candidate in MatchingCopies(mod, mods))
@@ -100,27 +98,23 @@ namespace ModMenuOverride
                 if (!hasCopy)
                     continue;
 
+                bool overridden = IsSubscribed(mod) && otherCopyEnabled;
                 string status;
-                if (IsSubscribed(mod) && otherCopyEnabled)
+                if (overridden)
                     status = "Overridden by Local / Dev";
                 else if (IsEnabled(mod))
                     status = IsLocal(mod) ? "Local / Dev selected" : "Subscribed selected";
                 else
                     status = otherCopyEnabled ? "Disabled; Subscribed selected" : "Disabled";
 
-                changes.Add(new TitleChange { Mod = mod, Title = mod.title });
-                mod.title = mod.title + " [" + status + "]";
+                Transform row = (Transform)AccessTools.Field(entryType, "rect_transform")
+                    .GetValue(displayedMod);
+                HierarchyReferences references = row.GetComponent<HierarchyReferences>();
+                if (overridden)
+                    references.GetReference<LocText>("Title").fontStyle |= FontStyles.Strikethrough;
+                ToolTip tooltip = references.GetReference<ToolTip>("Description");
+                tooltip.AddMultiStringTooltip(status, PluginAssets.Instance.defaultTextStyleSetting);
             }
-
-            return changes;
-        }
-
-        internal static void RestoreTitles(List<TitleChange> changes)
-        {
-            if (changes == null)
-                return;
-            foreach (TitleChange change in changes)
-                change.Mod.title = change.Title;
         }
 
         private static void BuildTabs(ModsScreen screen, Transform parent)
@@ -237,7 +231,7 @@ namespace ModMenuOverride
             return field?.GetValue(screen) as Transform;
         }
 
-        internal static IEnumerable<Mod> GetMods()
+        internal static List<Mod> GetMods()
         {
             Global instance = Global.Instance;
             return instance == null || instance.modManager == null

@@ -20,7 +20,8 @@ namespace HarmonyLib
     {
         internal static FieldInfo Field(Type type, string name)
         {
-            return type.GetField(name, BindingFlags.Instance | BindingFlags.NonPublic);
+            return type.GetField(name, BindingFlags.Instance | BindingFlags.Public |
+                BindingFlags.NonPublic);
         }
 
         internal static MethodInfo Method(Type type, string name)
@@ -70,6 +71,7 @@ namespace KMod
         public bool is_subscribed;
         public string staticID;
         public string title;
+        public string description;
         public Content loaded_content;
         public Action OnLoad;
         public bool IsLocal { get; set; }
@@ -325,6 +327,8 @@ namespace UnityEngine
         public GameObject gameObject;
         internal readonly List<Transform> Children = new();
 
+        public T GetComponent<T>() => gameObject.GetComponent<T>();
+
         public void SetParent(Transform parent, bool worldPositionStays)
         {
             this.parent?.Children.Remove(this);
@@ -438,8 +442,65 @@ public sealed class ColorStyleSetting : UnityEngine.ScriptableObject
 
 public sealed class LocText
 {
+    public string text;
+    public TMPro.FontStyles fontStyle;
     public UnityEngine.Color color;
     public bool raycastTarget = true;
+}
+
+namespace TMPro
+{
+    [Flags]
+    public enum FontStyles
+    {
+        Normal = 0,
+        Bold = 1,
+        Strikethrough = 64
+    }
+}
+
+public sealed class ToolTip
+{
+    private readonly List<string> strings = new();
+    private readonly List<TextStyleSetting> styles = new();
+
+    public string toolTip
+    {
+        set
+        {
+            strings.Clear();
+            styles.Clear();
+            AddMultiStringTooltip(value, PluginAssets.Instance.defaultTextStyleSetting);
+        }
+    }
+
+    public int multiStringCount => strings.Count;
+
+    public void AddMultiStringTooltip(string text, TextStyleSetting style)
+    {
+        strings.Add(text);
+        styles.Add(style);
+    }
+
+    public string GetMultiString(int index) => strings[index];
+    public TextStyleSetting GetStyleSetting(int index) => styles[index];
+}
+
+public sealed class TextStyleSetting
+{
+}
+
+public sealed class PluginAssets
+{
+    public static PluginAssets Instance { get; } = new();
+    public TextStyleSetting defaultTextStyleSetting = new();
+}
+
+public sealed class HierarchyReferences
+{
+    internal readonly Dictionary<string, object> References = new();
+
+    public T GetReference<T>(string name) => (T)References[name];
 }
 
 namespace UnityEngine.UI
@@ -464,10 +525,18 @@ namespace UnityEngine.UI
 
 public sealed class ModsScreen
 {
+    internal struct DisplayedMod
+    {
+        public UnityEngine.Transform rect_transform;
+        public int mod_index;
+    }
+
+    private readonly List<DisplayedMod> displayedMods = new();
     internal UnityEngine.Transform entryParent;
     internal int BuildCount;
     internal int ToggleAllUpdateCount;
     internal readonly List<KMod.Mod> DisplayedMods = new();
+    internal readonly List<HierarchyReferences> DisplayedRows = new();
     internal bool AnyDisplayedModDisabled;
 
     private void RebuildDisplay(object change_source)
@@ -480,15 +549,35 @@ public sealed class ModsScreen
     {
         BuildCount++;
         DisplayedMods.Clear();
+        DisplayedRows.Clear();
+        displayedMods.Clear();
         if (Global.Instance?.modManager?.mods == null)
             return;
-        foreach (KMod.Mod mod in Global.Instance.modManager.mods)
+        for (int index = 0; index < Global.Instance.modManager.mods.Count; index++)
         {
+            KMod.Mod mod = Global.Instance.modManager.mods[index];
             bool visible = true;
             ModMenuOverride.ModMenuTabs.FilterResult(mod, ref visible);
             if (visible)
+            {
                 DisplayedMods.Add(mod);
+                var row = new UnityEngine.GameObject();
+                var references = row.AddComponent<HierarchyReferences>();
+                references.References["Title"] = new LocText
+                {
+                    text = mod.title,
+                    fontStyle = TMPro.FontStyles.Bold
+                };
+                references.References["Description"] = new ToolTip { toolTip = mod.description };
+                DisplayedRows.Add(references);
+                displayedMods.Add(new DisplayedMod
+                {
+                    rect_transform = row.transform,
+                    mod_index = index
+                });
+            }
         }
+        ModMenuOverride.BuildDisplayPatch.Postfix(this, displayedMods);
     }
 
     private void UpdateToggleAllButton()

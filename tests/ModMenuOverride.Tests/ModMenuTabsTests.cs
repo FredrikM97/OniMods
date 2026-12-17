@@ -204,15 +204,23 @@ namespace ModMenuOverride
         }
 
         [Theory]
-        [InlineData(true, true, "Overridden by Local / Dev", "Local / Dev selected")]
-        [InlineData(true, false, "Overridden by Local / Dev", "Local / Dev selected")]
-        [InlineData(false, true, "Subscribed selected", "Disabled; Subscribed selected")]
-        [InlineData(false, false, "Disabled", "Disabled")]
-        public void BothCopiesShowWhichSourceIsSelected(bool localEnabled, bool subscribedEnabled,
-            string subscribedStatus, string localStatus)
+        [InlineData(true, true, false, "Overridden by Local / Dev", "Local / Dev selected")]
+        [InlineData(true, false, false, "Overridden by Local / Dev", "Local / Dev selected")]
+        [InlineData(false, true, false, "Subscribed selected", "Disabled; Subscribed selected")]
+        [InlineData(false, false, false, "Disabled", "Disabled")]
+        [InlineData(true, true, true, "Overridden by Local / Dev", "Local / Dev selected")]
+        public void BothCopiesShowStatusInTooltipsWithoutTitleSuffixes(bool localEnabled,
+            bool subscribedEnabled, bool dev, string subscribedStatus, string localStatus)
         {
             Mod subscribed = Subscribed("Shared");
             Mod local = Local("Shared");
+            local.IsDev = dev;
+            local.IsLocal = !dev;
+            local.label.distribution_platform = dev
+                ? Label.DistributionPlatform.Dev
+                : Label.DistributionPlatform.Local;
+            subscribed.description = "Subscribed description";
+            local.description = "Local description";
             local.EnabledForActiveDlc = localEnabled;
             subscribed.EnabledForActiveDlc = subscribedEnabled;
             Global.Instance = new Global
@@ -223,17 +231,75 @@ namespace ModMenuOverride
                 }
             };
             HarmonyLib.Harmony.PatchesApplied = true;
+            var screen = new ModsScreen();
 
-            System.Collections.Generic.List<ModMenuTabs.TitleChange> changes =
-                ModMenuTabs.HighlightOverrides();
+            ModMenuTabs.RefreshDisplay(screen);
 
-            Assert.Equal("Shared [" + subscribedStatus + "]", subscribed.title);
-            Assert.Equal("Shared [" + localStatus + "]", local.title);
+            HierarchyReferences subscribedRow = Assert.Single(screen.DisplayedRows);
+            Assert.Equal("Shared", subscribedRow.GetReference<LocText>("Title").text);
+            Assert.Equal(TMPro.FontStyles.Bold |
+                (localEnabled ? TMPro.FontStyles.Strikethrough : TMPro.FontStyles.Normal),
+                subscribedRow.GetReference<LocText>("Title").fontStyle);
+            ToolTip subscribedTooltip = subscribedRow.GetReference<ToolTip>("Description");
+            Assert.Equal(2, subscribedTooltip.multiStringCount);
+            Assert.Equal("Subscribed description", subscribedTooltip.GetMultiString(0));
+            Assert.Equal(subscribedStatus, subscribedTooltip.GetMultiString(1));
+
+            ModMenuTabs.SetLocalTab(true);
+            ModMenuTabs.RefreshDisplay(screen);
+
+            HierarchyReferences localRow = Assert.Single(screen.DisplayedRows);
+            Assert.Equal("Shared", localRow.GetReference<LocText>("Title").text);
+            Assert.Equal(TMPro.FontStyles.Bold, localRow.GetReference<LocText>("Title").fontStyle);
+            ToolTip localTooltip = localRow.GetReference<ToolTip>("Description");
+            Assert.Equal(2, localTooltip.multiStringCount);
+            Assert.Equal("Local description", localTooltip.GetMultiString(0));
+            Assert.Equal(localStatus, localTooltip.GetMultiString(1));
             Assert.Equal(subscribedEnabled, subscribed.EnabledForActiveDlc);
             Assert.Equal(localEnabled, local.EnabledForActiveDlc);
-            ModMenuTabs.RestoreTitles(changes);
             Assert.Equal("Shared", subscribed.title);
             Assert.Equal("Shared", local.title);
+        }
+
+        [Theory]
+        [InlineData(null)]
+        [InlineData("")]
+        [InlineData("Requires an unavailable DLC.")]
+        public void OverrideMarkerPreservesRenderedTitleAndCompatibilityTooltip(string description)
+        {
+            Mod subscribed = Subscribed("Shared");
+            subscribed.title = "MOD.TITLE.KEY";
+            Mod local = Local("Shared");
+            Global.Instance = new Global
+            {
+                modManager = new Manager { mods = new List<Mod> { local, subscribed } }
+            };
+            var row = new UnityEngine.GameObject();
+            var references = row.AddComponent<HierarchyReferences>();
+            var title = new LocText
+            {
+                text = "Translated <i>mod</i> (incompatible)",
+                fontStyle = TMPro.FontStyles.Bold
+            };
+            var tooltip = new ToolTip { toolTip = description };
+            var warningStyle = new TextStyleSetting();
+            tooltip.AddMultiStringTooltip("Compatibility details", warningStyle);
+            references.References["Title"] = title;
+            references.References["Description"] = tooltip;
+
+            ModMenuTabs.HighlightOverrides(new[]
+            {
+                new ModsScreen.DisplayedMod { mod_index = 1, rect_transform = row.transform }
+            });
+
+            Assert.Equal("Translated <i>mod</i> (incompatible)", title.text);
+            Assert.Equal(TMPro.FontStyles.Bold | TMPro.FontStyles.Strikethrough, title.fontStyle);
+            Assert.Equal(3, tooltip.multiStringCount);
+            Assert.Equal(description, tooltip.GetMultiString(0));
+            Assert.Equal("Compatibility details", tooltip.GetMultiString(1));
+            Assert.Same(warningStyle, tooltip.GetStyleSetting(1));
+            Assert.Equal("Overridden by Local / Dev", tooltip.GetMultiString(2));
+            Assert.Equal("MOD.TITLE.KEY", subscribed.title);
         }
 
         [Fact]
@@ -395,7 +461,7 @@ namespace ModMenuOverride
         }
 
         [Fact]
-        public void DisablingLocalCopyUpdatesBothSourceLabels()
+        public void DisablingLocalCopyRemovesStrikethroughAndUpdatesTooltips()
         {
             Mod subscribed = Subscribed("Shared");
             Mod local = Local("Shared");
@@ -407,38 +473,69 @@ namespace ModMenuOverride
                 }
             };
             HarmonyLib.Harmony.PatchesApplied = true;
+            var screen = new ModsScreen();
 
-            System.Collections.Generic.List<ModMenuTabs.TitleChange> changes =
-                ModMenuTabs.HighlightOverrides();
+            ModMenuTabs.RefreshDisplay(screen);
+            ModMenuTabs.RefreshDisplay(screen);
 
-            Assert.Equal("Shared [Overridden by Local / Dev]", subscribed.title);
-            Assert.Equal("Shared [Local / Dev selected]", local.title);
-            ModMenuTabs.RestoreTitles(changes);
+            HierarchyReferences subscribedRow = Assert.Single(screen.DisplayedRows);
+            Assert.Equal(TMPro.FontStyles.Bold | TMPro.FontStyles.Strikethrough,
+                subscribedRow.GetReference<LocText>("Title").fontStyle);
+            ToolTip subscribedTooltip = subscribedRow.GetReference<ToolTip>("Description");
+            Assert.Equal(2, subscribedTooltip.multiStringCount);
+            Assert.Equal("Overridden by Local / Dev", subscribedTooltip.GetMultiString(1));
             local.EnabledForActiveDlc = false;
 
-            changes = ModMenuTabs.HighlightOverrides();
+            ToggleModPatch.Postfix(screen);
 
-            Assert.Equal("Shared [Subscribed selected]", subscribed.title);
-            Assert.Equal("Shared [Disabled; Subscribed selected]", local.title);
-            ModMenuTabs.RestoreTitles(changes);
+            subscribedRow = Assert.Single(screen.DisplayedRows);
+            Assert.Equal(TMPro.FontStyles.Bold, subscribedRow.GetReference<LocText>("Title").fontStyle);
+            Assert.Equal("Subscribed selected",
+                subscribedRow.GetReference<ToolTip>("Description").GetMultiString(1));
+
+            ModMenuTabs.SetLocalTab(true);
+            ModMenuTabs.RefreshDisplay(screen);
+
+            HierarchyReferences localRow = Assert.Single(screen.DisplayedRows);
+            Assert.Equal(TMPro.FontStyles.Bold, localRow.GetReference<LocText>("Title").fontStyle);
+            Assert.Equal("Disabled; Subscribed selected",
+                localRow.GetReference<ToolTip>("Description").GetMultiString(1));
         }
 
         [Theory]
         [InlineData("Different")]
         [InlineData("")]
         [InlineData(null)]
-        public void UnmatchedOrEmptyStaticIdsDoNotGetOverrideLabels(string localId)
+        public void UnmatchedOrEmptyStaticIdsDoNotGetOverrideMarkers(string localId)
         {
             Mod subscribed = Subscribed(string.IsNullOrEmpty(localId) ? localId : "Subscribed");
             Mod local = Local(localId);
+            subscribed.description = "Subscribed description";
+            local.description = "Local description";
             Global.Instance = new Global
             {
                 modManager = new Manager { mods = new List<Mod> { subscribed, local } }
             };
+            var screen = new ModsScreen();
 
-            List<ModMenuTabs.TitleChange> changes = ModMenuTabs.HighlightOverrides();
+            ModMenuTabs.RefreshDisplay(screen);
 
-            Assert.Empty(changes);
+            HierarchyReferences subscribedRow = Assert.Single(screen.DisplayedRows);
+            Assert.Equal(subscribed.title, subscribedRow.GetReference<LocText>("Title").text);
+            Assert.Equal(TMPro.FontStyles.Bold, subscribedRow.GetReference<LocText>("Title").fontStyle);
+            ToolTip subscribedTooltip = subscribedRow.GetReference<ToolTip>("Description");
+            Assert.Equal(1, subscribedTooltip.multiStringCount);
+            Assert.Equal(subscribed.description, subscribedTooltip.GetMultiString(0));
+
+            ModMenuTabs.SetLocalTab(true);
+            ModMenuTabs.RefreshDisplay(screen);
+
+            HierarchyReferences localRow = Assert.Single(screen.DisplayedRows);
+            Assert.Equal(local.title, localRow.GetReference<LocText>("Title").text);
+            Assert.Equal(TMPro.FontStyles.Bold, localRow.GetReference<LocText>("Title").fontStyle);
+            ToolTip localTooltip = localRow.GetReference<ToolTip>("Description");
+            Assert.Equal(1, localTooltip.multiStringCount);
+            Assert.Equal(local.description, localTooltip.GetMultiString(0));
             Assert.Equal(subscribed.staticID, subscribed.title);
             Assert.Equal(local.staticID, local.title);
         }
