@@ -288,6 +288,37 @@ namespace ModMenuOverride
         }
 
         [Fact]
+        public void TabRowProvidesInputComponentsInsideUnraycastableScrollContent()
+        {
+            var content = new UnityEngine.GameObject();
+            content.AddComponent<UnityEngine.Canvas>();
+            var screen = new ModsScreen { entryParent = content.transform };
+            Mod local = Local("Local");
+            Global.Instance = new Global
+            {
+                modManager = new Manager { mods = new List<Mod> { local } }
+            };
+
+            ModMenuTabs.EnsureTabs(screen);
+
+            var host = Assert.Single(content.transform.Children).gameObject;
+            Assert.NotNull(host.GetComponent<UnityEngine.Canvas>());
+            Assert.NotNull(host.GetComponent<UnityEngine.UI.GraphicRaycaster>());
+            Assert.Null(content.GetComponent<UnityEngine.UI.GraphicRaycaster>());
+            Assert.Equal(2, host.transform.Children.Count);
+
+            host.transform.Children[1].gameObject.GetComponent<KButton>().onClick();
+            Assert.True(ModMenuTabs.IsLocalTabSelected());
+            Assert.Equal(new[] { local }, screen.DisplayedMods);
+
+            ModMenuTabs.EnsureTabs(screen);
+            Assert.Same(host, Assert.Single(content.transform.Children).gameObject);
+            host.transform.Children[0].gameObject.GetComponent<KButton>().onClick();
+            Assert.False(ModMenuTabs.IsLocalTabSelected());
+            Assert.Empty(screen.DisplayedMods);
+        }
+
+        [Fact]
         public void TabCallbacksSwitchTheFilteredMods()
         {
             Mod subscribed = Subscribed("Subscribed");
@@ -311,7 +342,7 @@ namespace ModMenuOverride
             UnityEngine.GameObject localGo = localButton.Build();
             UnityEngine.GameObject subscribedGo = subscribedButton.Build();
 
-            localButton.OnClick(localGo);
+            localGo.GetComponent<KButton>().onClick();
             bool localResult = true;
             bool subscribedResult = true;
             ModMenuTabs.FilterResult(local, ref localResult);
@@ -325,10 +356,10 @@ namespace ModMenuOverride
             Assert.Equal(PUITuning.Colors.SelectionForeground, localGo.LocTextComponent.color);
             Assert.Equal(PUITuning.Colors.ButtonBlueStyle.inactiveColor,
                 subscribedGo.KButtonComponent.bgImage.color);
-            localButton.OnClick(localGo);
+            localGo.GetComponent<KButton>().onClick();
             Assert.Equal(1, screen.BuildCount);
 
-            subscribedButton.OnClick(subscribedGo);
+            subscribedGo.GetComponent<KButton>().onClick();
             localResult = true;
             subscribedResult = true;
             ModMenuTabs.FilterResult(local, ref localResult);

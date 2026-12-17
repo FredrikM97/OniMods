@@ -164,6 +164,8 @@ namespace PeterHan.PLib.UI
 
     public sealed class PPanel : IUIComponent
     {
+        private readonly List<IUIComponent> children = new();
+
         public PPanel(string name)
         {
         }
@@ -177,12 +179,16 @@ namespace PeterHan.PLib.UI
 
         public PPanel AddChild(IUIComponent child)
         {
+            children.Add(child);
             return this;
         }
 
         public UnityEngine.GameObject Build()
         {
-            return new UnityEngine.GameObject();
+            var panel = new UnityEngine.GameObject();
+            foreach (PButton child in children)
+                child.Build().transform.SetParent(panel.transform, false);
+            return panel;
         }
     }
 
@@ -216,6 +222,8 @@ namespace PeterHan.PLib.UI
                 KButtonComponent = new KButton { bgImage = new KImage() },
                 LocTextComponent = new LocText()
             };
+            OnButtonPressed callback = OnClick;
+            go.KButtonComponent.onClick += () => callback?.Invoke(go);
             onRealize?.Invoke(go);
             return go;
         }
@@ -314,28 +322,51 @@ namespace UnityEngine
     public sealed class Transform
     {
         public Transform parent;
+        public GameObject gameObject;
+        internal readonly List<Transform> Children = new();
 
         public void SetParent(Transform parent, bool worldPositionStays)
         {
+            this.parent?.Children.Remove(this);
             this.parent = parent;
+            parent?.Children.Add(this);
         }
 
         public void SetSiblingIndex(int index)
         {
+            if (parent == null)
+                return;
+            parent.Children.Remove(this);
+            parent.Children.Insert(index, this);
         }
     }
 
     public sealed class GameObject : Object
     {
-        public Transform transform = new();
+        public Transform transform;
         public bool activeSelf = true;
         public KButton KButtonComponent;
         public LocText LocTextComponent;
+        private readonly Dictionary<Type, object> components = new();
+
+        public GameObject()
+        {
+            transform = new Transform { gameObject = this };
+        }
+
+        public T AddComponent<T>() where T : new()
+        {
+            var component = new T();
+            components.Add(typeof(T), component);
+            return component;
+        }
 
         public T GetComponent<T>()
         {
             if (typeof(T) == typeof(KButton))
                 return (T)(object)KButtonComponent;
+            if (components.TryGetValue(typeof(T), out object component))
+                return (T)component;
             return default;
         }
 
@@ -350,6 +381,10 @@ namespace UnityEngine
         {
             activeSelf = active;
         }
+    }
+
+    public sealed class Canvas
+    {
     }
 }
 
@@ -409,6 +444,10 @@ public sealed class LocText
 
 namespace UnityEngine.UI
 {
+    public sealed class GraphicRaycaster
+    {
+    }
+
     public class Image
     {
         public enum Type
@@ -425,7 +464,7 @@ namespace UnityEngine.UI
 
 public sealed class ModsScreen
 {
-    public UnityEngine.Transform entryParent;
+    internal UnityEngine.Transform entryParent;
     internal int BuildCount;
     internal int ToggleAllUpdateCount;
     internal readonly List<KMod.Mod> DisplayedMods = new();

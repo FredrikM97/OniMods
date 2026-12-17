@@ -129,6 +129,9 @@ namespace ModMenuOverride
             tabHost = panel.Build();
             tabHost.transform.SetParent(parent, false);
             tabHost.transform.SetSiblingIndex(0);
+            // Scroll content can have a canvas without a raycaster for these new graphics.
+            tabHost.AddComponent<Canvas>();
+            tabHost.AddComponent<GraphicRaycaster>();
         }
 
         internal static PButton CreateTab(ModsScreen screen, string name, string text,
