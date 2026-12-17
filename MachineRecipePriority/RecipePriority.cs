@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using KSerialization;
 using UnityEngine;
@@ -11,6 +12,9 @@ namespace MachineRecipePriority
         private List<string> order = new List<string>();
 
         internal bool IsCustomized => order.Count > 0;
+
+        // Recipe index whose ingredients are currently being fetched; not saved.
+        internal int FetchTarget = -1;
 
         protected override void OnPrefabInit()
         {
@@ -42,6 +46,30 @@ namespace MachineRecipePriority
                 return comparison != 0 ? comparison : original[a.id].CompareTo(original[b.id]);
             });
             return result;
+        }
+
+        // Picks the highest-ranked open recipe whose ingredients can be fetched,
+        // or the highest-ranked open recipe when none can.
+        internal int ChooseFetchTarget(IList<ComplexRecipe> recipes, Func<ComplexRecipe, bool> isOpen,
+            Func<ComplexRecipe, bool> canFetch)
+        {
+            var open = new List<int>();
+            for (int i = 0; i < recipes.Count; i++)
+            {
+                if (isOpen(recipes[i]))
+                    open.Add(i);
+            }
+            open.Sort((a, b) =>
+            {
+                int comparison = Rank(recipes[a].id).CompareTo(Rank(recipes[b].id));
+                return comparison != 0 ? comparison : a.CompareTo(b);
+            });
+            foreach (int index in open)
+            {
+                if (canFetch(recipes[index]))
+                    return index;
+            }
+            return open.Count > 0 ? open[0] : -1;
         }
 
         internal void Move(ComplexFabricator fabricator, string recipeId, int destinationIndex)

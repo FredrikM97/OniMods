@@ -82,6 +82,27 @@ public sealed class RecipePriorityTests
         Assert.Equal(new[] { "B1", "hidden", "B2", "A" }, Ordered(priority, fabricator));
     }
 
+    [Theory]
+    [InlineData("C,A,B", "C,A,B", "C")]
+    [InlineData("C,A,B", "A,B", "A")]
+    [InlineData("C,A,B", "B", "B")]
+    [InlineData("C,A,B", "", "C")]
+    [InlineData("A,B", "A,B", "A")]
+    [InlineData("", "C", "")]
+    public void DeliveriesGoToHighestRankedRecipeWithFetchableIngredients(string open, string fetchable,
+        string expected)
+    {
+        (RecipePriority priority, ComplexFabricator fabricator) = Create("A", "B", "C");
+        priority.Move(fabricator, "C", 0);
+        var openIds = new HashSet<string>(open.Split(',', StringSplitOptions.RemoveEmptyEntries));
+        var fetchableIds = new HashSet<string>(fetchable.Split(',', StringSplitOptions.RemoveEmptyEntries));
+
+        int target = priority.ChooseFetchTarget(fabricator.Recipes, recipe => openIds.Contains(recipe.id),
+            recipe => fetchableIds.Contains(recipe.id));
+
+        Assert.Equal(expected, target < 0 ? "" : fabricator.Recipes[target].id);
+    }
+
     private static (RecipePriority, ComplexFabricator) Create(params string[] ids)
     {
         var go = new GameObject();
