@@ -83,6 +83,24 @@ namespace AutoFillingCritterDropoffs
             }
 
             CountDeliveries();
+            var selected = new HashSet<Capturable>();
+            if (destinations.Exists(destination => destination.Remaining > 0))
+                SelectCaptures(selected);
+
+            for (int i = automaticCaptures.Count - 1; i >= 0; i--)
+            {
+                Capturable capturable = automaticCaptures[i].Get();
+                if (capturable != null && selected.Contains(capturable))
+                    continue;
+                if (capturable != null && capturable.IsMarkedForCapture)
+                    capturable.MarkForCapture(false);
+                automaticCaptures.RemoveAt(i);
+            }
+        }
+
+        // Scans every critter in the world, so it only runs when a drop-off still has room.
+        private void SelectCaptures(HashSet<Capturable> selected)
+        {
             var candidates = new List<Candidate>();
             foreach (Pickupable pickup in Components.Pickupables.Items)
             {
@@ -108,7 +126,6 @@ namespace AutoFillingCritterDropoffs
                 });
             }
 
-            var selected = new HashSet<Capturable>();
             foreach (Destination destination in destinations)
             {
                 while (destination.Remaining > 0)
@@ -147,16 +164,6 @@ namespace AutoFillingCritterDropoffs
                             automaticCaptures.Add(new Ref<Capturable>(best.Capture));
                     }
                 }
-            }
-
-            for (int i = automaticCaptures.Count - 1; i >= 0; i--)
-            {
-                Capturable capturable = automaticCaptures[i].Get();
-                if (capturable != null && selected.Contains(capturable))
-                    continue;
-                if (capturable != null && capturable.IsMarkedForCapture)
-                    capturable.MarkForCapture(false);
-                automaticCaptures.RemoveAt(i);
             }
         }
 

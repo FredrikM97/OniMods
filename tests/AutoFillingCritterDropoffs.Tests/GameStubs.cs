@@ -241,8 +241,13 @@ public sealed class MinionGroupProber
 {
     public static MinionGroupProber Instance = new();
     public HashSet<int> Unreachable = new();
+    public readonly List<KMonoBehaviour> Checked = new();
     public static MinionGroupProber Get() => Instance;
-    public bool IsReachable(KMonoBehaviour component) => !Unreachable.Contains(Grid.PosToCell(component));
+    public bool IsReachable(KMonoBehaviour component)
+    {
+        Checked.Add(component);
+        return !Unreachable.Contains(Grid.PosToCell(component));
+    }
 }
 
 public static class Grid

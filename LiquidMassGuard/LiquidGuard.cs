@@ -4,23 +4,28 @@ using UnityEngine;
 
 namespace LiquidMassGuard
 {
-    public sealed class LiquidGuard : KMonoBehaviour, ISim1000ms
+    public sealed class LiquidGuard : KMonoBehaviour, ISim200ms
     {
         private const float MassLimit = 1000000f;
         private const float ChangeLimit = 1000f;
         private const double RetryDelay = 5d;
+        // Each slice is checked once per second, so no single frame scans the whole world.
+        private const int Slices = 5;
 
         private float[] previousMass;
         private SimHashes[] previousElement;
         private byte[] previousWorld;
-        private double previousTime;
+        private readonly double[] sliceTime = new double[Slices];
+        private double lastScanTime;
+        private int nextSlice;
         private float nextPausedCheck;
         private readonly Dictionary<int, double> pendingRemovals = new Dictionary<int, double>();
         private readonly HashSet<int> requestedCells = new HashSet<int>();
 
-        public void Sim1000ms(float dt)
+        public void Sim200ms(float dt)
         {
-            Scan();
+            Scan(nextSlice);
+            nextSlice = (nextSlice + 1) % Slices;
         }
 
         private void Update()
@@ -30,56 +35,65 @@ namespace LiquidMassGuard
                 return;
             nextPausedCheck = Time.unscaledTime + 1f;
             if (GameClock.Instance != null && (previousMass == null || previousMass.Length != Grid.CellCount ||
-                GameClock.Instance.GetTimeAsDouble() != previousTime))
-                Scan();
+                GameClock.Instance.GetTimeAsDouble() != lastScanTime))
+                for (int slice = 0; slice < Slices; slice++)
+                    Scan(slice);
         }
 
-        private void Scan()
+        private void Scan(int slice)
         {
             if (GameClock.Instance == null || Grid.Element == null || Grid.WorldIdx == null || Grid.CellCount <= 0)
                 return;
 
             double now = GameClock.Instance.GetTimeAsDouble();
-            if (previousMass == null || previousMass.Length != Grid.CellCount || now <= previousTime)
+            lastScanTime = now;
+            if (previousMass == null || previousMass.Length != Grid.CellCount || now < sliceTime[slice])
             {
-                previousMass = new float[Grid.CellCount];
-                previousElement = new SimHashes[Grid.CellCount];
-                previousWorld = new byte[Grid.CellCount];
-                pendingRemovals.Clear();
-                Capture();
-                previousTime = now;
+                Capture(now);
                 return;
             }
+            double elapsed = now - sliceTime[slice];
+            if (elapsed <= 0)
+                return;
 
-            double elapsed = now - previousTime;
+            int start = (int)((long)Grid.CellCount * slice / Slices);
+            int end = (int)((long)Grid.CellCount * (slice + 1) / Slices);
             requestedCells.Clear();
-            for (int cell = 0; cell < Grid.CellCount; cell++)
+            for (int cell = start; cell < end; cell++)
             {
                 Element element = Grid.Element[cell];
                 float mass = Grid.Mass[cell];
                 SimHashes id = element == null ? SimHashes.Vacuum : element.id;
                 byte world = Grid.WorldIdx[cell];
-                if (id != previousElement[cell] || world != previousWorld[cell])
+                bool same = id == previousElement[cell] && world == previousWorld[cell];
+                if (!same && pendingRemovals.Count > 0)
                     pendingRemovals.Remove(cell);
-                if (element != null && element.IsLiquid && id == previousElement[cell] && world == previousWorld[cell] &&
-                    mass >= MassLimit && Math.Abs((double)mass - previousMass[cell]) / elapsed >= ChangeLimit &&
+                if (same && mass >= MassLimit && element != null && element.IsLiquid &&
+                    Math.Abs((double)mass - previousMass[cell]) / elapsed >= ChangeLimit &&
                     (!pendingRemovals.TryGetValue(cell, out double requestedAt) || now - requestedAt >= RetryDelay))
                 {
                     RequestRemoval(cell, id, mass, world);
                     pendingRemovals[cell] = now;
                 }
-                else if (pendingRemovals.ContainsKey(cell) && (element == null || !element.IsLiquid || mass < MassLimit))
+                else if (pendingRemovals.Count > 0 && (element == null || !element.IsLiquid || mass < MassLimit))
                     pendingRemovals.Remove(cell);
 
                 previousMass[cell] = mass;
                 previousElement[cell] = id;
                 previousWorld[cell] = world;
             }
-            previousTime = now;
+            sliceTime[slice] = now;
         }
 
-        private void Capture()
+        private void Capture(double now)
         {
+            if (previousMass == null || previousMass.Length != Grid.CellCount)
+            {
+                previousMass = new float[Grid.CellCount];
+                previousElement = new SimHashes[Grid.CellCount];
+                previousWorld = new byte[Grid.CellCount];
+            }
+            pendingRemovals.Clear();
             for (int cell = 0; cell < Grid.CellCount; cell++)
             {
                 Element element = Grid.Element[cell];
@@ -87,6 +101,8 @@ namespace LiquidMassGuard
                 previousElement[cell] = element == null ? SimHashes.Vacuum : element.id;
                 previousWorld[cell] = Grid.WorldIdx[cell];
             }
+            for (int slice = 0; slice < Slices; slice++)
+                sliceTime[slice] = now;
         }
 
         private void RequestRemoval(int cell, SimHashes element, float mass, byte world)

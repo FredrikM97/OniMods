@@ -120,6 +120,24 @@ public sealed class CritterRequestsTests
     }
 
     [Fact]
+    public void SkipsTheCritterScanWhileEveryDropOffIsFull()
+    {
+        CreatureDeliveryPoint point = DropOff(10, new CavityInfo(), stored: 8);
+        Capturable critter = Critter(30);
+
+        Tick();
+
+        Assert.DoesNotContain(MinionGroupProber.Instance.Checked,
+            checkedItem => checkedItem.gameObject == critter.gameObject);
+        Assert.False(critter.IsMarkedForCapture);
+
+        point.critterCapacity.storedCreatureCount = 7;
+        Tick();
+
+        Assert.True(critter.IsMarkedForCapture);
+    }
+
+    [Fact]
     public void CancelsOnlyAutomaticOrdersWhenTheRoomFills()
     {
         CreatureDeliveryPoint point = DropOff(10, new CavityInfo(), stored: 6);
