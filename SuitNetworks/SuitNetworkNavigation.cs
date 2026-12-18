@@ -126,7 +126,16 @@ namespace SuitNetworks
 
             if (SuitMarker.DoesTraversalDirectionRequireSuit(fromCell, path.cell, flags))
             {
-                if (!wearingSuit && docks.TryGetValue(fromCell, out var attached))
+                if (wearingSuit)
+                {
+                    // Without a known pickup, only the suit type can be checked.
+                    if (choices == null)
+                        return !(docks.TryGetValue(fromCell, out var known) && known.Length == 0) &&
+                            ((path.flags & pathFlags) != 0 || !HasGroupedDock(fromCell));
+                    choices = Array.FindAll(choices, choice => CanWearThrough(choice, fromCell));
+                    return choices.Length != 0;
+                }
+                if (docks.TryGetValue(fromCell, out var attached))
                 {
                     var permissions = groups;
                     string suitType = SuitType(pathFlags);
@@ -217,6 +226,42 @@ namespace SuitNetworks
                 cell, checkpointRequiresVacancy);
         }
 
+        private static bool HasGroupedDock(int cell)
+        {
+            if (!docks.TryGetValue(cell, out var attached))
+                return false;
+            var permissions = groups;
+            foreach (var dock in attached)
+            {
+                if (dock.GroupId != null && permissions.ContainsKey(dock.GroupId))
+                    return true;
+            }
+            return false;
+        }
+
+        // A worn suit may pass a checkpoint outward only if it could come back through it.
+        private static bool CanWearThrough(PickupChoice pickup, int cell)
+        {
+            var permissions = groups;
+            string pickupGroup = pickup.GroupId != null && permissions.ContainsKey(pickup.GroupId)
+                ? pickup.GroupId : null;
+            // Until the first checkpoint refresh, match CanReturn and only trust unassigned suits.
+            if (!docks.TryGetValue(cell, out var attached))
+                return pickupGroup == null;
+            if (attached.Length == 0)
+                return false;
+            bool groupedCheckpoint = false;
+            foreach (var dock in attached)
+            {
+                string dockGroup = dock.GroupId != null && permissions.ContainsKey(dock.GroupId)
+                    ? dock.GroupId : null;
+                if (dock.SuitType == pickup.SuitType && dockGroup == pickupGroup)
+                    return true;
+                groupedCheckpoint |= dockGroup != null;
+            }
+            return pickupGroup == null && !groupedCheckpoint;
+        }
+
         private static bool CanReturn(PickupChoice pickup, int cell, bool checkpointRequiresVacancy)
         {
             var permissions = groups;
@@ -262,6 +307,8 @@ namespace SuitNetworks
                     (flags & Grid.SuitMarker.Flags.Operational) == 0)
                     continue;
                 bool outward = SuitMarker.DoesTraversalDirectionRequireSuit(cell, path[i + 1].cell, flags);
+                if (outward && !CanWearThrough(new PickupChoice(suitType, groupId), cell))
+                    return false;
                 if (!outward)
                     return suitType == SuitType(pathFlags) &&
                         CanReturn(new PickupChoice(suitType, groupId), cell,

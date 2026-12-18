@@ -38,6 +38,8 @@ unassigned suits.
 | 🔴 Red only | Red full | Always with grouped suit dropping off | ⛔ Stay put |
 
 Grouped suits cannot return to unassigned docks, even if those docks are empty.
+A duplicant already wearing a suit only passes a checkpoint if that suit could
+be returned there. Checkpoints with no docks block suited duplicants.
 Permission is needed to take a grouped suit, not to return it.
 Dock space is checked, not reserved. Another duplicant may fill it during the trip.
 

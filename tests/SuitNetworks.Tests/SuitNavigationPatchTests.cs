@@ -422,6 +422,128 @@ namespace SuitNetworks
         }
 
         [Theory]
+        [InlineData(true, false)]
+        [InlineData(false, true)]
+        public void JetSuitCannotCrossGroupedAtmoCheckpoint(bool grouped, bool allowed)
+        {
+            SuitNetwork space = SuitNetworkManager.Instance.Create("Space");
+            SuitNetworkManager.Instance.SetDefaultPermission(space.Id, SuitPermission.Allow);
+            var jetMarker = new SuitMarker { Cell = 100, PathFlag = PathFinder.PotentialPath.Flags.HasJetPack };
+            Grid.SetMarker(jetMarker.Cell, Grid.SuitMarker.Flags.Operational, jetMarker.PathFlag);
+            SuitLocker jetLocker = CreateLocker(null, vacant: false, ready: true);
+            jetLocker.GetComponent<SuitDockAssignment>().SetSuitType("Jet");
+            jetMarker.Lockers.Add(jetLocker);
+            Publish(jetMarker);
+            var spaceMarker = new SuitMarker { Cell = 200 };
+            Grid.SetMarker(spaceMarker.Cell, Grid.SuitMarker.Flags.Operational);
+            spaceMarker.Lockers.Add(CreateLocker(grouped ? space.Id : null, vacant: false, ready: true));
+            Publish(spaceMarker);
+
+            SuitNetworkNavigation.RouteSearch previous = SuitNetworkNavigation.BeginRouteSearch();
+            try
+            {
+                var jet = new PathFinder.PotentialPath
+                {
+                    cell = spaceMarker.Cell + 1,
+                    flags = PathFinder.PotentialPath.Flags.PerformSuitChecks | PathFinder.PotentialPath.Flags.HasJetPack
+                };
+                Assert.Equal(allowed, SuitNetworkNavigation.CheckRouteStep(42, jet, spaceMarker.Cell,
+                    NavType.Floor, out _));
+                var atmo = new PathFinder.PotentialPath
+                {
+                    cell = spaceMarker.Cell + 1,
+                    flags = PathFinder.PotentialPath.Flags.PerformSuitChecks | PathFinder.PotentialPath.Flags.HasAtmoSuit
+                };
+                Assert.True(SuitNetworkNavigation.CheckRouteStep(42, atmo, spaceMarker.Cell, NavType.Floor, out _));
+            }
+            finally
+            {
+                SuitNetworkNavigation.EndRouteSearch(previous);
+            }
+
+            var nodes = new List<PathFinder.Path.Node>
+            {
+                new() { cell = jetMarker.Cell },
+                new() { cell = jetMarker.Cell + 1 },
+                new() { cell = spaceMarker.Cell },
+                new() { cell = spaceMarker.Cell + 1 }
+            };
+            Assert.Same(allowed ? jetLocker : null,
+                SuitNetworkRules.FindPickupLocker(jetMarker.Lockers, 42, jetMarker.Cell, nodes));
+        }
+
+        [Theory]
+        [InlineData("Atmo", "red", "space", false)]
+        [InlineData("Atmo", "space", "space", true)]
+        [InlineData("Atmo", null, "space", false)]
+        [InlineData("Atmo", "red", "unassigned", false)]
+        [InlineData("Atmo", null, "unassigned", true)]
+        [InlineData("Jet", null, "unassigned", true)]
+        [InlineData("Atmo", null, "none", false)]
+        [InlineData("Atmo", "space", "none", false)]
+        public void WornSuitOnlyCrossesCheckpointsThatCanTakeItBack(
+            string suitType, string wornGroup, string checkpointDock, bool allowed)
+        {
+            SuitNetwork red = SuitNetworkManager.Instance.Create("Red");
+            SuitNetwork space = SuitNetworkManager.Instance.Create("Space");
+            SuitNetworkManager.Instance.SetDefaultPermission(red.Id, SuitPermission.Allow);
+            SuitNetworkManager.Instance.SetDefaultPermission(space.Id, SuitPermission.Allow);
+            string pickupGroup = wornGroup == "red" ? red.Id : wornGroup == "space" ? space.Id : null;
+            var source = new SuitMarker
+            {
+                Cell = 100,
+                PathFlag = suitType == "Jet"
+                    ? PathFinder.PotentialPath.Flags.HasJetPack : PathFinder.PotentialPath.Flags.HasAtmoSuit
+            };
+            Grid.SetMarker(source.Cell, Grid.SuitMarker.Flags.Operational, source.PathFlag);
+            SuitLocker pickupLocker = CreateLocker(pickupGroup, vacant: false, ready: true);
+            pickupLocker.GetComponent<SuitDockAssignment>().SetSuitType(suitType);
+            source.Lockers.Add(pickupLocker);
+            Publish(source);
+            var checkpoint = new SuitMarker { Cell = 200 };
+            Grid.SetMarker(checkpoint.Cell, Grid.SuitMarker.Flags.Operational);
+            if (checkpointDock != "none")
+                checkpoint.Lockers.Add(CreateLocker(checkpointDock == "space" ? space.Id : null,
+                    vacant: true, ready: false));
+            Publish(checkpoint);
+
+            SuitNetworkNavigation.RouteSearch previous = SuitNetworkNavigation.BeginRouteSearch();
+            try
+            {
+                var pickup = new PathFinder.PotentialPath
+                {
+                    cell = source.Cell + 1,
+                    flags = PathFinder.PotentialPath.Flags.PerformSuitChecks
+                };
+                Assert.True(SuitNetworkNavigation.CheckRouteStep(42, pickup, source.Cell, NavType.Floor,
+                    out var choices));
+                pickup.flags |= source.PathFlag;
+                SuitNetworkNavigation.AcceptRouteStep(pickup, choices);
+                var approach = new PathFinder.PotentialPath { cell = checkpoint.Cell, flags = pickup.flags };
+                Assert.True(SuitNetworkNavigation.CheckRouteStep(42, approach, pickup.cell, NavType.Floor,
+                    out choices));
+                SuitNetworkNavigation.AcceptRouteStep(approach, choices);
+                var through = new PathFinder.PotentialPath { cell = checkpoint.Cell + 1, flags = pickup.flags };
+                Assert.Equal(allowed, SuitNetworkNavigation.CheckRouteStep(42, through, checkpoint.Cell,
+                    NavType.Floor, out _));
+            }
+            finally
+            {
+                SuitNetworkNavigation.EndRouteSearch(previous);
+            }
+
+            var nodes = new List<PathFinder.Path.Node>
+            {
+                new() { cell = source.Cell },
+                new() { cell = source.Cell + 1 },
+                new() { cell = checkpoint.Cell },
+                new() { cell = checkpoint.Cell + 1 }
+            };
+            Assert.Same(allowed ? pickupLocker : null,
+                SuitNetworkRules.FindPickupLocker(source.Lockers, 42, source.Cell, nodes));
+        }
+
+        [Theory]
         [InlineData("42", true)]
         [InlineData("042", false)]
         [InlineData("+42", false)]
