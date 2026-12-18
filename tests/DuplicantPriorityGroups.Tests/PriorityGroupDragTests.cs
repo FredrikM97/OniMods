@@ -251,7 +251,7 @@ public sealed class PriorityGroupDragTests : IDisposable
     private (PriorityGroupDragSource, PriorityGroupsScreen, PointerEventData, MinionAssignablesProxy) Source()
     {
         var member = scenario.AddMember(1);
-        GameObject button = scenario.GroupButton(member.Row);
+        GameObject button = scenario.MemberDragArea(member.Row);
         PriorityGroupDragSource source = button.GetComponent<PriorityGroupDragSource>();
         return (source, scenario.Owner, new PointerEventData { pointerDrag = button }, member.Proxy);
     }

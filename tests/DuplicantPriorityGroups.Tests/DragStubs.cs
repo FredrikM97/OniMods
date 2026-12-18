@@ -91,7 +91,21 @@ namespace UnityEngine
         public T GetComponent<T>() where T : class => Find<T>();
         public T GetComponentInParent<T>() where T : class => transform.GetComponentInParent<T>();
         public void SetActive(bool active) => activeSelf = active;
-        public T GetComponentInChildren<T>() where T : class => Descendants<T>().FirstOrDefault();
+        public T GetComponentInChildren<T>(bool includeInactive = false) where T : class
+        {
+            T found = Find<T>();
+            if (found != null)
+                return found;
+            foreach (Transform child in transform.Children)
+            {
+                if (!includeInactive && !child.gameObject.activeInHierarchy)
+                    continue;
+                found = child.gameObject.GetComponentInChildren<T>(includeInactive);
+                if (found != null)
+                    return found;
+            }
+            return null;
+        }
     }
 
     public static class GameObjectExtensions
@@ -318,6 +332,7 @@ namespace UnityEngine.UI
     public class Graphic : Component
     {
         public bool raycastTarget;
+        public bool enabled = true;
         public Color color;
     }
     public sealed class Image : Graphic { public Sprite sprite; public bool preserveAspect; }
@@ -331,6 +346,14 @@ namespace UnityEngine.UI
     public sealed class HorizontalLayoutGroup : Component
     {
         public float spacing;
+        public RectOffset padding = new(0, 0, 0, 0);
+        public bool childForceExpandWidth, childControlWidth;
+        public TextAnchor childAlignment;
+    }
+    public sealed class VerticalLayoutGroup : Component
+    {
+        public bool childControlHeight = true;
+        public bool childForceExpandHeight = true;
     }
     public sealed class ScrollRect : Component
     {
@@ -340,7 +363,12 @@ namespace UnityEngine.UI
         public int StopCount;
         public void StopMovement() => StopCount++;
     }
-    public sealed class RectMask2D : Component { }
+    public sealed class RectMask2D : Component { public bool enabled = true; }
+    public sealed class Mask : Component
+    {
+        public bool enabled = true;
+        public bool showMaskGraphic = true;
+    }
     public sealed class ContentSizeFitter : Component
     {
         public enum FitMode { Unconstrained, MinSize, PreferredSize }

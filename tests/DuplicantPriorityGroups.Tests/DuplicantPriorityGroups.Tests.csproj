@@ -18,7 +18,7 @@
     <Compile Include="../../DuplicantPriorityGroups/PriorityGroupDrag.cs" Link="Production/PriorityGroupDrag.cs" />
     <Compile Include="../../DuplicantPriorityGroups/GroupColumn.cs" Link="Production/GroupColumn.cs" />
     <Compile Include="../../DuplicantPriorityGroups/PriorityGroupsScreen.cs" Link="Production/PriorityGroupsScreen.cs" />
-    <Compile Include="../../DuplicantPriorityGroups/PriorityGroupsScreen.Dialogs.cs" Link="Production/PriorityGroupsScreen.Dialogs.cs" />
+    <Compile Include="../../DuplicantPriorityGroups/PriorityGroupsScreen.Groups.cs" Link="Production/PriorityGroupsScreen.Groups.cs" />
     <Compile Include="../../DuplicantPriorityGroups/PriorityScreenExpansion.cs" Link="Production/PriorityScreenExpansion.cs" />
     <Compile Include="../Shared/*.cs" Link="Shared/%(Filename)%(Extension)" />
   </ItemGroup>

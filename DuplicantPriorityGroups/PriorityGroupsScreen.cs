@@ -24,7 +24,7 @@ namespace DuplicantPriorityGroups
         private Dictionary<string, TableColumn> columns;
         private GroupColumn groupColumn;
         private readonly Dictionary<string, GroupHeader> headers = new Dictionary<string, GroupHeader>();
-        private readonly Dictionary<string, Vector2> columnWidths = new Dictionary<string, Vector2>();
+        private readonly Dictionary<string, float> columnWidths = new Dictionary<string, float>();
         private readonly Dictionary<string, List<TableRow>> groupedRows =
             new Dictionary<string, List<TableRow>>();
         private readonly HashSet<string> currentGroupIds = new HashSet<string>();
@@ -32,6 +32,7 @@ namespace DuplicantPriorityGroups
         private readonly List<Transform> orderedChildren = new List<Transform>();
         private readonly List<string> obsoleteHeaders = new List<string>();
         private float rowSpacing;
+        private TableRow columnReference;
         private Comparison<IAssignableIdentity> comparison;
         private bool reversed;
         private PriorityScreenExpansion expansion;
@@ -42,7 +43,6 @@ namespace DuplicantPriorityGroups
         private Vector2 toolbarPosition = new Vector2(float.NaN, float.NaN);
         private static List<Sprite> prioritySprites;
         private static ColorStyleSetting flatStyle;
-        private static ColorStyleSetting cellStyle;
 
         // The parts of a group header that change after it is built.
         private sealed class GroupHeader
@@ -51,9 +51,11 @@ namespace DuplicantPriorityGroups
             internal GameObject Root;
             internal GameObject Gap;
             internal GameObject Name;
+            internal GameObject NameField;
             internal Transform CollapseArrow;
             internal ToolTip DropTip;
             internal HorizontalLayoutGroup Layout;
+            internal readonly Dictionary<string, LayoutElement> Columns = new Dictionary<string, LayoutElement>();
             internal readonly List<HeaderCell> Cells = new List<HeaderCell>();
             internal string ShownName;
             internal bool HasCollapsedState;
@@ -72,11 +74,6 @@ namespace DuplicantPriorityGroups
 
         internal static ColorStyleSetting FlatStyle => flatStyle ?? (flatStyle = Style(
             new Color(1f, 1f, 1f, 0f), new Color(1f, 1f, 1f, 0.15f), new Color(1f, 1f, 1f, 0.25f)));
-
-        // Matches the light grey priority cells.
-        internal static ColorStyleSetting CellStyle => cellStyle ?? (cellStyle = Style(
-            new Color(0.902f, 0.902f, 0.902f, 1f), new Color(0.84f, 0.84f, 0.84f, 1f),
-            new Color(0.8f, 0.8f, 0.8f, 1f)));
 
         internal void Initialize(JobsTableScreen target, Dictionary<string, TableColumn> tableColumns)
         {
@@ -101,7 +98,16 @@ namespace DuplicantPriorityGroups
             ScrollRect scroll = screen.scroll_content_transform.GetComponentInParent<ScrollRect>();
             if (scroll == null)
                 throw new InvalidOperationException("The priorities screen has no scroll viewport.");
-            (scroll.viewport ?? (RectTransform)scroll.transform).gameObject.AddOrGet<RectMask2D>();
+            GameObject viewport = (scroll.viewport ?? (RectTransform)scroll.transform).gameObject;
+            viewport.AddOrGet<RectMask2D>().enabled = true;
+            // Animated duplicant portraits use stencil clipping rather than RectMask2D.
+            Image maskImage = viewport.AddOrGet<Image>();
+            maskImage.color = Color.white;
+            maskImage.raycastTarget = false;
+            maskImage.enabled = true;
+            Mask mask = viewport.AddOrGet<Mask>();
+            mask.showMaskGraphic = false;
+            mask.enabled = true;
             expansion = new PriorityScreenExpansion(screen);
         }
 
@@ -115,11 +121,12 @@ namespace DuplicantPriorityGroups
                 Spacing = (int)ToolbarGap
             };
             panel.AddChild(Button("CreateGroup", "New Group", "Create a role with a shared priority preset.",
-                _ => ShowNameDialog(null)));
+                _ => CreateGroup()));
             panel.AddChild(Button("ExpandPriorities", "Expand", "Show a larger priorities window.", _ =>
             {
                 expansion.Toggle();
                 SetText(expandButton, expansion.Expanded ? "Restore Size" : "Expand");
+                RefreshColumnLayout();
             }).AddOnRealize(go => expandButton = go));
             GameObject host = panel.Build();
             host.transform.SetParent(screen.CloseButton.transform.parent, false);
@@ -157,11 +164,11 @@ namespace DuplicantPriorityGroups
                 groupedRows[data.State.GroupFor(groupColumn.MemberId(row))].Add(row);
             bool layoutChanged = RemoveObsoleteHeaders();
 
+            MeasureColumns();
             // Default group edits also set New Duplicants priorities, so the game's row would duplicate it.
             foreach (TableRow row in screen.rows)
                 if (row.rowType == TableRow.RowType.Default && row.gameObject.activeSelf)
                 {
-                    MeasureColumns(row);
                     row.gameObject.SetActive(false);
                     layoutChanged = true;
                 }
@@ -178,13 +185,13 @@ namespace DuplicantPriorityGroups
                     layoutChanged = true;
                 }
                 header.Group = group;
-                string name = group.Name + " (" + members.Count + ")" +
+                string name = group.Name +
                     (group.Id == PriorityGroupState.DefaultId ? "\nNew Duplicants" : "");
                 if (name != header.ShownName)
                 {
                     SetText(header.Name, name);
                     header.DropTip.SetSimpleTooltip(
-                        "Drag a duplicant's arrow button here to assign them to " + group.Name + ".");
+                        "Drag a duplicant's name or portrait here to assign them to " + group.Name + ".");
                     header.ShownName = name;
                     layoutChanged = true;
                 }
@@ -194,11 +201,7 @@ namespace DuplicantPriorityGroups
                     header.HasCollapsedState = true;
                     header.Collapsed = group.Collapsed;
                 }
-                if (header.Layout.spacing != rowSpacing)
-                {
-                    header.Layout.spacing = rowSpacing;
-                    layoutChanged = true;
-                }
+                layoutChanged |= SizeHeader(header);
                 orderedChildren.Add(header.Gap.transform);
                 orderedChildren.Add(header.Root.transform);
                 foreach (TableRow row in members)
@@ -260,6 +263,7 @@ namespace DuplicantPriorityGroups
                     obsoleteHeaders.Add(header.Key);
             foreach (string id in obsoleteHeaders)
             {
+                CancelGroupRename(headers[id]);
                 foreach (GameObject part in new[] { headers[id].Gap, headers[id].Root })
                 {
                     part.SetActive(false);
@@ -324,46 +328,55 @@ namespace DuplicantPriorityGroups
             foreach (KeyValuePair<string, TableColumn> entry in columns)
             {
                 TableColumn column = entry.Value;
-                if (column == groupColumn || entry.Key == PortraitColumn)
-                    continue;
+                GameObject cell;
                 if (column is PrioritizeRowTableColumn)
                 {
                     var rowControls = new PrioritizeRowTableColumn(null,
                         (_, delta) => ChangeGroupPriorities(group, delta),
                         (_, delta) => (delta > 0 ? "Raise" : "Lower") +
                             " all chore priorities for " + group.Name + " and its members.");
-                    rowControls.GetDefaultWidget(root).name = entry.Key;
-                    continue;
+                    cell = rowControls.GetDefaultWidget(root);
                 }
-                if (column is PrioritizationGroupTableColumn priorityColumn)
+                else if (column is PrioritizationGroupTableColumn priorityColumn)
                 {
                     var chore = (ChoreGroup)priorityColumn.userData;
-                    GameObject widget = column.GetDefaultWidget(root);
-                    widget.name = chore.Id;
-                    OptionSelector selector = widget.GetComponent<OptionSelector>();
+                    cell = column.GetDefaultWidget(root);
+                    OptionSelector selector = cell.GetComponent<OptionSelector>();
                     selector.OnChangePriority = (_, delta) => StepGroupPriority(group, chore, delta);
                     ToolTip[] tips = selector.GetComponentsInChildren<ToolTip>(true);
                     foreach (ToolTip tip in tips)
                         tip.OnToolTip = null;
                     header.Cells.Add(new HeaderCell { Chore = chore, Selector = selector, Tips = tips });
-                    continue;
                 }
-
-                GameObject cell = entry.Key == NamesColumn
-                    ? BuildHeading(group, header)
-                    : new GameObject(entry.Key, typeof(RectTransform));
+                else if (entry.Key == PortraitColumn)
+                    cell = BuildGroupControls(group, header);
+                else if (entry.Key == NamesColumn)
+                    cell = BuildHeading(group, header);
+                else if (column == groupColumn && group.Id != PriorityGroupState.DefaultId)
+                    cell = new PPanel("GroupActions")
+                    {
+                        Direction = PanelDirection.Horizontal,
+                        Alignment = TextAnchor.MiddleLeft
+                    }.AddChild(IconButton("DeleteGroup", PUITuning.Images.Close,
+                        "Confirm deletion of this group. Members move to Default and keep their current priorities.",
+                        FlatStyle, _ => DeleteGroup(group))).Build();
+                else
+                    cell = new GameObject(entry.Key, typeof(RectTransform));
+                cell.name = entry.Key;
                 cell.transform.SetParent(root.transform, false);
                 LayoutElement size = cell.AddOrGet<LayoutElement>();
-                Vector2 width = HeaderWidth(entry.Key);
                 size.layoutPriority = 10;
-                size.minWidth = width.x;
-                size.preferredWidth = width.y;
+                size.minWidth = size.preferredWidth = columnWidths[entry.Key];
                 size.flexibleWidth = 0;
+                header.Columns.Add(entry.Key, size);
                 cell.AddOrGet<RectMask2D>();
             }
             TableRow headerRow = root.GetComponent<TableRow>();
             if (headerRow.selectMinionButton != null)
+            {
+                headerRow.selectMinionButton.gameObject.SetActive(false);
                 headerRow.selectMinionButton.transform.SetAsLastSibling();
+            }
             Graphic background = root.GetComponent<Graphic>();
             if (background == null)
                 background = root.AddComponent<Image>();
@@ -373,66 +386,168 @@ namespace DuplicantPriorityGroups
             root.AddComponent<PriorityGroupDropTarget>().Initialize(this, group.Id);
             header.DropTip = root.AddOrGet<ToolTip>();
             header.Layout = root.GetComponent<HorizontalLayoutGroup>();
+            header.Layout.childForceExpandWidth = false;
+            header.Layout.childControlWidth = true;
+            header.Layout.childAlignment = TextAnchor.MiddleLeft;
             return header;
         }
 
-        // The heading spans the portrait, Names, and group-button columns, since a group has no portrait
-        // and the header already names the group.
-        private Vector2 HeaderWidth(string column)
+        private bool SizeHeader(GroupHeader header)
         {
-            if (!columnWidths.TryGetValue(column, out Vector2 width))
-                throw new InvalidOperationException("The priorities screen has no default widget for " + column + ".");
-            if (column != NamesColumn)
-                return width;
-            if (!columnWidths.TryGetValue(GroupColumnId, out Vector2 group))
-                throw new InvalidOperationException("The priorities screen has no group button width.");
-            float min = width.x + group.x + rowSpacing, preferred = width.y + group.y + rowSpacing;
-            if (columnWidths.TryGetValue(PortraitColumn, out Vector2 portrait))
+            bool changed = header.Layout.spacing != rowSpacing;
+            header.Layout.spacing = rowSpacing;
+            RectOffset padding = columnReference.GetComponent<HorizontalLayoutGroup>().padding;
+            RectOffset current = header.Layout.padding;
+            if (current.left != padding.left || current.right != padding.right ||
+                current.top != padding.top || current.bottom != padding.bottom)
             {
-                min += portrait.x + rowSpacing;
-                preferred += portrait.y + rowSpacing;
+                header.Layout.padding = new RectOffset(padding.left, padding.right, padding.top, padding.bottom);
+                changed = true;
             }
-            return new Vector2(min, preferred);
+            foreach (KeyValuePair<string, LayoutElement> cell in header.Columns)
+            {
+                float width = columnWidths[cell.Key];
+                if (cell.Value.preferredWidth == width)
+                    continue;
+                cell.Value.minWidth = cell.Value.preferredWidth = width;
+                changed = true;
+            }
+            return changed;
         }
 
-        private GameObject BuildHeading(PriorityGroup group, GroupHeader header)
+        private GameObject BuildGroupControls(PriorityGroup group, GroupHeader header)
         {
-            var heading = new PPanel("GroupHeading")
+            var controls = new PPanel("GroupControls")
             {
                 Direction = PanelDirection.Horizontal,
                 Alignment = TextAnchor.MiddleLeft,
-                Spacing = 4
+                Spacing = 2
             };
-            heading.AddChild(IconButton("CollapseGroup", PUITuning.Images.Arrow, "Collapse or expand this group.",
+            controls.AddChild(IconButton("CollapseGroup", PUITuning.Images.Arrow, "Collapse or expand this group.",
                 FlatStyle, _ =>
                 {
                     group.Collapsed = !group.Collapsed;
                     Arrange(comparison, reversed);
                 }).AddOnRealize(go => header.CollapseArrow = go.GetComponent<KButton>().fgImage.transform));
-            heading.AddChild(new PButton("GroupName")
+            return controls.Build();
+        }
+
+        private GameObject BuildHeading(PriorityGroup group, GroupHeader header)
+        {
+            var name = new PButton("GroupName")
             {
                 Text = group.Name,
                 ToolTip = "Double-click to rename this group.",
                 Color = FlatStyle,
-                TextStyle = PUITuning.Fonts.UILightStyle.DeriveStyle(16),
+                TextStyle = PUITuning.Fonts.UILightStyle.DeriveStyle(14),
                 TextAlignment = TextAnchor.MiddleLeft,
+                DynamicSize = true,
                 FlexSize = new Vector2(1, 0),
                 Margin = new RectOffset(4, 4, 2, 2)
             }.AddOnRealize(go =>
             {
                 header.Name = go;
                 ConstrainText(go);
-                go.GetComponent<KButton>().onDoubleClick += () => ShowNameDialog(group);
+                TMP_Text text = go.GetComponentInChildren<TMP_Text>();
+                text.alignment = TextAlignmentOptions.MidlineLeft;
+                go.GetComponent<KButton>().onDoubleClick += () => BeginGroupRename(group, header);
                 LayoutElement labelSize = go.AddOrGet<LayoutElement>();
                 labelSize.layoutPriority = 10;
                 labelSize.minWidth = labelSize.preferredWidth = 0;
                 labelSize.flexibleWidth = 1;
-            }));
-            if (group.Id != PriorityGroupState.DefaultId)
-                heading.AddChild(IconButton("DeleteGroup", PUITuning.Images.Close,
-                    "Delete this group. Members move to Default and keep their current priorities.",
-                    FlatStyle, _ => ShowDelete(group)));
-            return heading.Build();
+            });
+            return new PPanel("GroupHeading")
+            {
+                Direction = PanelDirection.Horizontal,
+                Alignment = TextAnchor.MiddleLeft
+            }.AddChild(name).Build();
+        }
+
+        private void BeginGroupRename(PriorityGroup group, GroupHeader header)
+        {
+            if (header.NameField != null)
+                return;
+            var builder = new PTextField("RenameGroup")
+            {
+                Text = group.Name,
+                PlaceholderText = "Group name",
+                MaxLength = PriorityGroupState.MaxNameLength,
+                MinWidth = 0,
+                FlexSize = new Vector2(1, 0)
+            }.SetKleiBlueStyle().AddOnRealize(field =>
+            {
+                TMP_InputField input = field.GetComponent<TMP_InputField>();
+                input.onSubmit.AddListener(_ => SubmitGroupRename(group, header));
+                input.onEndEdit.AddListener(_ =>
+                {
+                    if (Input.GetKeyDown(KeyCode.Escape))
+                        CancelGroupRename(header);
+                    else
+                        SubmitGroupRename(group, header);
+                });
+                ToolTip tooltip = field.AddOrGet<ToolTip>();
+                tooltip.SetSimpleTooltip("Press Enter to save or Escape to cancel.");
+                input.onValueChanged.AddListener(_ =>
+                    tooltip.SetSimpleTooltip("Press Enter to save or Escape to cancel."));
+                field.AddComponent<GroupRenameEscapeHandler>().SetCancelAction(() => CancelGroupRename(header));
+            });
+            GameObject field = builder.Build();
+            Transform parent = header.Name.transform.parent;
+            int position = header.Name.transform.GetSiblingIndex();
+            header.Name.SetActive(false);
+            field.transform.SetParent(parent, false);
+            field.transform.SetSiblingIndex(position);
+            header.NameField = field;
+            FocusGroupNameField(field);
+        }
+
+        private void SubmitGroupRename(PriorityGroup group, GroupHeader header)
+        {
+            GameObject field = header.NameField;
+            if (field == null)
+                return;
+            string name = PTextField.GetText(field);
+            PriorityGroupsData data = PriorityGroupsData.Instance;
+            try
+            {
+                data.State.ValidateName(name, group.Id);
+            }
+            catch (ArgumentException error)
+            {
+                field.GetComponent<ToolTip>().SetSimpleTooltip(error.Message);
+                FocusGroupNameField(field);
+                return;
+            }
+            data.State.Rename(group.Id, name);
+            EndGroupRename(header);
+            RefreshGroup(group.Id);
+        }
+
+        private static void FocusGroupNameField(GameObject field)
+        {
+            TMP_InputField input = field.GetComponent<TMP_InputField>();
+            input.Select();
+            input.ActivateInputField();
+            input.selectionAnchorPosition = 0;
+            input.selectionFocusPosition = input.text.Length;
+        }
+
+        private void CancelGroupRename(GroupHeader header)
+        {
+            if (header.NameField == null)
+                return;
+            EndGroupRename(header);
+        }
+
+        private static void EndGroupRename(GroupHeader header)
+        {
+            if (header.NameField == null)
+                return;
+            GameObject field = header.NameField;
+            header.NameField = null;
+            field.SetActive(false);
+            UnityEngine.Object.Destroy(field);
+            header.Name.SetActive(true);
         }
 
         internal static PButton IconButton(string name, Sprite sprite, string tooltip, ColorStyleSetting style,
@@ -450,18 +565,59 @@ namespace DuplicantPriorityGroups
             };
         }
 
-        private void MeasureColumns(TableRow row)
+        private void MeasureColumns()
         {
-            rowSpacing = row.GetComponent<HorizontalLayoutGroup>().spacing;
+            if (columnReference == null)
+            {
+                columnReference = screen.rows.Find(row => row.rowType == TableRow.RowType.Header) ??
+                    screen.rows.Find(row => row.rowType == TableRow.RowType.Default);
+                LayoutRebuilder.ForceRebuildLayoutImmediate((RectTransform)screen.transform);
+            }
+            if (columnReference == null)
+                throw new InvalidOperationException("The priorities screen has no reference row.");
+            rowSpacing = columnReference.GetComponent<HorizontalLayoutGroup>().spacing;
             foreach (KeyValuePair<string, TableColumn> entry in columns)
             {
-                if (!entry.Value.widgets_by_row.TryGetValue(row, out GameObject widget))
-                    continue;
+                if (!entry.Value.widgets_by_row.TryGetValue(columnReference, out GameObject widget))
+                    throw new InvalidOperationException("The priorities screen has no widget for " + entry.Key + ".");
                 var rect = (RectTransform)widget.transform;
-                LayoutRebuilder.ForceRebuildLayoutImmediate(rect);
-                columnWidths[entry.Key] = new Vector2(LayoutUtility.GetMinWidth(rect),
-                    LayoutUtility.GetPreferredWidth(rect));
+                columnWidths[entry.Key] = rect.rect.width;
             }
+        }
+
+        // Native layout runs after sorting and can change spacing and allocated widths.
+        private void LateUpdate()
+        {
+            if (screen == null || !screen.IsScreenActive() || headers.Count == 0)
+                return;
+            UpdateColumnLayout();
+        }
+
+        internal void RefreshColumnLayout()
+        {
+            LayoutRebuilder.ForceRebuildLayoutImmediate((RectTransform)screen.header_content_transform);
+            if (headers.Count > 0)
+                UpdateColumnLayout();
+        }
+
+        private void UpdateColumnLayout()
+        {
+            MeasureColumns();
+            foreach (GroupHeader header in headers.Values)
+                if (SizeHeader(header))
+                    LayoutRebuilder.MarkLayoutForRebuild((RectTransform)header.Root.transform);
+        }
+
+        internal GameObject EnableMemberDrag(TableRow row)
+        {
+            if (row.selectMinionButton != null)
+                row.selectMinionButton.gameObject.AddOrGet<PriorityGroupDragSource>().Initialize(this);
+            foreach (string column in new[] { NamesColumn, PortraitColumn })
+                if (columns[column].widgets_by_row.TryGetValue(row, out GameObject widget))
+                    widget.AddOrGet<PriorityGroupDragSource>().Initialize(this);
+            if (!columns[NamesColumn].widgets_by_row.TryGetValue(row, out GameObject name))
+                throw new InvalidOperationException("The duplicant row has no name widget.");
+            return name;
         }
 
         internal void PlaceToolbar(bool force = true)
@@ -578,13 +734,11 @@ namespace DuplicantPriorityGroups
             if (proxy == null || proxy.target == null)
             {
                 Debug.LogWarning("Duplicant Priority Groups: the selected duplicant is no longer available.");
-                CloseDialog();
                 return false;
             }
             PriorityGroupsData data = PriorityGroupsData.Instance;
             bool changed = data.State.GroupFor(PriorityGroupsData.MemberId(proxy.target)) != groupId;
             data.Assign(proxy.target, groupId);
-            CloseDialog();
             if (changed)
             {
                 int memberId = PriorityGroupsData.MemberId(proxy.target);
@@ -601,7 +755,13 @@ namespace DuplicantPriorityGroups
 
         internal void ScreenHidden()
         {
-            CloseDialog();
+            if (expansion != null && expansion.Expanded)
+            {
+                expansion.Toggle();
+                SetText(expandButton, "Expand");
+            }
+            foreach (GroupHeader header in headers.Values)
+                CancelGroupRename(header);
         }
 
         internal static PButton Button(string name, string text, string tooltip, System.Action<GameObject> click)
@@ -631,11 +791,33 @@ namespace DuplicantPriorityGroups
                 if (contents != label.gameObject)
                     contents.GetComponent<RelativeLayoutGroup>().SetRightEdge(label.gameObject, 1);
             }
+            // PLib locks button layout before realization, so changing layout rules alone is too late.
+            var rect = (RectTransform)label.transform;
+            rect.anchorMin = Vector2.zero;
+            rect.anchorMax = Vector2.one;
+            rect.offsetMin = new Vector2(4, 2);
+            rect.offsetMax = new Vector2(-4, -2);
         }
 
         internal static void SetText(GameObject go, string text)
         {
-            go.GetComponentInChildren<TMP_Text>().text = text;
+            go.GetComponentInChildren<TMP_Text>(true).text = text;
+        }
+
+        private sealed class GroupRenameEscapeHandler : MonoBehaviour
+        {
+            private System.Action cancel;
+
+            internal void SetCancelAction(System.Action cancel)
+            {
+                this.cancel = cancel;
+            }
+
+            private void Update()
+            {
+                if (cancel != null && Input.GetKeyDown(KeyCode.Escape))
+                    cancel();
+            }
         }
     }
 }

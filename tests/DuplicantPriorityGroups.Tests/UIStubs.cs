@@ -1,28 +1,55 @@
 using UnityEngine;
 using UnityEngine.UI;
 
+namespace UnityEngine
+{
+    public enum KeyCode { Escape }
+
+    public static class Input
+    {
+        public static bool GetKeyDown(KeyCode key) => false;
+    }
+}
+
 namespace TMPro
 {
     public enum TextOverflowModes { Overflow, Ellipsis }
     public enum TextWrappingModes { Normal, NoWrap }
+    public enum TextAlignmentOptions { MidlineLeft }
     public sealed class TMP_Text : Component
     {
         public string text;
         public Color color;
         public float fontSize;
+        public TextAlignmentOptions alignment;
         public TextWrappingModes textWrappingMode;
         public bool richText = true;
         public TextOverflowModes overflowMode;
     }
     public sealed class TMP_InputField : Component
     {
+        public sealed class TextEvent
+        {
+            private System.Action<string> listeners;
+            public void AddListener(System.Action<string> listener) => listeners += listener;
+            public void Invoke(string value) => listeners?.Invoke(value);
+        }
+
         public string text;
+        public int characterLimit;
         public System.Action<string> Changed;
+        public TextEvent onSubmit { get; } = new();
+        public TextEvent onEndEdit { get; } = new();
+        public TextEvent onValueChanged { get; } = new();
+        public int selectionAnchorPosition, selectionFocusPosition;
         public void SetText(string value)
         {
             text = value;
             Changed?.Invoke(value);
+            onValueChanged.Invoke(value);
         }
+        public void Select() { }
+        public void ActivateInputField() { }
     }
 }
 
@@ -190,11 +217,18 @@ namespace PeterHan.PLib.UI
         public float MinWidth { get; set; }
         public System.Action<GameObject, string> OnTextChanged { get; set; }
         public PTextField SetKleiBlueStyle() => this;
+        public PTextField AddOnRealize(System.Action<GameObject> callback)
+        {
+            Realized += callback;
+            return this;
+        }
+        public static string GetText(GameObject field) => field.GetComponent<TMPro.TMP_InputField>().text;
         public override GameObject Build()
         {
             var go = new GameObject(Name);
             TMPro.TMP_InputField input = go.AddComponent<TMPro.TMP_InputField>();
             input.text = Text;
+            input.characterLimit = MaxLength;
             input.Changed = value => OnTextChanged?.Invoke(go, value);
             return Realize(go);
         }
@@ -222,6 +256,7 @@ namespace PeterHan.PLib.UI
     }
     public sealed class PDialog(string name) : PComponent(name)
     {
+        private readonly List<(string Key, string Text, ColorStyleSetting Color, TextStyleSetting TextStyle)> buttons = new();
         public static GameObject Active;
         public static GameObject Root = new("Dialogs");
         public string Title { get; set; }
@@ -232,7 +267,8 @@ namespace PeterHan.PLib.UI
         public System.Action<string> DialogClosed { get; set; }
         public PPanel Body { get; } = new("Body");
         public static GameObject GetParentObject() => Root;
-        public void AddButton(string key, string text, object tooltip, object color, object textStyle) { }
+        public void AddButton(string key, string text, string tooltip, ColorStyleSetting color, TextStyleSetting textStyle) =>
+            buttons.Add((key, text, color, textStyle));
         public void AddOnRealize(System.Action<GameObject> callback) => Realized += callback;
         public void Show() => Active = Build();
         public override GameObject Build()
@@ -240,7 +276,25 @@ namespace PeterHan.PLib.UI
             var go = new GameObject(Name);
             go.transform.SetParent(Parent.transform, false);
             Body.Build().transform.SetParent(go.transform, false);
-            go.AddComponent<KScreen>().Closed = () => DialogClosed?.Invoke("close");
+            void Close(string key)
+            {
+                Active = null;
+                UnityEngine.Object.Destroy(go);
+                DialogClosed?.Invoke(key);
+            }
+            go.AddComponent<KScreen>().Closed = () => Close("close");
+            for (int i = 0; i < buttons.Count; i++)
+            {
+                var button = buttons[i];
+                new PButton(button.Key)
+                {
+                    Text = button.Text,
+                    Color = button.Color ?? (i == buttons.Count - 1
+                        ? PUITuning.Colors.ButtonPinkStyle : PUITuning.Colors.ButtonBlueStyle),
+                    TextStyle = button.TextStyle,
+                    OnClick = _ => Close(button.Key)
+                }.Build().transform.SetParent(go.transform, false);
+            }
             return Realize(go);
         }
     }
@@ -261,6 +315,7 @@ namespace PeterHan.PLib.UI
         {
             public static Color SelectionBackground = Color.clear;
             public static ColorStyleSetting ButtonBlueStyle = new() { inactiveColor = new Color(0.24f, 0.26f, 0.34f, 1) };
+            public static ColorStyleSetting ButtonPinkStyle = new() { inactiveColor = new Color(135f / 255f, 0.2724914f, 0.4009516f, 1) };
         }
     }
     public static class PUIUtils

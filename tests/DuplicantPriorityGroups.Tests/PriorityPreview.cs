@@ -22,6 +22,88 @@ internal static class PriorityPreview
 
     static PriorityPreview() => PriorityIcons.Register();
 
+    internal static UiNode DeleteConfirmation(GameObject confirmation)
+    {
+        string message = PriorityScreenScenario.Find(confirmation, "DeleteGroupMessage").GetComponent<TMP_Text>().text;
+        var title = new UiNode("DialogTitle")
+        {
+            Text = PriorityGroupsScreen.DeleteConfirmationTitle,
+            TextColor = "#ffffff",
+            FontSize = 16,
+            FlexibleWidth = 1,
+            MinHeight = 42,
+            PreferredHeight = 42,
+            PadLeft = 14
+        };
+        var titleBar = new UiNode("DialogTitleBar")
+        {
+            Flow = UiFlow.Row,
+            Fill = "#7f3d5e",
+            FlexibleWidth = 1,
+            MinHeight = 42,
+            PreferredHeight = 42
+        }.Add(title);
+        var body = new UiNode("DialogBody")
+        {
+            Flow = UiFlow.Column,
+            Fill = "#3d4257",
+            FlexibleWidth = 1,
+            MinHeight = 110,
+            PreferredHeight = 110,
+            PadLeft = 20,
+            PadRight = 20,
+            PadTop = 18,
+            PadBottom = 12,
+            CenterContent = true
+        }.Add(new UiNode("DeleteGroupMessage")
+        {
+            Text = message.Replace("?\n", "?\n\n", StringComparison.Ordinal),
+            TextColor = "#ffffff",
+            FontSize = 16,
+            FlexibleWidth = 1
+        });
+        var buttons = new UiNode("DialogButtons")
+        {
+            Flow = UiFlow.Row,
+            EndContent = true,
+            FlexibleWidth = 1,
+            MinHeight = 66,
+            PreferredHeight = 66,
+            Spacing = 8,
+            PadRight = 16,
+            PadBottom = 10
+        };
+        foreach (string key in new[] { "cancel", "confirm" })
+        {
+            GameObject button = PriorityScreenScenario.Find(confirmation, key);
+            TMP_Text label = button.GetComponentInChildren<TMP_Text>();
+            LayoutElement size = button.GetComponent<LayoutElement>();
+            string fill = Hex(button.GetComponent<Image>().color);
+            buttons.Add(new UiNode(key == "cancel" ? "CancelButton" : "DeleteButton")
+            {
+                Text = label.text,
+                TextColor = label.color.a > 0 ? Hex(label.color) : "#ffffff",
+                FontSize = label.fontSize > 0 ? label.fontSize : 14,
+                CenterText = true,
+                Fill = fill,
+                Border = Darken(fill)
+            }.Size(size.minWidth, size.minHeight));
+        }
+        var dialog = new UiNode("DeleteConfirmationDialog")
+        {
+            Flow = UiFlow.Column,
+            Fill = "#3d4257",
+            FlexibleWidth = 1,
+            MinHeight = 218,
+            PreferredHeight = 218
+        }.Add(titleBar, body, buttons);
+        return new UiNode("DeleteConfirmationPreview")
+        {
+            Flow = UiFlow.Free,
+            Fill = "#292930"
+        }.Size(870, 500).Add(dialog);
+    }
+
     internal static UiNode Screen(PriorityScreenScenario scenario, float listHeight)
     {
         const float CloseSize = 30;
@@ -46,7 +128,14 @@ internal static class PriorityPreview
         toolbar.OffsetX = -CloseSize - PriorityGroupsScreen.ToolbarGap;
         title.Add(toolbar);
 
-        var list = new UiNode("List") { Flow = UiFlow.Column, Scrolls = true, Fill = "#ffffff", FlexibleWidth = 1 };
+        var list = new UiNode("List")
+        {
+            Flow = UiFlow.Column,
+            Scrolls = true,
+            Clip = scenario.Scroll.viewport.GetComponent<Mask>() is { enabled: true },
+            Fill = "#ffffff",
+            FlexibleWidth = 1
+        };
         list.MinHeight = list.PreferredHeight = listHeight;
         list.FlexibleHeight = 1;
         foreach (Transform child in scenario.Screen.scroll_content_transform.Children)
@@ -62,16 +151,20 @@ internal static class PriorityPreview
     // Stands in for the game's header row, which the stubs do not build.
     private static UiNode ColumnTitles(PriorityScreenScenario scenario)
     {
-        var row = new UiNode("ColumnTitles") { Flow = UiFlow.Row, Spacing = 2, Fill = "#94979f", FlexibleWidth = 1 };
-        row.MinHeight = row.PreferredHeight = 56;
+        HorizontalLayoutGroup layout = scenario.HeaderRow.GetComponent<HorizontalLayoutGroup>();
+        var row = new UiNode("ColumnTitles")
+        {
+            Flow = UiFlow.Row,
+            Spacing = layout.spacing,
+            PadLeft = layout.padding.left,
+            PadRight = layout.padding.right,
+            Fill = "#94979f",
+            FlexibleWidth = 1
+        };
+        row.MinHeight = row.PreferredHeight = ((RectTransform)scenario.Screen.header_content_transform).rect.height;
         foreach (KeyValuePair<string, TableColumn> entry in scenario.Columns)
         {
-            float width = entry.Value is GroupColumn ? GroupColumn.CellWidth : entry.Key switch
-            {
-                "Portrait" => PriorityScreenScenario.PortraitWidth,
-                "Names" => PriorityScreenScenario.NamesWidth,
-                _ => PriorityScreenScenario.PriorityWidth
-            };
+            float width = entry.Value.widgets_by_row[scenario.HeaderRow].transform.rect.width;
             var cell = new UiNode(entry.Key) { MinWidth = width, PreferredWidth = width, CenterContent = true };
             if (entry.Key == "Names")
             {
@@ -137,6 +230,10 @@ internal static class PriorityPreview
         {
             node.Flow = UiFlow.Row;
             node.Spacing = horizontal.spacing;
+            node.PadLeft = horizontal.padding.left;
+            node.PadRight = horizontal.padding.right;
+            node.PadTop = horizontal.padding.top;
+            node.PadBottom = horizontal.padding.bottom;
         }
         if (go.GetComponent<PLibLayout>() is { } plib)
         {
@@ -180,7 +277,8 @@ internal static class PriorityPreview
             if (size.flexibleHeight >= 0)
                 node.FlexibleHeight = size.flexibleHeight;
         }
-        node.Clip = go.GetComponent<RectMask2D>() != null;
+        node.Clip = go.GetComponent<RectMask2D>() is { enabled: true } ||
+            go.GetComponent<Mask>() is { enabled: true };
         if (go.GetComponent<Image>() is { } image)
         {
             if (image.sprite != null)
@@ -205,6 +303,15 @@ internal static class PriorityPreview
             node.FontSize = label.fontSize > 0 ? label.fontSize : 14;
             node.TextColor = label.color.a > 0 ? Hex(label.color) : "#1e1e1e";
             node.Ellipsis = label.overflowMode == TextOverflowModes.Ellipsis;
+        }
+        if (go.GetComponent<TMP_InputField>() is { } input)
+        {
+            node.Text = input.text;
+            node.Fill = ButtonColor;
+            node.TextColor = "#ffffff";
+            node.Ellipsis = true;
+            node.FlexibleWidth = 1;
+            node.MinWidth = 0;
         }
 
         if (!GameWidget(go, node, scenario))
@@ -241,6 +348,8 @@ internal static class PriorityPreview
         }
         if (!scenario.Columns.TryGetValue(go.name, out TableColumn column))
             return false;
+        if (column.widgets_by_row.TryGetValue(row, out GameObject nativeWidget) && nativeWidget == go)
+            node.MinWidth = node.PreferredWidth = go.transform.rect.width;
         if (column is PrioritizationGroupTableColumn priorityColumn &&
             int.TryParse(node.Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out int value))
         {

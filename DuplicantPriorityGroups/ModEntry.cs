@@ -70,7 +70,12 @@ namespace DuplicantPriorityGroups
     {
         private static void Postfix(JobsTableScreen __instance)
         {
-            __instance.GetComponent<PriorityGroupsScreen>()?.RefreshLocations();
+            PriorityGroupsScreen groups = __instance.GetComponent<PriorityGroupsScreen>();
+            if (groups != null)
+            {
+                groups.RefreshLocations();
+                groups.RefreshColumnLayout();
+            }
         }
     }
 }

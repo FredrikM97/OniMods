@@ -1,7 +1,6 @@
 using System;
 using UnityEngine;
 using UnityEngine.UI;
-using PeterHan.PLib.UI;
 
 namespace DuplicantPriorityGroups
 {
@@ -10,12 +9,10 @@ namespace DuplicantPriorityGroups
         private readonly PriorityGroupsScreen owner;
         private SaveGame cachedSave;
         private PriorityGroupsData cachedData;
-        internal const float ButtonSize = 28;
         internal const float IconSize = 20;
-        internal const float IconGap = 2;
-        internal const float CellWidth = ButtonSize + IconGap + IconSize;
+        internal const float CellWidth = IconSize + 4;
         private const string AssignHelp =
-            "Choose a group, or drag this button onto a group header. Joining applies its priorities immediately.";
+            "Drag this duplicant's name or portrait onto a group header. Joining applies its priorities immediately.";
 
         internal GroupColumn(PriorityGroupsScreen owner) : base(null, null)
         {
@@ -35,24 +32,15 @@ namespace DuplicantPriorityGroups
 
         public override GameObject GetMinionWidget(GameObject parent)
         {
-            GameObject button = PriorityGroupsScreen.IconButton("AssignGroup", PUITuning.Images.Arrow, AssignHelp,
-                PriorityGroupsScreen.CellStyle, source =>
-                {
-                    TableRow row = source.GetComponentInParent<TableRow>();
-                    owner.ShowAssignment(row.GetIdentity());
-                }).Build();
-            button.AddComponent<PriorityGroupDragSource>().Initialize(owner);
             var cell = new GameObject("GroupCell", typeof(RectTransform));
-            Place(button, cell, 0, ButtonSize);
             var icon = new GameObject("LocationIcon", typeof(RectTransform), typeof(Image));
-            Place(icon, cell, 1, IconSize);
+            Place(icon, cell, 0.5f, IconSize);
             Image image = icon.GetComponent<Image>();
             image.preserveAspect = true;
             image.raycastTarget = true;
             image.color = Color.clear;
             GroupLocationBadge badge = cell.AddComponent<GroupLocationBadge>();
             badge.Icon = image;
-            badge.Button = button;
             return Attach(cell, parent);
         }
 
@@ -69,7 +57,7 @@ namespace DuplicantPriorityGroups
             return PriorityGroupsData.MemberId(row.GetIdentity());
         }
 
-        // Pins a square child to the left or right edge of the cell, centred vertically.
+        // Pins a square child within the cell, centred vertically.
         private static void Place(GameObject child, GameObject cell, float side, float size)
         {
             child.transform.SetParent(cell.transform, false);
@@ -85,7 +73,7 @@ namespace DuplicantPriorityGroups
             LayoutElement size = go.AddOrGet<LayoutElement>();
             size.layoutPriority = 10;
             size.minWidth = size.preferredWidth = CellWidth;
-            size.minHeight = size.preferredHeight = ButtonSize;
+            size.minHeight = size.preferredHeight = IconSize;
             size.flexibleWidth = 0;
             size.flexibleHeight = 0;
             go.AddOrGet<RectMask2D>();
@@ -101,6 +89,11 @@ namespace DuplicantPriorityGroups
             // This runs every second per duplicant, so lookups that only change with the row are cached.
             if (badge.Identity != identity)
                 CacheIdentity(identity, badge);
+            if (badge.DragArea == null)
+            {
+                badge.DragArea = owner.EnableMemberDrag(widget.GetComponentInParent<TableRow>());
+                badge.DragTip = widget.AddOrGet<ToolTip>();
+            }
             string groupId = data.State.GroupFor(badge.MemberId);
             PriorityGroup group = badge.Group;
             if (group == null || group.Id != groupId)
@@ -123,8 +116,9 @@ namespace DuplicantPriorityGroups
             Sprite icon = entity == null ? null : entity.GetUISprite();
             badge.Icon.sprite = icon;
             badge.Icon.color = icon == null ? Color.clear : Color.white;
-            badge.Icon.gameObject.AddOrGet<ToolTip>().SetSimpleTooltip(location);
-            badge.Button.AddOrGet<ToolTip>().SetSimpleTooltip(
+            badge.Icon.gameObject.AddOrGet<ToolTip>().SetSimpleTooltip(
+                location + "\n" + group.Name + "\n" + AssignHelp);
+            badge.DragTip.SetSimpleTooltip(
                 group.Name + "\n" + location + "\n" + AssignHelp);
         }
 
@@ -153,7 +147,8 @@ namespace DuplicantPriorityGroups
     internal sealed class GroupLocationBadge : MonoBehaviour
     {
         internal Image Icon;
-        internal GameObject Button;
+        internal GameObject DragArea;
+        internal ToolTip DragTip;
         internal IAssignableIdentity Identity;
         internal MinionAssignablesProxy Proxy;
         internal int MemberId;

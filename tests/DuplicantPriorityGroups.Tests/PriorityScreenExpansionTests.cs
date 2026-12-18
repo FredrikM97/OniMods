@@ -41,6 +41,18 @@ public sealed class PriorityScreenExpansionTests : IDisposable
         ContentSizeFitter fitter = window.gameObject.AddComponent<ContentSizeFitter>();
         fitter.horizontalFit = ContentSizeFitter.FitMode.MinSize;
         fitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+        ContentSizeFitter scrollFitter = scroll.gameObject.AddComponent<ContentSizeFitter>();
+        scrollFitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+        var header = (RectTransform)scenario.Screen.header_content_transform;
+        header.anchorMin = Vector2.zero;
+        header.anchorMax = Vector2.one;
+        header.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, 56);
+        Vector2 originalHeaderSize = header.sizeDelta;
+        LayoutElement headerLayout = header.gameObject.AddComponent<LayoutElement>();
+        headerLayout.minHeight = 24;
+        headerLayout.preferredHeight = 56;
+        headerLayout.flexibleHeight = 1;
+        headerLayout.layoutPriority = 3;
         Vector2 originalSize = window.sizeDelta;
         Vector2 originalPosition = window.anchoredPosition;
         Vector2 originalScrollSize = scroll.sizeDelta;
@@ -62,10 +74,15 @@ public sealed class PriorityScreenExpansionTests : IDisposable
             Assert.Equal(expectedTop.y, topRight.y, 3);
             Assert.Equal(window.rect.height - 150, scroll.rect.height, 3);
             Assert.Equal(1100, window.rect.width, 3);
-            Assert.Equal(0, layout.minHeight);
-            Assert.Equal(1, layout.flexibleHeight);
+            Assert.Equal(scroll.rect.height, layout.minHeight);
+            Assert.Equal(0, layout.flexibleHeight);
+            Assert.True(window.GetComponent<LayoutElement>().ignoreLayout);
+            Assert.Equal(ContentSizeFitter.FitMode.Unconstrained, scrollFitter.verticalFit);
             Assert.Equal(ContentSizeFitter.FitMode.Unconstrained, fitter.horizontalFit);
             Assert.Equal(ContentSizeFitter.FitMode.Unconstrained, fitter.verticalFit);
+            Assert.Equal(56, header.rect.height, 3);
+            Assert.Equal(0, headerLayout.flexibleHeight);
+            Assert.False(window.GetComponent<VerticalLayoutGroup>().childForceExpandHeight);
 
             expansion.Toggle();
 
@@ -81,6 +98,14 @@ public sealed class PriorityScreenExpansionTests : IDisposable
             Assert.Equal(2, layout.flexibleHeight);
             Assert.Equal(ContentSizeFitter.FitMode.MinSize, fitter.horizontalFit);
             Assert.Equal(ContentSizeFitter.FitMode.PreferredSize, fitter.verticalFit);
+            Assert.False(window.GetComponent<LayoutElement>().ignoreLayout);
+            Assert.Equal(ContentSizeFitter.FitMode.PreferredSize, scrollFitter.verticalFit);
+            Assert.Equal(originalHeaderSize, header.sizeDelta);
+            Assert.Equal(24, headerLayout.minHeight);
+            Assert.Equal(56, headerLayout.preferredHeight);
+            Assert.Equal(1, headerLayout.flexibleHeight);
+            Assert.Equal(3, headerLayout.layoutPriority);
+            Assert.True(window.GetComponent<VerticalLayoutGroup>().childForceExpandHeight);
         }
     }
 
@@ -131,5 +156,20 @@ public sealed class PriorityScreenExpansionTests : IDisposable
 
         Assert.Equal(900, window.rect.width);
         Assert.Equal(Vector3.one, window.localScale);
+    }
+
+    [Fact]
+    public void HidingAnExpandedScreenRestoresItsSizeAndButton()
+    {
+        RectTransform window = scenario.Screen.gameObject.transform;
+        Vector2 original = window.sizeDelta;
+        GameObject button = PriorityScreenScenario.Find(scenario.Screen.gameObject, "ExpandPriorities");
+        button.GetComponent<KButton>().Click();
+
+        scenario.Owner.ScreenHidden();
+
+        Assert.Equal(original, window.sizeDelta);
+        Assert.Equal("Expand", button.GetComponentInChildren<TMPro.TMP_Text>().text);
+        Assert.False(window.GetComponent<LayoutElement>().ignoreLayout);
     }
 }

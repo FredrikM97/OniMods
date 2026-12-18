@@ -22,8 +22,19 @@ namespace DuplicantPriorityGroups
         private float originalPreferredHeight;
         private float originalFlexibleHeight;
         private ContentSizeFitter fitter;
+        private ContentSizeFitter scrollFitter;
+        private ContentSizeFitter.FitMode scrollVerticalFit;
+        private LayoutElement windowLayout;
+        private bool originalIgnoreLayout;
         private ContentSizeFitter.FitMode horizontalFit;
         private ContentSizeFitter.FitMode verticalFit;
+        private RectTransform header;
+        private LayoutElement headerLayout;
+        private Vector2 originalHeaderSize;
+        private float originalHeaderMinHeight, originalHeaderPreferredHeight, originalHeaderFlexibleHeight;
+        private int originalHeaderLayoutPriority;
+        private VerticalLayoutGroup windowVerticalLayout;
+        private bool originalChildControlHeight, originalChildForceExpandHeight;
 
         internal bool Expanded { get; private set; }
 
@@ -37,6 +48,7 @@ namespace DuplicantPriorityGroups
             if (!Expanded)
             {
                 window = (RectTransform)screen.transform;
+                LayoutRebuilder.ForceRebuildLayoutImmediate(window);
                 ScrollRect viewport = screen.scroll_content_transform.GetComponentInParent<ScrollRect>();
                 if (viewport == null)
                     throw new InvalidOperationException("The priorities screen has no scroll viewport.");
@@ -51,6 +63,34 @@ namespace DuplicantPriorityGroups
                 originalMinHeight = scrollLayout.minHeight;
                 originalPreferredHeight = scrollLayout.preferredHeight;
                 originalFlexibleHeight = scrollLayout.flexibleHeight;
+                header = (RectTransform)screen.header_content_transform;
+                originalHeaderSize = header.sizeDelta;
+                float headerHeight = header.rect.height;
+                headerLayout = header.gameObject.AddOrGet<LayoutElement>();
+                originalHeaderMinHeight = headerLayout.minHeight;
+                originalHeaderPreferredHeight = headerLayout.preferredHeight;
+                originalHeaderFlexibleHeight = headerLayout.flexibleHeight;
+                originalHeaderLayoutPriority = headerLayout.layoutPriority;
+                headerLayout.layoutPriority = 10;
+                headerLayout.minHeight = headerLayout.preferredHeight = headerHeight;
+                headerLayout.flexibleHeight = 0;
+                windowVerticalLayout = window.GetComponent<VerticalLayoutGroup>();
+                if (windowVerticalLayout != null)
+                {
+                    originalChildControlHeight = windowVerticalLayout.childControlHeight;
+                    originalChildForceExpandHeight = windowVerticalLayout.childForceExpandHeight;
+                    windowVerticalLayout.childControlHeight = true;
+                    windowVerticalLayout.childForceExpandHeight = false;
+                }
+                windowLayout = window.gameObject.AddOrGet<LayoutElement>();
+                originalIgnoreLayout = windowLayout.ignoreLayout;
+                windowLayout.ignoreLayout = true;
+                scrollFitter = scroll.GetComponent<ContentSizeFitter>();
+                if (scrollFitter != null)
+                {
+                    scrollVerticalFit = scrollFitter.verticalFit;
+                    scrollFitter.verticalFit = ContentSizeFitter.FitMode.Unconstrained;
+                }
                 fitter = window.GetComponent<ContentSizeFitter>();
                 if (fitter != null)
                 {
@@ -61,19 +101,21 @@ namespace DuplicantPriorityGroups
                 RectTransform canvas = (RectTransform)screen.GetComponentInParent<Canvas>().rootCanvas.transform;
                 Vector3 available = Available(canvas);
                 // Keep the table's natural width instead of squeezing fixed-width columns.
-                float width = Mathf.Max(originalWidth, LayoutUtility.GetMinWidth(window));
+                float width = Mathf.Max(originalWidth, LayoutUtility.GetPreferredWidth(window));
                 float scale = Mathf.Min(1, available.x / Mathf.Max(1, width));
                 window.localScale = new Vector3(originalScale.x * scale, originalScale.y * scale,
                     originalScale.z);
                 // Scaling the window changes how much canvas space fits in its local units.
                 available = Available(canvas);
                 float height = available.y;
-                scrollLayout.minHeight = 0;
                 scrollLayout.preferredHeight = Mathf.Max(1, height - chromeHeight);
-                scrollLayout.flexibleHeight = 1;
+                // A preferred height alone can be compressed by the native vertical layout.
+                scrollLayout.minHeight = scrollLayout.preferredHeight;
+                scrollLayout.flexibleHeight = 0;
                 window.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, width);
                 window.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, height);
                 scroll.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, scrollLayout.preferredHeight);
+                header.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, headerHeight);
                 window.position = canvas.TransformPoint(canvas.rect.center) +
                     window.TransformVector(new Vector3((window.pivot.x - 0.5f) * width,
                         (window.pivot.y - 0.5f) * height, 0));
@@ -88,6 +130,19 @@ namespace DuplicantPriorityGroups
                 window.sizeDelta = originalSize;
                 window.anchoredPosition = originalPosition;
                 window.localScale = originalScale;
+                headerLayout.minHeight = originalHeaderMinHeight;
+                headerLayout.preferredHeight = originalHeaderPreferredHeight;
+                headerLayout.flexibleHeight = originalHeaderFlexibleHeight;
+                headerLayout.layoutPriority = originalHeaderLayoutPriority;
+                header.sizeDelta = originalHeaderSize;
+                if (windowVerticalLayout != null)
+                {
+                    windowVerticalLayout.childControlHeight = originalChildControlHeight;
+                    windowVerticalLayout.childForceExpandHeight = originalChildForceExpandHeight;
+                }
+                windowLayout.ignoreLayout = originalIgnoreLayout;
+                if (scrollFitter != null)
+                    scrollFitter.verticalFit = scrollVerticalFit;
                 if (fitter != null)
                 {
                     fitter.horizontalFit = horizontalFit;

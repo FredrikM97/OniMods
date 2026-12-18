@@ -18,6 +18,7 @@ internal sealed class PriorityScreenScenario : IDisposable
     internal const float PriorityWidth = 63;
     internal readonly PriorityGroup Builders;
     internal readonly TableRow DefaultRow;
+    internal readonly TableRow HeaderRow;
     internal readonly RectTransform CanvasRect;
     internal readonly ScrollRect Scroll;
     // Skill from 0 to 1 per duplicant name and chore, which previews show as the game's cell tint.
@@ -50,6 +51,7 @@ internal sealed class PriorityScreenScenario : IDisposable
         CanvasRect.rect = new Rect(0, 0, 1920, 1080);
         var screen = new GameObject("Priorities");
         screen.transform.SetParent(canvas.transform, false);
+        screen.AddComponent<VerticalLayoutGroup>();
         Screen = screen.AddComponent<JobsTableScreen>();
         var titleBar = new GameObject("TitleBar");
         titleBar.transform.SetParent(screen.transform, false);
@@ -61,6 +63,7 @@ internal sealed class PriorityScreenScenario : IDisposable
         Screen.CloseButton = close.AddComponent<KButton>();
         var header = new GameObject("Header");
         header.transform.SetParent(screen.transform, false);
+        header.transform.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, 56);
         Screen.header_content_transform = header.transform;
         var list = new GameObject("List");
         list.transform.SetParent(screen.transform, false);
@@ -82,6 +85,7 @@ internal sealed class PriorityScreenScenario : IDisposable
             (_, _) => ""));
         Owner = screen.AddComponent<PriorityGroupsScreen>();
         Owner.Initialize(Screen, Columns);
+        HeaderRow = AddRow(null, true);
         DefaultRow = AddRow(null);
     }
 
@@ -117,14 +121,15 @@ internal sealed class PriorityScreenScenario : IDisposable
         return (row, minion, proxy, consumer);
     }
 
-    private TableRow AddRow(MinionIdentity minion)
+    private TableRow AddRow(MinionIdentity minion, bool header = false)
     {
         var go = new GameObject(minion?.Name ?? "NewDuplicants");
         go.AddComponent<HorizontalLayoutGroup>().spacing = 2;
-        go.transform.SetParent(Screen.scroll_content_transform, false);
+        go.transform.SetParent(header ? Screen.header_content_transform : Screen.scroll_content_transform, false);
         TableRow row = go.AddComponent<TableRow>();
         row.Identity = minion;
-        row.rowType = minion == null ? TableRow.RowType.Default : TableRow.RowType.Minion;
+        row.rowType = header ? TableRow.RowType.Header :
+            minion == null ? TableRow.RowType.Default : TableRow.RowType.Minion;
         Screen.rows.Add(row);
         if (minion != null)
             Screen.all_sortable_rows.Add(row);
@@ -133,7 +138,8 @@ internal sealed class PriorityScreenScenario : IDisposable
             TableColumn column = entry.Value;
             GameObject widget;
             if (column is GroupColumn)
-                widget = minion == null ? column.GetDefaultWidget(go) : column.GetMinionWidget(go);
+                widget = header ? column.GetHeaderWidget(go) :
+                    minion == null ? column.GetDefaultWidget(go) : column.GetMinionWidget(go);
             else
             {
                 widget = new GameObject(entry.Key);
@@ -147,6 +153,8 @@ internal sealed class PriorityScreenScenario : IDisposable
                 };
                 widget.transform.SetParent(go.transform, false);
             }
+            widget.transform.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal,
+                widget.GetComponent<LayoutElement>().preferredWidth);
             column.widgets_by_row.Add(row, widget);
             column.on_load_action?.Invoke(minion, widget);
         }
@@ -156,7 +164,19 @@ internal sealed class PriorityScreenScenario : IDisposable
     internal GameObject GroupCell(TableRow row) =>
         Columns["DuplicantPriorityGroups"].widgets_by_row[row];
 
-    internal GameObject GroupButton(TableRow row) => Find(GroupCell(row), "AssignGroup");
+    internal GameObject MemberDragArea(TableRow row) => Columns["Names"].widgets_by_row[row];
+
+    internal void SetNativeColumnWidth(string column, float width)
+    {
+        foreach (GameObject widget in Columns[column].widgets_by_row.Values)
+            widget.transform.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, width);
+    }
+
+    internal void SetNativeSpacing(float spacing)
+    {
+        foreach (TableRow row in Screen.rows)
+            row.GetComponent<HorizontalLayoutGroup>().spacing = spacing;
+    }
 
     internal GameObject Header(string groupId) =>
         Screen.scroll_content_transform.Find("PriorityGroup_" + groupId).gameObject;
