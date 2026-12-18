@@ -173,6 +173,18 @@ public sealed class UiPreviewTests
     }
 
     [Fact]
+    public void AllowsPinnedOverlaysOnLaidOutChildren()
+    {
+        var row = new UiNode("Row") { Flow = UiFlow.Row }.Size(60, 20);
+        row.Add(new UiNode("Name").Size(60, 20),
+            new UiNode("Portrait") { IgnoreLayout = true, AnchorX = 0 }.Size(20, 20));
+
+        UiReport report = UiPreview.Layout(row);
+
+        Assert.Empty(report.Problems);
+    }
+
+    [Fact]
     public void ShortensEllipsisTextButFlagsClippedText()
     {
         var row = new UiNode("Row") { Flow = UiFlow.Row, MinWidth = 50, PreferredWidth = 50 };

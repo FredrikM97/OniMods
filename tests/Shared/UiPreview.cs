@@ -39,8 +39,12 @@ namespace ModTests.Ui
         // Moves a pinned node away from its anchor, like RectTransform.anchoredPosition with y pointing down.
         public float OffsetX, OffsetY;
         public bool CenterContent;
+        // Packs a row or column at its end, like a right-aligned layout group.
+        public bool EndContent;
         public bool Clip;
         public bool Scrolls;
+        // How far a scrolling node's content has moved up or left, in pixels.
+        public float ScrollOffset;
         public string Fill;
         // Outline drawn around the fill, like the game's bordered button sprite.
         public string Border;
@@ -191,7 +195,10 @@ namespace ModTests.Ui
             float[] lengths = sizes.Select(size => size.Min + (size.Preferred - size.Min) * shrink +
                 (totalFlexible > 0 ? extra * size.Flexible / totalFlexible : 0)).ToArray();
             float used = lengths.Sum() + spacing;
-            float position = node.CenterContent ? Math.Max(0, (main - used) / 2) : 0;
+            float position = node.EndContent ? Math.Max(0, main - used)
+                : node.CenterContent ? Math.Max(0, (main - used) / 2) : 0;
+            if (node.Scrolls)
+                position -= node.ScrollOffset;
             for (int i = 0; i < flowing.Count; i++)
             {
                 Size crossSize = Measure(flowing[i], !horizontal);
@@ -234,7 +241,9 @@ namespace ModTests.Ui
             }
             for (int i = 0; i < node.Children.Count; i++)
                 for (int j = i + 1; j < node.Children.Count; j++)
-                    if (node.Children[i].Box.Overlaps(node.Children[j].Box))
+                    // A pinned overlay over a laid-out sibling is on purpose, such as a portrait in a row's padding.
+                    if (node.Children[i].IgnoreLayout == node.Children[j].IgnoreLayout &&
+                        node.Children[i].Box.Overlaps(node.Children[j].Box))
                         report.Problems.Add(path + "/" + node.Children[i].Name + " overlaps " + node.Children[j].Name + ".");
             foreach (UiNode child in node.Children)
                 Check(child, node, path + "/" + child.Name, report);
@@ -416,6 +425,10 @@ namespace ModTests.Ui
                 case "planet":
                     svg.Append(Invariant($"<circle cx=\"{cx}\" cy=\"{cy}\" r=\"{r * 0.9f}\" fill=\"#b98a4a\" stroke=\"#70542d\"/>"))
                         .Append(Invariant($"<path d=\"M{cx - r * 0.8f} {cy}h{r * 1.6f}\" stroke=\"#6fc3c9\" stroke-width=\"2\"/>"));
+                    break;
+                case "portrait":
+                    svg.Append(Invariant($"<circle cx=\"{cx}\" cy=\"{cy - r * 0.25f}\" r=\"{r * 0.45f}\" fill=\"#f2c9a0\" stroke=\"#5d6270\"/>"))
+                        .Append(Invariant($"<path d=\"M{cx - r * 0.8f} {cy + r}Q{cx} {cy + r * 0.1f} {cx + r * 0.8f} {cy + r}Z\" fill=\"#4f7fb8\"/>"));
                     break;
                 case "rocket":
                     svg.Append(Invariant($"<path d=\"M{cx} {cy - r}L{cx + r * 0.5f} {cy + r * 0.6f}H{cx - r * 0.5f}Z\" fill=\"#c9ced7\" stroke=\"#5d6270\"/>"));

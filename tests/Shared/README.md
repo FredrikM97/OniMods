@@ -35,7 +35,8 @@ sprite, such as `icon_priority_up.png` or `game_speed_play.png`, into
 
 1. Link `../Shared/UiPreview.cs` in the mod's test project.
 2. Write an adapter that turns its stub `GameObject`s into `UiNode`s. See
-   [PriorityPreview.cs](../DuplicantPriorityGroups.Tests/PriorityPreview.cs).
+   [PriorityPreview.cs](../DuplicantPriorityGroups.Tests/PriorityPreview.cs)
+   or [SuitNetworksPreview.cs](../SuitNetworks.Tests/SuitNetworksPreview.cs).
 3. Add tests marked `[Trait("Category", "UiPreview")]` that build a screen,
    then call `UiPreview.Layout`, `UiPreview.Save`, and assert that
    `report.Problems` is empty.
