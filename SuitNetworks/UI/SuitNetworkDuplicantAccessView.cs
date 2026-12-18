@@ -29,7 +29,6 @@ namespace SuitNetworks
         private readonly List<DuplicantRow> roster = new List<DuplicantRow>();
 
         private static ColorStyleSetting transparentButtonStyle;
-        private static ColorStyleSetting searchFieldStyle;
 
         private GameObject listContents;
         private GameObject searchField;
@@ -53,18 +52,8 @@ namespace SuitNetworks
             }.SetKleiBlueStyle().AddOnRealize(go =>
             {
                 searchField = go;
-                KImage background = go.GetComponent<KImage>();
-                if (background != null)
-                {
-                    background.colorStyleSetting = GetSearchFieldStyle();
-                    background.ApplyColorStyleSetting();
-                    var outline = go.GetComponent<Outline>();
-                    if (outline == null)
-                        outline = go.AddComponent<Outline>();
-                    outline.effectColor = new Color32(80, 94, 116, 255);
-                    outline.effectDistance = new Vector2(1, -1);
-                    outline.useGraphicAlpha = false;
-                }
+                SuitNetworkUI.SetTextFieldColors(go, new Color32(179, 191, 207, 255),
+                    new Color32(80, 94, 116, 255));
                 SuitNetworkUI.SetFixedHeight(go, 34);
                 TMP_InputField input = go.GetComponent<TMP_InputField>();
                 if (input != null)
@@ -296,7 +285,6 @@ namespace SuitNetworks
                 Text = name,
                 TextAlignment = TextAnchor.MiddleLeft,
                 TextStyle = PUITuning.Fonts.TextDarkStyle,
-                DynamicSize = true,
                 FlexSize = new Vector2(1, 0)
             }.AddOnRealize(go =>
             {
@@ -305,8 +293,8 @@ namespace SuitNetworks
                     throw new InvalidOperationException("Duplicant name label has no text component.");
                 row.NameLabel = text;
                 text.fontStyle |= FontStyles.Bold;
-                text.textWrappingMode = TextWrappingModes.NoWrap;
-                text.overflowMode = TextOverflowModes.Ellipsis;
+                SuitNetworkUI.FitTextToWidth(go, TextAlignmentOptions.MidlineLeft);
+                text.margin = Vector4.zero;
             });
             var nameCell = new PPanel("DuplicantNameCell_" + duplicantId)
             {
@@ -389,11 +377,7 @@ namespace SuitNetworks
         {
             if (emptyMessage == null)
             {
-                emptyMessage = new PLabel("EmptyDuplicantsMessage")
-                {
-                    FlexSize = new Vector2(1, 0),
-                    TextStyle = PUITuning.Fonts.TextDarkStyle
-                }.Build();
+                emptyMessage = SuitNetworkUI.CreateMessage("EmptyDuplicantsMessage", message);
                 SuitNetworkUI.AddRow(listContents, rows, emptyMessage);
             }
             SuitNetworkUI.SetButtonText(emptyMessage, message);
@@ -443,21 +427,6 @@ namespace SuitNetworks
                 transparentButtonStyle.disabledhoverColor = Color.clear;
             }
             return transparentButtonStyle;
-        }
-
-        private static ColorStyleSetting GetSearchFieldStyle()
-        {
-            if (searchFieldStyle == null)
-            {
-                searchFieldStyle = ScriptableObject.CreateInstance<ColorStyleSetting>();
-                searchFieldStyle.activeColor = new Color32(195, 205, 218, 255);
-                searchFieldStyle.inactiveColor = new Color32(179, 191, 207, 255);
-                searchFieldStyle.hoverColor = new Color32(207, 216, 226, 255);
-                searchFieldStyle.disabledActiveColor = new Color32(171, 183, 199, 255);
-                searchFieldStyle.disabledColor = new Color32(171, 183, 199, 255);
-                searchFieldStyle.disabledhoverColor = new Color32(190, 201, 216, 255);
-            }
-            return searchFieldStyle;
         }
 
         private static void SetFixedWidth(GameObject element, float width)

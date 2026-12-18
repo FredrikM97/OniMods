@@ -24,5 +24,14 @@
     <Compile Include="../../SuitNetworks/SuitNetworksOptions.cs" Link="Production/SuitNetworksOptions.cs" />
     <Compile Include="../../SuitNetworks/SuitDockAssignment.cs" Link="Production/SuitDockAssignment.cs" />
     <Compile Include="../../SuitNetworks/UI/SuitNetworkPortrait.cs" Link="Production/SuitNetworkPortrait.cs" />
+    <Compile Include="../../SuitNetworks/UI/SuitNetworkUI.Clipping.cs" Link="Production/SuitNetworkUI.Clipping.cs" />
+    <Compile Include="../../SuitNetworks/UI/SuitNetworkUI.cs" Link="Production/SuitNetworkUI.cs" />
+    <Compile Include="../../SuitNetworks/UI/SuitNetworkGroupListView.cs" Link="Production/SuitNetworkGroupListView.cs" />
+    <Compile Include="../../SuitNetworks/UI/SuitNetworkDockListView.cs" Link="Production/SuitNetworkDockListView.cs" />
+    <Compile Include="../../SuitNetworks/UI/SuitNetworkDuplicantAccessView.cs" Link="Production/SuitNetworkDuplicantAccessView.cs" />
+    <Compile Include="../../SuitNetworks/UI/SuitNetworkDetailsPanel.cs" Link="Production/SuitNetworkDetailsPanel.cs" />
+    <Compile Include="../../SuitNetworks/UI/SuitNetworkManagerToolbar.cs" Link="Production/SuitNetworkManagerToolbar.cs" />
+    <Compile Include="../../SuitNetworks/UI/SuitNetworkManagerDialog.cs" Link="Production/SuitNetworkManagerDialog.cs" />
+    <Compile Include="../Shared/UiPreview.cs" Link="Shared/UiPreview.cs" />
   </ItemGroup>
 </Project>

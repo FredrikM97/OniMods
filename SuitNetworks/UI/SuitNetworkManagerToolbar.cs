@@ -72,7 +72,8 @@ namespace SuitNetworks
             {
                 Direction = PanelDirection.Horizontal,
                 Alignment = TextAnchor.MiddleLeft,
-                Margin = new RectOffset(5, 0, 0, 0),
+                // The dialog footer is 11px wider on each side than the panels above it.
+                Margin = new RectOffset(11, 11, 0, 0),
                 FlexSize = new Vector2(1, 0)
             }.AddChild(groupActions).AddChild(rightActions)
              .AddOnRealize(go => toolbar = go);

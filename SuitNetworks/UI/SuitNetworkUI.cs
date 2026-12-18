@@ -7,8 +7,10 @@ using UnityEngine.UI;
 
 namespace SuitNetworks
 {
-    internal static class SuitNetworkUI
+    internal static partial class SuitNetworkUI
     {
+        private const float TextInset = 7;
+
         internal static void AddPanelFrame(GameObject panel)
         {
             Image image = AddBackground(panel, "SuitNetworksPanelFrame",
@@ -28,7 +30,7 @@ namespace SuitNetworks
             clip.enabled = true;
 
             var scrollSurface = new GameObject("PanelScrollSurface",
-                typeof(RectTransform), typeof(Image));
+                typeof(RectTransform), typeof(Image), typeof(LayoutElement));
             scrollSurface.transform.SetParent(panel.transform, false);
             scrollSurface.transform.SetAsFirstSibling();
             RectTransform surfaceRect = scrollSurface.GetComponent<RectTransform>();
@@ -36,6 +38,8 @@ namespace SuitNetworks
             surfaceRect.anchorMax = Vector2.one;
             surfaceRect.offsetMin = Vector2.zero;
             surfaceRect.offsetMax = Vector2.zero;
+            // Without this PLib lays the surface out as a zero-height row, so it catches no scrolling.
+            scrollSurface.GetComponent<LayoutElement>().ignoreLayout = true;
             Image surface = scrollSurface.GetComponent<Image>();
             surface.color = Color.clear;
             surface.raycastTarget = true;
@@ -69,20 +73,6 @@ namespace SuitNetworks
             image.color = color;
             image.raycastTarget = raycastTarget;
             return image;
-        }
-
-        internal static void EnsureViewportClip(GameObject scrollPane)
-        {
-            ScrollRect scrollRect = scrollPane.GetComponent<ScrollRect>();
-            if (scrollRect == null || scrollRect.viewport == null)
-                throw new System.InvalidOperationException("PLib scroll pane has no viewport to mask.");
-
-            GameObject viewport = scrollRect.viewport.gameObject;
-            RectMask2D rectMask = viewport.GetComponent<RectMask2D>();
-            if (rectMask == null)
-                rectMask = viewport.AddComponent<RectMask2D>();
-            rectMask.enabled = true;
-
         }
 
         internal static void SetFlexWidth(GameObject element, float flexWidth)
@@ -121,13 +111,51 @@ namespace SuitNetworks
 
         internal static void AddMessage(GameObject parent, List<GameObject> rows, string message)
         {
-            var label = new PLabel("EmptyListMessage")
+            AddRow(parent, rows, CreateMessage("EmptyListMessage", message));
+        }
+
+        // Messages sit on the dark panel, so they use light text that shortens instead of overflowing.
+        internal static GameObject CreateMessage(string name, string message)
+        {
+            return new PLabel(name)
             {
                 Text = message,
-                TextStyle = PUITuning.Fonts.TextDarkStyle,
+                TextStyle = PUITuning.Fonts.UILightStyle,
                 FlexSize = new Vector2(1, 0)
-            }.Build();
-            AddRow(parent, rows, label);
+            }.AddOnRealize(go => FitTextToWidth(go, TextAlignmentOptions.Center)).Build();
+        }
+
+        // PLib keeps label text at its full width, so long text pushes rows wider than their list.
+        // Stretching the text over the locked label lets the text shorten with an ellipsis instead.
+        internal static void FitTextToWidth(GameObject label, TextAlignmentOptions alignment)
+        {
+            TMP_Text text = label.GetComponentInChildren<TMP_Text>();
+            if (text == null)
+                return;
+            RectTransform rect = Util.rectTransform(text.gameObject);
+            rect.anchorMin = Vector2.zero;
+            rect.anchorMax = Vector2.one;
+            rect.offsetMin = Vector2.zero;
+            rect.offsetMax = Vector2.zero;
+            text.margin = new Vector4(TextInset, 0, TextInset, 0);
+            text.alignment = alignment;
+            text.textWrappingMode = TextWrappingModes.NoWrap;
+            text.overflowMode = TextOverflowModes.Ellipsis;
+            SetFlexWidth(label, 1);
+        }
+
+        // PTextField has no KImage: colour its text area and its 1px border image directly.
+        internal static void SetTextFieldColors(GameObject field, Color background, Color border)
+        {
+            TMP_InputField input = field.GetComponent<TMP_InputField>();
+            Image area = input == null || input.textViewport == null
+                ? null
+                : input.textViewport.GetComponent<Image>();
+            if (area != null)
+                area.color = background;
+            Image frame = field.GetComponent<Image>();
+            if (frame != null)
+                frame.color = border;
         }
 
         internal static void SetNameFieldText(GameObject field, string value)

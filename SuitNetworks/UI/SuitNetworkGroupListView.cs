@@ -118,7 +118,8 @@ namespace SuitNetworks
                 }.SetKleiBlueStyle().AddOnRealize(go =>
                 {
                     onRenameFieldCreated(go);
-                    ApplySelectedStyle(go);
+                    SuitNetworkUI.SetTextFieldColors(go, new Color32(42, 99, 115, 255),
+                        new Color32(68, 145, 159, 255));
                     SuitNetworkUI.SetFixedHeight(go, GroupRowHeight);
                     TMP_InputField input = go.GetComponent<TMP_InputField>();
                     if (input != null)
@@ -146,20 +147,11 @@ namespace SuitNetworks
                 row.SetKleiBlueStyle();
                 row.OnClick += source => onSelected(network.Id);
                 rowObject = row.Build();
+                SuitNetworkUI.FitTextToWidth(rowObject, TextAlignmentOptions.Center);
                 SuitNetworkUI.SetFixedHeight(rowObject, GroupRowHeight);
                 rowsById[network.Id] = rowObject;
             }
             SuitNetworkUI.AddRow(listContents, rows, rowObject);
-        }
-
-        private static void ApplySelectedStyle(GameObject row)
-        {
-            KImage image = row.GetComponent<KImage>();
-            if (image == null)
-                return;
-
-            image.colorStyleSetting = GetSelectedRowStyle();
-            image.ApplyColorStyleSetting();
         }
 
         private static ColorStyleSetting GetSelectedRowStyle()

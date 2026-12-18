@@ -12,7 +12,7 @@ namespace SuitNetworks
             CrewPortrait prefab = prefabObject.AddComponent<CrewPortrait>();
             Assets.UIPrefabs.TableScreenWidgets.MinionPortrait = prefabObject;
             var parent = new GameObject();
-            var identity = new MinionAssignablesProxy();
+            var identity = new GameObject().AddComponent<MinionAssignablesProxy>();
 
             CrewPortrait selected = SuitNetworkPortrait.GetPrefab();
             CrewPortrait portrait = SuitNetworkPortrait.Create(selected, parent, identity);
@@ -42,77 +42,5 @@ namespace SuitNetworks
             Assert.Null(SuitNetworkPortrait.GetPrefab());
             Assert.Single(Debug.Errors);
         }
-    }
-}
-
-namespace UnityEngine
-{
-    public static class Debug
-    {
-        public static readonly List<string> Errors = new();
-        public static void LogError(object message) => Errors.Add(message.ToString());
-    }
-}
-
-namespace UnityEngine.UI
-{
-    public sealed class Graphic
-    {
-        public bool raycastTarget = true;
-    }
-}
-
-public static class Assets
-{
-    public static UIPrefabData UIPrefabs = new();
-
-    public sealed class UIPrefabData
-    {
-        public TableScreenAssets TableScreenWidgets = new();
-    }
-
-    public sealed class TableScreenAssets
-    {
-        public GameObject MinionPortrait;
-    }
-}
-
-public sealed class MinionAssignablesProxy { }
-
-public sealed class LocText : KMonoBehaviour { }
-
-public sealed class CrewPortrait : KMonoBehaviour
-{
-    public bool useLabels = true;
-    public LocText duplicantName = new();
-    public LocText duplicantJob = new();
-    public LocText subTitle = new();
-    public MinionAssignablesProxy Identity;
-    public bool JobEnabled;
-    public float Alpha;
-    public Graphic[] Graphics = { new Graphic(), new Graphic() };
-
-    public void SetIdentityObject(MinionAssignablesProxy identity, bool jobEnabled)
-    {
-        Identity = identity;
-        JobEnabled = jobEnabled;
-    }
-
-    public void SetAlpha(float alpha) => Alpha = alpha;
-    public T[] GetComponentsInChildren<T>(bool includeInactive) where T : class =>
-        Graphics.OfType<T>().ToArray();
-}
-
-public static class Util
-{
-    public static T KInstantiateUI<T>(GameObject original, GameObject parent, bool forceActive)
-        where T : KMonoBehaviour, new()
-    {
-        var clone = new GameObject
-        {
-            activeSelf = forceActive || original.activeSelf,
-            Parent = parent
-        };
-        return clone.AddComponent<T>();
     }
 }

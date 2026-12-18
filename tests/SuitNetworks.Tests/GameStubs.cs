@@ -1,15 +1,51 @@
 global using Xunit;
+global using Object = UnityEngine.Object;
 
 [assembly: CollectionBehavior(DisableTestParallelization = true)]
 
 namespace UnityEngine
 {
-    public sealed class GameObject
+    public class Object
+    {
+        public virtual string name { get; set; } = "";
+
+        public static void Destroy(Object target)
+        {
+            if (target is GameObject go)
+                go.transform.SetParent(null, false);
+        }
+
+        // Unity compares its objects through this operator, so mod code can compare unrelated components.
+        public static bool operator ==(Object left, Object right) => ReferenceEquals(left, right);
+        public static bool operator !=(Object left, Object right) => !ReferenceEquals(left, right);
+        public override bool Equals(object other) => ReferenceEquals(this, other);
+        public override int GetHashCode() => base.GetHashCode();
+    }
+
+    public sealed class GameObject : Object
     {
         private readonly Dictionary<Type, object> components = new Dictionary<Type, object>();
+        private readonly List<object> ordered = new List<object>();
 
         public bool activeSelf = true;
-        public GameObject Parent;
+        public readonly RectTransform transform;
+
+        public GameObject(string name = "", params Type[] types)
+        {
+            this.name = name;
+            transform = new RectTransform { gameObject = this };
+            foreach (Type type in types)
+                if (type != typeof(RectTransform))
+                    Attach(type, Activator.CreateInstance(type));
+        }
+
+        public GameObject Parent
+        {
+            get => transform.parent?.gameObject;
+            set => transform.SetParent(value?.transform, false);
+        }
+
+        public bool activeInHierarchy => activeSelf && (Parent == null || Parent.activeInHierarchy);
 
         public void SetActive(bool active) => activeSelf = active;
 
@@ -18,10 +54,10 @@ namespace UnityEngine
 
         public T AddComponent<T>() where T : class, new()
         {
+            if (typeof(T) == typeof(RectTransform) || typeof(T) == typeof(Transform))
+                return transform as T;
             var component = new T();
-            if (component is KMonoBehaviour behaviour)
-                behaviour.gameObject = this;
-            components[typeof(T)] = component;
+            Attach(typeof(T), component);
             return component;
         }
 
@@ -36,26 +72,93 @@ namespace UnityEngine
         {
             if (ForbidComponentAccess)
                 throw new InvalidOperationException("Unity component access from a pathfinding worker.");
-            components.TryGetValue(typeof(T), out object component);
-            return component as T;
+            if (typeof(T) == typeof(RectTransform) || typeof(T) == typeof(Transform))
+                return transform as T;
+            if (components.TryGetValue(typeof(T), out object component))
+                return component as T;
+            return ordered.OfType<T>().FirstOrDefault();
+        }
+
+        public T[] GetComponents<T>() where T : class => ordered.OfType<T>().ToArray();
+
+        public T GetComponentInChildren<T>() where T : class => GetComponentsInChildren<T>(false).FirstOrDefault();
+
+        public T[] GetComponentsInChildren<T>(bool includeInactive) where T : class =>
+            Descendants<T>(includeInactive).ToArray();
+
+        private IEnumerable<T> Descendants<T>(bool includeInactive) where T : class
+        {
+            if (!includeInactive && !activeSelf)
+                yield break;
+            foreach (T component in ordered.OfType<T>())
+                yield return component;
+            foreach (Transform child in transform.Children)
+                foreach (T component in child.gameObject.Descendants<T>(includeInactive))
+                    yield return component;
         }
 
         public T GetSMI<T>() where T : class => GetComponent<T>();
 
         public void SetComponent<T>(T component) where T : class
         {
-            if (component is KMonoBehaviour behaviour)
-                behaviour.gameObject = this;
-            components[typeof(T)] = component;
+            if (components.TryGetValue(typeof(T), out object previous))
+                ordered.Remove(previous);
+            Attach(typeof(T), component);
+        }
+
+        // A component created with new keeps its own object, like the game's prefabs do.
+        internal void Register(object component)
+        {
+            components[component.GetType()] = component;
+            ordered.Add(component);
+        }
+
+        private void Attach(Type key, object component)
+        {
+            components[key] = component;
+            ordered.Add(component);
+            if (component is Component attached)
+            {
+                attached.gameObject = this;
+                attached.OnAttached();
+            }
         }
     }
 
-    public abstract class KMonoBehaviour
+    public class Component : Object
     {
-        public GameObject gameObject = new GameObject();
-        private readonly Dictionary<int, Action<object>> callbacks = new();
+        public GameObject gameObject;
+
+        public override string name { get => gameObject?.name ?? ""; set => gameObject.name = value; }
+        public RectTransform transform => gameObject.transform;
 
         public T GetComponent<T>() where T : class => gameObject.GetComponent<T>();
+        public T GetComponentInChildren<T>() where T : class => gameObject.GetComponentInChildren<T>();
+        public T[] GetComponentsInChildren<T>(bool includeInactive) where T : class =>
+            gameObject.GetComponentsInChildren<T>(includeInactive);
+
+        // Lets stubs build their child objects once they belong to a game object.
+        internal virtual void OnAttached() { }
+    }
+
+    public class Behaviour : Component
+    {
+        public bool enabled = true;
+        public bool isActiveAndEnabled => enabled && gameObject != null && gameObject.activeInHierarchy;
+    }
+
+    public class MonoBehaviour : Behaviour { }
+
+    public abstract class KMonoBehaviour : MonoBehaviour
+    {
+        private readonly Dictionary<int, Action<object>> callbacks = new();
+
+        protected KMonoBehaviour()
+        {
+            gameObject = new GameObject();
+            gameObject.Register(this);
+        }
+
         public T GetSMI<T>() where T : class => gameObject.GetSMI<T>();
 
         protected virtual void OnPrefabInit() { }
@@ -67,6 +170,103 @@ namespace UnityEngine
         public void TestPrefabInit() => OnPrefabInit();
         public void TestSpawn() => OnSpawn();
         public void TestCleanUp() => OnCleanUp();
+    }
+
+    public class Transform : Component, System.Collections.IEnumerable
+    {
+        internal readonly List<Transform> Children = new();
+        public Transform parent { get; private set; }
+        public Vector3 position;
+
+        public void SetParent(Transform value, bool worldPositionStays)
+        {
+            parent?.Children.Remove(this);
+            parent = value;
+            parent?.Children.Add(this);
+        }
+
+        public void SetAsFirstSibling()
+        {
+            parent.Children.Remove(this);
+            parent.Children.Insert(0, this);
+        }
+
+        public System.Collections.IEnumerator GetEnumerator() => Children.ToList().GetEnumerator();
+    }
+
+    public sealed class RectTransform : Transform
+    {
+        public Vector2 anchorMin, anchorMax = Vector2.one, pivot = new Vector2(0.5f, 0.5f);
+        public Vector2 anchoredPosition, sizeDelta, offsetMin, offsetMax;
+    }
+
+    public record struct Vector2(float x, float y)
+    {
+        public static Vector2 zero => new(0, 0);
+        public static Vector2 one => new(1, 1);
+        public static Vector2 up => new(0, 1);
+    }
+
+    public record struct Vector3(float x, float y, float z);
+
+    public record struct Vector4(float x, float y, float z, float w)
+    {
+        public static Vector4 zero => default;
+    }
+
+    public record struct Color(float r, float g, float b, float a = 1)
+    {
+        public static Color clear => new(0, 0, 0, 0);
+        public static Color white => new(1, 1, 1, 1);
+        public static Color black => new(0, 0, 0, 1);
+    }
+
+    public record struct Color32(byte r, byte g, byte b, byte a)
+    {
+        public static implicit operator Color(Color32 c) => new(c.r / 255f, c.g / 255f, c.b / 255f, c.a / 255f);
+    }
+
+    public sealed class RectOffset
+    {
+        public int left, right, top, bottom;
+        public RectOffset() { }
+        public RectOffset(int left, int right, int top, int bottom)
+        {
+            this.left = left;
+            this.right = right;
+            this.top = top;
+            this.bottom = bottom;
+        }
+    }
+
+    public enum TextAnchor
+    {
+        UpperLeft, UpperCenter, UpperRight, MiddleLeft, MiddleCenter, MiddleRight, LowerLeft, LowerCenter, LowerRight
+    }
+
+    public enum KeyCode { Escape }
+
+    public static class Input
+    {
+        public static bool GetKeyDown(KeyCode key) => false;
+    }
+
+    public static class Time
+    {
+        public static float unscaledTime => 0;
+    }
+
+    public class ScriptableObject : Object
+    {
+        public static T CreateInstance<T>() where T : ScriptableObject, new() => new();
+    }
+
+    public static class Debug
+    {
+        public static readonly List<string> Errors = new();
+        public static readonly List<string> Warnings = new();
+        public static void LogError(object message) => Errors.Add(message.ToString());
+        public static void LogWarning(object message) => Warnings.Add(message.ToString());
     }
 }
 
@@ -250,6 +450,17 @@ namespace SuitNetworks
             markerPathFlags.Clear();
         }
         public static int PosToCell(SuitNetworks.SuitMarker marker) => marker.Cell;
+
+        public const int InvalidCell = -1;
+        public static int WidthInCells = 256;
+        public static byte[] WorldIdx;
+        public static int PosToCell(UnityEngine.GameObject go) =>
+            (int)go.transform.position.y * WidthInCells + (int)go.transform.position.x;
+        public static void CellToXY(int cell, out int x, out int y)
+        {
+            x = cell % WidthInCells;
+            y = cell / WidthInCells;
+        }
         public static bool TryGetSuitMarkerFlags(int cell, out SuitMarker.Flags flags,
             out PathFinder.PotentialPath.Flags pathFlags)
         {
@@ -396,6 +607,12 @@ public sealed class BuildingComplete : UnityEngine.KMonoBehaviour { }
 public static class Components
 {
     public static List<BuildingComplete> BuildingCompletes { get; } = new();
+    public static Cmps<global::MinionAssignablesProxy> MinionAssignablesProxy { get; } = new();
+}
+
+public sealed class Cmps<T>
+{
+    public List<T> Items { get; } = new();
 }
 
 public sealed class Game
