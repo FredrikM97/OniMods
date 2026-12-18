@@ -259,7 +259,7 @@ internal static class PriorityPreview
         }
         if (freeParent)
         {
-            // Children of plain cells are pinned by their anchors, like GroupColumn's button and icon.
+            // Children of plain cells are pinned by their anchors.
             node.IgnoreLayout = true;
             node.AnchorX = rect.anchorMin.x;
             node.AnchorY = 1 - rect.anchorMin.y;
@@ -348,7 +348,8 @@ internal static class PriorityPreview
         }
         if (!scenario.Columns.TryGetValue(go.name, out TableColumn column))
             return false;
-        if (column.widgets_by_row.TryGetValue(row, out GameObject nativeWidget) && nativeWidget == go)
+        bool native = column.widgets_by_row.TryGetValue(row, out GameObject nativeWidget) && nativeWidget == go;
+        if (native)
             node.MinWidth = node.PreferredWidth = go.transform.rect.width;
         if (column is PrioritizationGroupTableColumn priorityColumn &&
             int.TryParse(node.Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out int value))
@@ -367,7 +368,8 @@ internal static class PriorityPreview
             node.Add(new UiNode("CrewPortrait") { Fill = "#c9ccd4", Border = "#a3a7b2" }.Size(40, 40));
             return true;
         }
-        if (column is PrioritizeRowTableColumn)
+        // Default's header leaves this cell empty; other rows show the game's arrows.
+        if (column is PrioritizeRowTableColumn && (native || go.transform.childCount > 0))
         {
             node.Text = null;
             node.Flow = UiFlow.Column;

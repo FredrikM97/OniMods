@@ -1,3 +1,5 @@
+using System;
+using PeterHan.PLib.UI;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
@@ -10,6 +12,8 @@ namespace DuplicantPriorityGroups
     {
         private const float ScrollEdge = 30f;
         private const float ScrollSpeed = 200f;
+        private static readonly Vector2 GhostOffset = new Vector2(14, -10);
+        private static readonly Color GhostColor = new Color(0.2f, 0.22f, 0.29f, 0.95f);
         private PriorityGroupsScreen owner;
         private CanvasGroup visibility;
         private float originalAlpha;
@@ -21,6 +25,8 @@ namespace DuplicantPriorityGroups
         private Camera eventCamera;
         private PriorityGroupDropTarget highlighted;
         private bool dragging;
+        private RectTransform ghost;
+        private RectTransform ghostParent;
 
         internal void Initialize(PriorityGroupsScreen screen)
         {
@@ -48,8 +54,10 @@ namespace DuplicantPriorityGroups
             if (scroll != null)
                 scroll.StopMovement();
             dragging = true;
+            owner.Pick(null);
             owner.ActiveDrag = this;
             eventData.eligibleForClick = false;
+            CreateGhost(identity.GetProperName());
             OnDrag(eventData);
         }
 
@@ -57,6 +65,33 @@ namespace DuplicantPriorityGroups
         {
             pointer = eventData.position;
             eventCamera = eventData.pressEventCamera;
+            if (ghost != null && RectTransformUtility.ScreenPointToLocalPointInRectangle(ghostParent, pointer,
+                eventCamera, out Vector2 local))
+                ghost.localPosition = new Vector3(local.x + GhostOffset.x, local.y + GhostOffset.y, 0);
+        }
+
+        // A name tag follows the cursor, so it is clear who is being moved.
+        private void CreateGhost(string name)
+        {
+            Canvas canvas = GetComponentInParent<Canvas>();
+            if (canvas == null)
+                return;
+            ghostParent = (RectTransform)canvas.rootCanvas.transform;
+            GameObject tag = new PLabel("PriorityGroupDragGhost")
+            {
+                Text = name,
+                TextStyle = PUITuning.Fonts.UILightStyle,
+                BackColor = GhostColor,
+                Margin = new RectOffset(8, 8, 4, 4)
+            }.Build();
+            tag.transform.SetParent(ghostParent, false);
+            tag.transform.SetAsLastSibling();
+            tag.AddOrGet<LayoutElement>().ignoreLayout = true;
+            CanvasGroup group = tag.AddOrGet<CanvasGroup>();
+            group.blocksRaycasts = false;
+            group.interactable = false;
+            ghost = (RectTransform)tag.transform;
+            ghost.pivot = new Vector2(0, 1);
         }
 
         public void OnEndDrag(PointerEventData eventData)
@@ -155,6 +190,12 @@ namespace DuplicantPriorityGroups
                 visibility.alpha = originalAlpha;
                 visibility.blocksRaycasts = originalRaycastState;
             }
+            if (ghost != null)
+            {
+                ghost.gameObject.SetActive(false);
+                Destroy(ghost.gameObject);
+                ghost = null;
+            }
             proxy = null;
             scroll = null;
             viewport = null;
@@ -181,13 +222,16 @@ namespace DuplicantPriorityGroups
         IPointerEnterHandler, IPointerExitHandler
     {
         private PriorityGroupsScreen owner;
-        private string groupId;
+        private Func<string> groupId;
+        private TableRow memberRow;
         private GameObject highlight;
+
+        internal string GroupId => groupId();
 
         internal void Initialize(PriorityGroupsScreen screen, string id)
         {
             owner = screen;
-            groupId = id;
+            groupId = () => id;
             Graphic background = GetComponent<Graphic>();
             if (background == null)
             {
@@ -197,25 +241,38 @@ namespace DuplicantPriorityGroups
             background.raycastTarget = true;
         }
 
+        // Duplicant rows accept drops for the group they are in and light up that group's header.
+        internal void InitializeMember(PriorityGroupsScreen screen, TableRow row)
+        {
+            owner = screen;
+            groupId = () => owner.GroupIdOf(row);
+            memberRow = row;
+        }
+
+        private PriorityGroupDropTarget Shown()
+        {
+            return memberRow != null ? owner.HeaderTargetFor(memberRow) ?? this : this;
+        }
+
         public void OnPointerEnter(PointerEventData eventData)
         {
             PriorityGroupDragSource source = DragSource(eventData);
             if (source != null && source.CanAssign(owner))
-                source.Highlight(this);
+                source.Highlight(Shown());
         }
 
         public void OnPointerExit(PointerEventData eventData)
         {
             PriorityGroupDragSource source = DragSource(eventData);
             if (source != null)
-                source.ClearHighlight(this);
+                source.ClearHighlight(Shown());
         }
 
         public void OnDrop(PointerEventData eventData)
         {
             PriorityGroupDragSource source = DragSource(eventData);
             if (source != null)
-                source.TryAssign(owner, groupId);
+                source.TryAssign(owner, GroupId);
             SetHighlighted(false);
         }
 

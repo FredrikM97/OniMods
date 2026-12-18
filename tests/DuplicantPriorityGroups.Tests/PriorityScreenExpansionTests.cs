@@ -159,6 +159,38 @@ public sealed class PriorityScreenExpansionTests : IDisposable
     }
 
     [Fact]
+    public void ExpansionGrowsTheContainerThatHoldsTheListSoRowsStayInside()
+    {
+        RectTransform window = scenario.Screen.gameObject.transform;
+        window.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, 700);
+        RectTransform scroll = scenario.Scroll.gameObject.transform;
+        var container = new GameObject("ScrollContainer");
+        container.transform.SetParent(window, false);
+        container.transform.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, 500);
+        LayoutElement fixedHeight = container.AddComponent<LayoutElement>();
+        fixedHeight.preferredHeight = 500;
+        scroll.SetParent(container.transform, false);
+        scroll.anchorMin = Vector2.zero;
+        scroll.anchorMax = Vector2.one;
+        scroll.sizeDelta = Vector2.zero;
+        var expansion = new PriorityScreenExpansion(scenario.Screen);
+
+        expansion.Toggle();
+
+        float extra = window.rect.height - 700;
+        Assert.True(extra > 0);
+        Assert.Equal(500 + extra, container.transform.rect.height, 3);
+        Assert.Equal(500 + extra, fixedHeight.preferredHeight, 3);
+        Assert.Equal(container.transform.rect.height, scroll.rect.height, 3);
+
+        expansion.Toggle();
+
+        Assert.Equal(500, container.transform.rect.height, 3);
+        Assert.Equal(500, fixedHeight.preferredHeight);
+        Assert.Equal(Vector2.zero, scroll.sizeDelta);
+    }
+
+    [Fact]
     public void HidingAnExpandedScreenRestoresItsSizeAndButton()
     {
         RectTransform window = scenario.Screen.gameObject.transform;

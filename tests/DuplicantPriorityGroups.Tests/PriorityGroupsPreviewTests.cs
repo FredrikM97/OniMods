@@ -128,7 +128,8 @@ public sealed class PriorityGroupsPreviewTests : IDisposable
                 if (column.Value is not PrioritizationGroupTableColumn)
                     continue;
                 UiBox title = titles.Find(column.Key).Box;
-                UiBox priority = rendered.Find("PriorityGroup_" + group.Id).Find(column.Key).Box;
+                UiBox priority = rendered.Find("PriorityGroup_" + PriorityScreenScenario.HeaderKey(group.Id))
+                    .Find(column.Key).Box;
                 Assert.Equal(title.X + title.Width / 2, priority.X + priority.Width / 2, 2);
             }
         foreach (UiNode member in rendered.Find("List").Children.Where(row => row.Fill == "#ffffff"))

@@ -248,6 +248,58 @@ public sealed class PriorityGroupDragTests : IDisposable
         Assert.True(scroll.verticalNormalizedPosition > before);
     }
 
+    [Fact]
+    public void DroppingOnAnotherGroupsDuplicantRowJoinsThatGroupAndLightsItsHeader()
+    {
+        var (source, owner, pointer, _) = Source();
+        var builder = scenario.AddMember(2, "Bob");
+        owner.AssignMember(builder.Proxy, "Builders");
+        PriorityGroupDropTarget row = builder.Row.GetComponent<PriorityGroupDropTarget>();
+        PriorityGroupDropTarget header = scenario.Header("Builders").GetComponent<PriorityGroupDropTarget>();
+        source.OnBeginDrag(pointer);
+
+        row.OnPointerEnter(pointer);
+        Assert.True(Highlight(header).activeSelf);
+        Assert.Null(Highlight(row));
+        row.OnDrop(pointer);
+
+        Assert.Equal("Builders", scenario.Data.State.GroupFor(1));
+        Assert.False(Highlight(header).activeSelf);
+    }
+
+    [Fact]
+    public void DragShowsANameTagThatFollowsThePointerAndIsRemovedAfterwards()
+    {
+        var (source, _, pointer, _) = Source();
+        pointer.position = new Vector2(300, 400);
+        source.OnBeginDrag(pointer);
+        GameObject ghost = PriorityScreenScenario.Find(scenario.CanvasRect.gameObject, "PriorityGroupDragGhost");
+        Assert.False(ghost.GetComponent<CanvasGroup>().blocksRaycasts);
+        Vector3 start = ghost.transform.localPosition;
+
+        pointer.position = new Vector2(500, 200);
+        source.OnDrag(pointer);
+        Assert.NotEqual(start, ghost.transform.localPosition);
+
+        source.OnEndDrag(pointer);
+        Assert.DoesNotContain(scenario.CanvasRect.gameObject.Descendants<Transform>(),
+            node => node.gameObject.name == "PriorityGroupDragGhost" && node.gameObject.activeSelf);
+    }
+
+    [Fact]
+    public void StartingADragClearsTheClickedDuplicant()
+    {
+        var (source, owner, pointer, _) = Source();
+        owner.Arrange(null, false);
+        owner.TogglePick(source.GetComponentInParent<TableRow>());
+        Assert.True(PriorityScreenScenario.MoveShown(scenario.Header("Builders")));
+
+        source.OnBeginDrag(pointer);
+
+        Assert.Null(owner.Picked);
+        Assert.False(PriorityScreenScenario.MoveShown(scenario.Header("Builders")));
+    }
+
     private (PriorityGroupDragSource, PriorityGroupsScreen, PointerEventData, MinionAssignablesProxy) Source()
     {
         var member = scenario.AddMember(1);

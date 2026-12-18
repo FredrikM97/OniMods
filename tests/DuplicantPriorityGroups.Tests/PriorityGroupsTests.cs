@@ -107,24 +107,46 @@ public sealed class PriorityGroupsTests : IDisposable
     }
 
     [Fact]
-    public void MovingBackToDefaultAppliesGamePresetAndSurvivesLoadingWithoutResettingOverrides()
+    public void MovingBackToDefaultKeepsCurrentPrioritiesAndSurvivesLoading()
     {
         var (minion, consumer, _) = Minion(1);
         PriorityGroup group = data.State.Create("Builders",
             new Dictionary<string, int> { ["Build"] = 5, ["Clean"] = 1 });
         data.Assign(minion, group.Id);
+        consumer.SetPersonalPriority(clean, 3);
         Immigration.Instance.SetPersonalPriority(build, 2);
         Immigration.Instance.SetPersonalPriority(clean, 4);
 
         data.Assign(minion, PriorityGroupState.DefaultId);
-        Assert.Equal(2, consumer.Priorities["Build"]);
-        Assert.Equal(4, consumer.Priorities["Clean"]);
-        consumer.SetPersonalPriority(build, 5);
+        Assert.Equal(5, consumer.Priorities["Build"]);
+        Assert.Equal(3, consumer.Priorities["Clean"]);
+        Assert.Empty(data.State.Members[1].Pending);
+        consumer.SetPersonalPriority(build, 1);
         PriorityGroupsData loaded = Reload(data);
 
         Assert.Equal(PriorityGroupState.DefaultId, loaded.State.GroupFor(1));
-        Assert.Equal(5, consumer.Priorities["Build"]);
+        Assert.Equal(1, consumer.Priorities["Build"]);
         Assert.Empty(loaded.State.Members[1].Pending);
+    }
+
+    [Fact]
+    public void GroupNamesAreUniquePerPlanetButDefaultsNameIsUniqueEverywhere()
+    {
+        var state = new PriorityGroupState();
+        PriorityGroup terraMiners = state.Create("Miners", new Dictionary<string, int>(), 1);
+        PriorityGroup moonMiners = state.Create(" miners ", new Dictionary<string, int>(), 2);
+
+        Assert.Equal("miners", moonMiners.Name);
+        Assert.Throws<ArgumentException>(() => state.Create("MINERS", new Dictionary<string, int>(), 1));
+        Assert.Throws<ArgumentException>(() => state.Create("Default", new Dictionary<string, int>(), 2));
+        Assert.Throws<ArgumentException>(() => state.Rename(PriorityGroupState.DefaultId, "Miners"));
+        state.Rename(terraMiners.Id, "Miners");
+        state.Create("Farmers", new Dictionary<string, int>(), 1);
+        Assert.Throws<ArgumentException>(() => state.Rename(terraMiners.Id, "farmers"));
+        state.Rename(moonMiners.Id, "Farmers");
+
+        PriorityGroupState restored = PriorityGroupState.Deserialize(state.Serialize());
+        Assert.Equal(new[] { PriorityGroupState.NoWorld, 1, 2, 1 }, restored.Groups.Select(group => group.WorldId));
     }
 
     [Fact]

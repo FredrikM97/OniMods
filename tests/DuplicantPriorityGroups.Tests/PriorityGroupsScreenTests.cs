@@ -37,7 +37,6 @@ public sealed class PriorityGroupsScreenTests : IDisposable
         renameInput.onSubmit.Invoke(renameInput.text);
 
         Assert.Equal(group.Id, scenario.Data.State.GroupFor(1));
-        Assert.Contains("Engineers", scenario.GroupCell(member.Row).GetComponent<ToolTip>().Text);
         Assert.Contains("Engineers", header.GetComponent<ToolTip>().Text);
     }
 
@@ -76,7 +75,7 @@ public sealed class PriorityGroupsScreenTests : IDisposable
     [Fact]
     public void CollapsedDefaultGroupCanBeRenamedWithoutExpandingOrOfferingDeletion()
     {
-        scenario.Data.State.Get(PriorityGroupState.DefaultId).Collapsed = true;
+        scenario.Data.State.CollapsedDefaults.Add(0);
         scenario.Owner.Arrange(null, false);
         GameObject header = scenario.Header(PriorityGroupState.DefaultId);
         Assert.DoesNotContain(header.Descendants<Transform>(), child => child.gameObject.name == "DeleteGroup");
@@ -87,7 +86,7 @@ public sealed class PriorityGroupsScreenTests : IDisposable
 
         Assert.Null(PDialog.Active);
         Assert.NotNull(PriorityScreenScenario.Find(header, "RenameGroup"));
-        Assert.True(scenario.Data.State.Get(PriorityGroupState.DefaultId).Collapsed);
+        Assert.Contains(0, scenario.Data.State.CollapsedDefaults);
     }
 
     [Fact]
@@ -101,7 +100,7 @@ public sealed class PriorityGroupsScreenTests : IDisposable
 
         Assert.Equal(new[]
             {
-                "PriorityGroupGap_" + PriorityGroupState.DefaultId, "PriorityGroup_" + PriorityGroupState.DefaultId,
+                "NewDuplicants", "PriorityGroupGap_default@0", "PriorityGroup_default@0",
                 "PriorityGroupGap_Builders", "PriorityGroup_Builders",
                 "PriorityGroupGap_" + farmers.Id, "PriorityGroup_" + farmers.Id
             },
@@ -191,20 +190,20 @@ public sealed class PriorityGroupsScreenTests : IDisposable
     public void TimedRefreshOnlyRedrawsGroupCellsThatChanged()
     {
         scenario.Owner.Arrange(null, false);
-        OptionSelector build = PriorityScreenScenario.Find(scenario.Header(PriorityGroupState.DefaultId), "Build")
+        OptionSelector build = PriorityScreenScenario.Find(scenario.Header("Builders"), "Build")
             .GetComponent<OptionSelector>();
-        OptionSelector clean = PriorityScreenScenario.Find(scenario.Header(PriorityGroupState.DefaultId), "Clean")
+        OptionSelector clean = PriorityScreenScenario.Find(scenario.Header("Builders"), "Clean")
             .GetComponent<OptionSelector>();
         OptionSelector.DisplayOptionInfo cleanShown = clean.Display;
         OptionSelector.DisplayOptionInfo buildShown = build.Display;
 
         scenario.Owner.RefreshLocations();
         Assert.Same(buildShown, build.Display);
-        Immigration.Instance.SetPersonalPriority(scenario.Build, 5);
+        scenario.Builders.Priorities["Build"] = 2;
         scenario.Owner.RefreshLocations();
 
         Assert.NotSame(buildShown, build.Display);
-        Assert.Same(JobsTableScreen.priorityInfo[5].sprite, build.Display.fgOptions[build.Display.fgIndex]);
+        Assert.Same(JobsTableScreen.priorityInfo[2].sprite, build.Display.fgOptions[build.Display.fgIndex]);
         Assert.Same(cleanShown, clean.Display);
     }
 
@@ -284,7 +283,7 @@ public sealed class PriorityGroupsScreenTests : IDisposable
         Assert.False(ada.Row.gameObject.activeSelf);
         Assert.False(burt.Row.gameObject.activeSelf);
         Assert.True(camille.Row.gameObject.activeSelf);
-        Assert.False(scenario.DefaultRow.gameObject.activeSelf);
+        Assert.True(scenario.DefaultRow.gameObject.activeSelf);
         Assert.Equal(0f, PriorityScreenScenario.Find(scenario.Header("Builders"), "CollapseGroup")
             .GetComponent<KButton>().fgImage.transform.localEulerAngles.z);
         Assert.Equal(-90f, PriorityScreenScenario.Find(scenario.Header(PriorityGroupState.DefaultId), "CollapseGroup")
@@ -310,29 +309,28 @@ public sealed class PriorityGroupsScreenTests : IDisposable
     }
 
     [Fact]
-    public void HiddenScreenSkipsLocationRefreshAndVisibleScreenShowsRenamedGroup()
+    public void HiddenScreenSkipsTimedRefreshAndVisibleScreenShowsRenamedGroupInPresetTips()
     {
         var member = scenario.AddMember(1);
         scenario.Owner.AssignMember(member.Proxy, "Builders");
-        GameObject button = scenario.GroupCell(member.Row);
+        ToolTip tooltip = PriorityScreenScenario.Find(scenario.Header("Builders"), "Build").GetComponent<ToolTip>();
         scenario.Data.State.Rename("Builders", "Engineers");
         scenario.Screen.Visible = false;
         Time.unscaledTime = 10;
 
         PriorityScreenScenario.Lifecycle(scenario.Owner, "Update");
 
-        Assert.Contains("Builders", button.GetComponent<ToolTip>().Text);
+        Assert.StartsWith("Builders:", tooltip.Text);
         scenario.Screen.Visible = true;
         PriorityScreenScenario.Lifecycle(scenario.Owner, "Update");
-        Assert.Contains("Engineers", button.GetComponent<ToolTip>().Text);
+        Assert.StartsWith("Engineers:", tooltip.Text);
         scenario.Data.State.Rename("Builders", "Operators");
         Time.unscaledTime = 10.99f;
         PriorityScreenScenario.Lifecycle(scenario.Owner, "Update");
-        Assert.Contains("Engineers", button.GetComponent<ToolTip>().Text);
+        Assert.StartsWith("Engineers:", tooltip.Text);
         Time.unscaledTime = 11;
         PriorityScreenScenario.Lifecycle(scenario.Owner, "Update");
-        ToolTip tooltip = button.GetComponent<ToolTip>();
-        Assert.Contains("Operators", tooltip.Text);
+        Assert.StartsWith("Operators:", tooltip.Text);
         string unchanged = tooltip.Text;
         Time.unscaledTime = 12;
         PriorityScreenScenario.Lifecycle(scenario.Owner, "Update");
@@ -340,7 +338,7 @@ public sealed class PriorityGroupsScreenTests : IDisposable
     }
 
     [Fact]
-    public void PlanetAndRocketIndicatorsFollowTravelWithoutSeparatingRoleGroups()
+    public void BaseGameKeepsTravellersTogetherWithoutAwayBadgesOrDividers()
     {
         var ada = scenario.AddMember(1, "Ada");
         var burt = scenario.AddMember(2, "Burt");
@@ -348,67 +346,63 @@ public sealed class PriorityGroupsScreenTests : IDisposable
         scenario.Owner.AssignMember(burt.Proxy, "Builders");
         var planet = new GameObject("Planet");
         WorldContainer terra = planet.AddComponent<WorldContainer>();
-        ClusterGridEntity terraEntity = planet.AddComponent<ClusterGridEntity>();
-        terraEntity.Name = "Terra";
-        terraEntity.Icon = new Sprite();
+        planet.AddComponent<ClusterGridEntity>().Name = "Terra";
         var rocket = new GameObject("Rocket");
         WorldContainer capsule = rocket.AddComponent<WorldContainer>();
-        ClusterGridEntity rocketEntity = rocket.AddComponent<ClusterGridEntity>();
-        rocketEntity.Name = "Rocket One";
-        rocketEntity.Icon = new Sprite();
+        capsule.id = 1;
+        rocket.AddComponent<ClusterGridEntity>().Name = "Rocket One";
         WorldExtensions.Worlds[ada.Minion.gameObject] = terra;
         WorldExtensions.Worlds[burt.Minion.gameObject] = capsule;
-        scenario.Screen.worldDividers.Add(1, new GameObject("PlanetDivider"));
-        scenario.Screen.worldDividers.Add(2, new GameObject("RocketDivider"));
+        scenario.Screen.worldDividers.Add(0, new GameObject("PlanetDivider"));
+        scenario.Screen.worldDividers.Add(1, new GameObject("RocketDivider"));
         scenario.Owner.Arrange(null, false);
         scenario.Owner.RefreshLocations();
-        GameObject adaButton = scenario.GroupCell(ada.Row);
-        GameObject burtButton = scenario.GroupCell(burt.Row);
-        Assert.Contains("Terra", adaButton.GetComponent<ToolTip>().Text);
-        Assert.Contains("Rocket One", burtButton.GetComponent<ToolTip>().Text);
-        Assert.Null(adaButton.GetComponentInChildren<TMP_Text>());
-        Assert.Same(terraEntity.Icon, Badge(adaButton).sprite);
-        Assert.Same(rocketEntity.Icon, Badge(burtButton).sprite);
+
         Assert.All(scenario.Screen.worldDividers.Values, divider => Assert.False(divider.activeSelf));
+        Assert.False(AwayIcon(ada.Row).activeSelf);
+        Assert.False(AwayIcon(burt.Row).activeSelf);
         int position = ada.Row.transform.GetSiblingIndex();
+        Assert.True(scenario.Header("Builders").transform.GetSiblingIndex() < position);
         Assert.Equal(position + 1, burt.Row.transform.GetSiblingIndex());
 
-        WorldExtensions.Worlds.Remove(ada.Minion.gameObject);
-        scenario.Owner.RefreshLocations();
-        Assert.Contains("In transit", adaButton.GetComponent<ToolTip>().Text);
-        Assert.Null(Badge(adaButton).sprite);
-        Assert.Equal(0, Badge(adaButton).color.a);
         WorldExtensions.Worlds[ada.Minion.gameObject] = capsule;
         scenario.Owner.RefreshLocations();
 
-        Assert.Contains("Rocket One", adaButton.GetComponent<ToolTip>().Text);
         Assert.Equal("Builders", scenario.Data.State.GroupFor(1));
         Assert.Equal(position, ada.Row.transform.GetSiblingIndex());
-        Assert.Same(rocketEntity.Icon, Badge(adaButton).sprite);
+        Assert.False(AwayIcon(ada.Row).activeSelf);
     }
 
     [Fact]
-    public void DefaultPresetUpdatesCurrentMembersAndNewDuplicantDefaults()
+    public void DefaultHeaderHasNoPresetsAndTheNewDuplicantsRowStaysVisible()
     {
         var member = scenario.AddMember(1);
-        member.Consumer.SetPersonalPriority(scenario.Clean, 5);
         scenario.Owner.Arrange(null, false);
-        PriorityScreenScenario.Find(scenario.Header(PriorityGroupState.DefaultId), "Build")
-            .GetComponent<OptionSelector>().OnChangePriority(null, 1);
+        GameObject header = scenario.Header(PriorityGroupState.DefaultId);
 
-        Assert.Equal(4, Immigration.Instance.GetPersonalPriority(scenario.Build));
-        Assert.Equal(4, member.Consumer.Priorities["Build"]);
-        Assert.Equal(5, member.Consumer.Priorities["Clean"]);
-        Assert.Empty(scenario.Data.State.Get(PriorityGroupState.DefaultId).Priorities);
-        Assert.Equal("4", scenario.Columns["Build"].widgets_by_row[scenario.DefaultRow].GetComponent<TMP_Text>().text);
+        Assert.True(scenario.DefaultRow.gameObject.activeSelf);
+        Assert.True(scenario.DefaultRow.transform.GetSiblingIndex() < header.transform.GetSiblingIndex());
+        Assert.Equal("Default", PriorityScreenScenario.Find(header, "GroupName").GetComponentInChildren<TMP_Text>().text);
+        Assert.Contains("keep their current priorities", header.GetComponent<ToolTip>().Text);
+        foreach (string column in new[] { "Build", "Clean", "prioritize_row" })
+        {
+            GameObject cell = header.transform.Find(column).gameObject;
+            Assert.Null(cell.GetComponent<OptionSelector>());
+            Assert.Empty(cell.Descendants<KButton>());
+            Assert.Equal(PriorityScreenScenario.PriorityWidth, cell.GetComponent<LayoutElement>().preferredWidth);
+        }
+        Assert.Equal(new[] { "Portrait", "Names", "Build", "Clean", "prioritize_row" }, scenario.Columns.Keys);
+        Assert.Equal(PriorityScreenScenario.NamesWidth,
+            scenario.Columns["Names"].widgets_by_row[member.Row].transform.rect.width);
+        Assert.Equal(PriorityScreenScenario.NamesWidth,
+            header.transform.Find("Names").GetComponent<LayoutElement>().preferredWidth);
     }
-
     [Fact]
     public void GroupRowUsesNormalColumnOrderAndWidthsWithoutPriorityDialog()
     {
         scenario.Owner.Arrange(null, false);
         GameObject header = scenario.Header("Builders");
-        Assert.Equal(new[] { "Portrait", "Names", "DuplicantPriorityGroups", "Build", "Clean", "prioritize_row", "SelectMinion" },
+        Assert.Equal(new[] { "Portrait", "Names", "Build", "Clean", "prioritize_row", "SelectMinion" },
             header.transform.Children.Select(child => child.gameObject.name));
         foreach (KeyValuePair<string, TableColumn> column in scenario.Columns)
             Assert.Equal(column.Value.widgets_by_row[scenario.HeaderRow].transform.rect.width,
@@ -416,13 +410,17 @@ public sealed class PriorityGroupsScreenTests : IDisposable
         Assert.Equal(scenario.HeaderRow.GetComponent<HorizontalLayoutGroup>().spacing,
             header.GetComponent<HorizontalLayoutGroup>().spacing);
         Assert.False(header.GetComponent<HorizontalLayoutGroup>().childForceExpandWidth);
-        Assert.False(scenario.DefaultRow.gameObject.activeSelf);
+        Assert.True(scenario.DefaultRow.gameObject.activeSelf);
         PriorityGroup cooks = scenario.Data.State.Create("Cooks", new Dictionary<string, int>());
         scenario.Owner.Arrange(null, false);
         GameObject later = scenario.Header(cooks.Id);
         Assert.Equal(PriorityScreenScenario.NamesWidth,
             later.transform.Find("Names").GetComponent<LayoutElement>().preferredWidth);
         Assert.Equal(PriorityGroupsScreen.GroupRowColor, header.GetComponent<UnityEngine.UI.Graphic>().color);
+        KImage rowBackground = header.GetComponent<KImage>();
+        Assert.Null(rowBackground.sprite);
+        Assert.Equal(PriorityGroupsScreen.GroupRowColor, rowBackground.colorStyleSetting.inactiveColor);
+        Assert.Equal(PriorityGroupsScreen.GroupRowColor, rowBackground.colorStyleSetting.hoverColor);
         Assert.NotNull(scenario.Scroll.viewport.GetComponent<RectMask2D>());
         Mask stencil = scenario.Scroll.viewport.GetComponent<Mask>();
         Assert.NotNull(stencil);
@@ -464,105 +462,246 @@ public sealed class PriorityGroupsScreenTests : IDisposable
     }
 
     [Fact]
-    public void LocationColumnHasNoMoveButtonAndKeepsLongNamesInTooltips()
+    public void SpacedOutListsGroupsByPlanetAndUngroupedDuplicantsWhereTheyAre()
     {
+        WorldContainer terra = scenario.AddWorld(1, "Terra");
+        WorldContainer moonlet = scenario.AddWorld(2, "Moonlet");
+        var ada = scenario.AddMember(1, "Ada");
+        var burt = scenario.AddMember(2, "Burt");
+        WorldExtensions.Worlds[ada.Minion.gameObject] = terra;
+        WorldExtensions.Worlds[burt.Minion.gameObject] = moonlet;
+        scenario.Owner.AssignMember(ada.Proxy, "Builders");
+        scenario.Owner.RefreshLocations();
+        GameObject terraDivider = scenario.Screen.worldDividers[1];
+        GameObject moonDivider = scenario.Screen.worldDividers[2];
+        GameObject terraDefault = scenario.Header(PriorityGroupState.DefaultId, 1);
+        GameObject moonDefault = scenario.Header(PriorityGroupState.DefaultId, 2);
+        GameObject builders = scenario.Header("Builders");
+
+        Assert.Equal(1, scenario.Builders.WorldId);
+        AssertOrder(terraDivider, terraDefault, builders, ada.Row.gameObject, moonDivider, moonDefault,
+            burt.Row.gameObject);
+        Assert.True(terraDivider.activeSelf);
+        Assert.True(moonDivider.activeSelf);
+        Assert.False(PriorityScreenScenario.Find(terraDivider, "NobodyRow").activeSelf);
+        Assert.False(PriorityScreenScenario.Find(moonDivider, "NobodyRow").activeSelf);
+        Assert.Null(scenario.Screen.scroll_content_transform.Find("PriorityGroup_default@255"));
+        Assert.False(AwayIcon(ada.Row).activeSelf);
+        Assert.False(AwayIcon(burt.Row).activeSelf);
+        int position = ada.Row.transform.GetSiblingIndex();
+
+        WorldExtensions.Worlds[ada.Minion.gameObject] = moonlet;
+        scenario.Owner.RefreshLocations();
+
+        Assert.Equal("Builders", scenario.Data.State.GroupFor(1));
+        Assert.Equal(position, ada.Row.transform.GetSiblingIndex());
+        GameObject away = AwayIcon(ada.Row);
+        Assert.True(away.activeSelf);
+        Assert.Equal("Away from this planet.\nCurrently on: Moonlet", away.GetComponent<ToolTip>().Text);
+        Assert.Same(moonlet.GetComponent<ClusterGridEntity>().Icon, away.GetComponent<Image>().sprite);
+        Assert.Equal(PriorityGroupsScreen.AwayIconSize, away.transform.sizeDelta.x);
+        Assert.Equal(new Vector2(1, 0), away.transform.anchorMin);
+
+        WorldExtensions.Worlds[burt.Minion.gameObject] = terra;
+        scenario.Owner.RefreshLocations();
+
+        AssertOrder(terraDivider, terraDefault, burt.Row.gameObject, builders, ada.Row.gameObject);
+        Assert.False(AwayIcon(burt.Row).activeSelf);
+        Assert.True(AwayIcon(ada.Row).activeSelf);
+        Assert.Null(scenario.Screen.scroll_content_transform.Find("PriorityGroup_default@2"));
+        Assert.False(moonDivider.activeSelf);
+    }
+
+    [Fact]
+    public void SpacedOutPlacesOlderGroupsOnTheFirstPlanetAndShowsItsEmptyNotice()
+    {
+        scenario.AddWorld(3, "Terra");
+        scenario.AddWorld(5, "Moonlet");
+        Assert.Equal(PriorityGroupState.NoWorld, scenario.Builders.WorldId);
+
+        scenario.Owner.Arrange(null, false);
+
+        Assert.Equal(3, scenario.Builders.WorldId);
+        GameObject terraDivider = scenario.Screen.worldDividers[3];
+        AssertOrder(terraDivider, scenario.Header(PriorityGroupState.DefaultId, 3), scenario.Header("Builders"));
+        Assert.True(PriorityScreenScenario.Find(terraDivider, "NobodyRow").activeSelf);
+        Assert.False(scenario.Screen.worldDividers[5].activeSelf);
+        Assert.Null(scenario.Screen.scroll_content_transform.Find("PriorityGroup_default@5"));
+    }
+
+    [Fact]
+    public void ClickingADuplicantOffersMoveHereOnEveryOtherGroup()
+    {
+        WorldContainer terra = scenario.AddWorld(1, "Terra");
+        WorldContainer moonlet = scenario.AddWorld(2, "Moonlet");
+        PriorityGroup miners = scenario.Data.State.Create("Miners",
+            new Dictionary<string, int> { ["Build"] = 1, ["Clean"] = 2 }, 2);
+        var ada = scenario.AddMember(1, "Ada");
+        var burt = scenario.AddMember(2, "Burt");
+        WorldExtensions.Worlds[ada.Minion.gameObject] = terra;
+        WorldExtensions.Worlds[burt.Minion.gameObject] = moonlet;
+        scenario.Owner.Arrange(null, false);
+        scenario.Owner.RefreshLocations();
+        GameObject[] groups = { scenario.Header("Builders"), scenario.Header(miners.Id) };
+        GameObject[] defaults =
+            { scenario.Header(PriorityGroupState.DefaultId, 1), scenario.Header(PriorityGroupState.DefaultId, 2) };
+        KButton name = scenario.MemberDragArea(ada.Row).GetComponent<KButton>();
+        GameObject highlight = PriorityScreenScenario.Find(ada.Row.gameObject, "PickHighlight");
+
+        name.Click();
+
+        Assert.Same(ada.Row, scenario.Owner.Picked);
+        Assert.True(highlight.activeSelf);
+        Assert.All(groups, header =>
+        {
+            Assert.True(PriorityScreenScenario.MoveShown(header));
+            Assert.False(PriorityScreenScenario.Find(header, "DeleteGroup").activeSelf);
+        });
+        Assert.All(defaults, header => Assert.False(PriorityScreenScenario.MoveShown(header)));
+        Assert.Equal("Move Ada to Miners.",
+            PriorityScreenScenario.Find(groups[1], "MoveHere").GetComponent<ToolTip>().Text);
+
+        name.Click();
+
+        Assert.Null(scenario.Owner.Picked);
+        Assert.False(highlight.activeSelf);
+        Assert.All(groups, header =>
+        {
+            Assert.False(PriorityScreenScenario.MoveShown(header));
+            Assert.True(PriorityScreenScenario.Find(header, "DeleteGroup").activeSelf);
+        });
+
+        name.Click();
+        PriorityScreenScenario.Click(groups[1], "MoveHere");
+
+        Assert.Equal(miners.Id, scenario.Data.State.GroupFor(1));
+        Assert.Equal(1, ada.Consumer.Priorities["Build"]);
+        Assert.Null(scenario.Owner.Picked);
+        Assert.False(highlight.activeSelf);
+        Assert.DoesNotContain(groups.Concat(defaults), PriorityScreenScenario.MoveShown);
+        AssertOrder(groups[1], ada.Row.gameObject);
+        Assert.True(AwayIcon(ada.Row).activeSelf);
+
+        scenario.Owner.TogglePick(ada.Row);
+
+        Assert.False(PriorityScreenScenario.MoveShown(groups[1]));
+        Assert.All(defaults.Append(groups[0]), header => Assert.True(PriorityScreenScenario.MoveShown(header)));
+        ada.Consumer.SetPersonalPriority(scenario.Clean, 4);
+        PriorityScreenScenario.Click(defaults[1], "MoveHere");
+
+        Assert.Equal(PriorityGroupState.DefaultId, scenario.Data.State.GroupFor(1));
+        Assert.Equal(1, ada.Consumer.Priorities["Build"]);
+        Assert.Equal(4, ada.Consumer.Priorities["Clean"]);
+        AssertOrder(defaults[0], ada.Row.gameObject, groups[0]);
+        Assert.False(AwayIcon(ada.Row).activeSelf);
+    }
+
+    [Fact]
+    public void PickIsClearedWhenHiddenCancelledOrTheRowIsRemoved()
+    {
+        var ada = scenario.AddMember(1, "Ada");
+        scenario.Owner.Arrange(null, false);
+        GameObject builders = scenario.Header("Builders");
+        GameObject highlight = PriorityScreenScenario.Find(ada.Row.gameObject, "PickHighlight");
+
+        scenario.Owner.TogglePick(ada.Row);
+        Assert.True(PriorityScreenScenario.MoveShown(builders));
+        Assert.False(PriorityScreenScenario.MoveShown(scenario.Header(PriorityGroupState.DefaultId)));
+        PriorityGroupDragVisibility.Prefix(scenario.Screen, false);
+
+        Assert.Null(scenario.Owner.Picked);
+        Assert.False(highlight.activeSelf);
+        Assert.False(PriorityScreenScenario.MoveShown(builders));
+
+        scenario.Owner.TogglePick(ada.Row);
+        scenario.Owner.Pick(null);
+        Assert.Null(scenario.Owner.Picked);
+        Assert.False(PriorityScreenScenario.MoveShown(builders));
+
+        scenario.Owner.TogglePick(ada.Row);
+        scenario.Screen.all_sortable_rows.Remove(ada.Row);
+        scenario.Owner.Arrange(null, false);
+
+        Assert.Null(scenario.Owner.Picked);
+        Assert.False(PriorityScreenScenario.MoveShown(builders));
+    }
+
+    [Fact]
+    public void NewGroupsAreCreatedOnThePlanetBeingViewedAndScrolledIntoView()
+    {
+        scenario.AddWorld(1, "Terra");
+        scenario.AddWorld(2, "Moonlet");
+        ClusterManager.Instance.activeWorldId = 2;
+        scenario.Owner.Arrange(null, false);
+        scenario.Scroll.verticalNormalizedPosition = 0.5f;
+
+        PriorityScreenScenario.Click(scenario.Screen.gameObject, "CreateGroup");
+
+        PriorityGroup moonGroup = scenario.Data.State.Groups.Single(group => group.Name == "New Group");
+        Assert.Equal(2, moonGroup.WorldId);
+        AssertOrder(scenario.Screen.worldDividers[2], scenario.Header(moonGroup.Id));
+        Assert.NotNull(PriorityScreenScenario.Find(scenario.Header(moonGroup.Id), "RenameGroup"));
+        Assert.Equal(1, scenario.Scroll.verticalNormalizedPosition);
+
+        ClusterManager.Instance.activeWorldId = 1;
+        PriorityScreenScenario.Click(scenario.Screen.gameObject, "CreateGroup");
+        ClusterManager.Instance.activeWorldId = 7;
+        PriorityScreenScenario.Click(scenario.Screen.gameObject, "CreateGroup");
+
+        Assert.Contains(scenario.Data.State.Groups, group => group.Name == "New Group" && group.WorldId == 1);
+        Assert.Contains(scenario.Data.State.Groups, group => group.Name == "New Group 2" && group.WorldId == 1);
+        Assert.Null(PDialog.Active);
+    }
+
+    [Theory]
+    [InlineData(80, 30, 1)]
+    [InlineData(400, 0, 1)]
+    [InlineData(400, 150, 0.5f)]
+    [InlineData(400, 350, 0)]
+    public void ScrollPositionShowsTheTopOfTheTarget(float contentHeight, float targetTop, float expected)
+    {
+        var viewport = new GameObject("Viewport");
+        viewport.transform.sizeDelta = new Vector2(100, 100);
+        var content = new GameObject("Content");
+        content.transform.sizeDelta = new Vector2(100, contentHeight);
+        content.transform.pivot = new Vector2(0, 1);
+        var target = new GameObject("Target");
+        target.transform.SetParent(content.transform, false);
+        target.transform.anchorMin = target.transform.anchorMax = target.transform.pivot = new Vector2(0, 1);
+        target.transform.sizeDelta = new Vector2(100, 50);
+        target.transform.anchoredPosition = new Vector2(0, -targetTop);
+
+        float position = PriorityGroupsScreen.ScrollPositionFor(content.transform, viewport.transform,
+            target.transform);
+
+        Assert.Equal(expected, position, 3);
+    }
+
+    [Fact]
+    public void RenamedRocketUpdatesAwayTooltipWithoutMoving()
+    {
+        scenario.AddWorld(1, "Terra");
+        WorldContainer rocket = scenario.AddWorld(2, "Rocket One");
         var member = scenario.AddMember(1);
+        WorldExtensions.Worlds[member.Minion.gameObject] = rocket;
         scenario.Owner.AssignMember(member.Proxy, "Builders");
-        string name = new string('B', 40);
-        scenario.Data.State.Rename("Builders", name);
-        var planet = new GameObject("Planet");
-        WorldContainer world = planet.AddComponent<WorldContainer>();
-        world.Name = new string('P', 100);
-        WorldExtensions.Worlds[member.Minion.gameObject] = world;
-
         scenario.Owner.RefreshLocations();
 
-        GameObject button = scenario.GroupCell(member.Row);
-        Assert.Null(button.GetComponentInChildren<TMP_Text>());
-        Assert.Contains(world.Name, button.GetComponent<ToolTip>().Text);
-        Assert.Contains(name, button.GetComponent<ToolTip>().Text);
-        GameObject cell = scenario.GroupCell(member.Row);
-        Assert.Equal(GroupColumn.CellWidth, cell.GetComponent<LayoutElement>().preferredWidth);
-        Assert.Equal(GroupColumn.IconSize, cell.GetComponent<LayoutElement>().preferredHeight);
-        Assert.NotNull(cell.GetComponent<RectMask2D>());
-        Assert.Null(cell.GetComponentInChildren<KButton>());
-        Assert.NotNull(scenario.MemberDragArea(member.Row).GetComponent<PriorityGroupDragSource>());
-        Assert.NotNull(scenario.Columns["Portrait"].widgets_by_row[member.Row]
-            .GetComponent<PriorityGroupDragSource>());
-        Assert.Equal(new[] { "Portrait", "Names", "DuplicantPriorityGroups", "Build", "Clean", "prioritize_row" },
-            scenario.Columns.Keys);
-        Assert.Null(scenario.Columns["DuplicantPriorityGroups"]
-            .GetHeaderWidget(new GameObject("Header")).GetComponentInChildren<TMP_Text>());
+        rocket.GetComponent<ClusterGridEntity>().Name = "Explorer";
+        scenario.Owner.RefreshLocations();
+
+        Assert.Contains("Explorer", AwayIcon(member.Row).GetComponent<ToolTip>().Text);
     }
 
-    [Fact]
-    public void LocationIconIsCenteredInTheNarrowColumnWithoutAMoveButton()
+    private GameObject AwayIcon(TableRow row) =>
+        PriorityScreenScenario.Find(scenario.Columns["Portrait"].widgets_by_row[row], "AwayIcon");
+
+    private static void AssertOrder(params GameObject[] rows)
     {
-        var member = scenario.AddMember(1);
-        var planet = new GameObject("Planet");
-        planet.AddComponent<WorldContainer>();
-        ClusterGridEntity entity = planet.AddComponent<ClusterGridEntity>();
-        entity.Name = "Terra";
-        entity.Icon = new Sprite();
-        WorldExtensions.Worlds[member.Minion.gameObject] = planet.GetComponent<WorldContainer>();
-        scenario.Owner.RefreshLocations();
-        GameObject cell = scenario.GroupCell(member.Row);
-        GameObject icon = PriorityScreenScenario.Find(cell, "LocationIcon");
-        RectTransform iconRect = icon.transform;
-
-        Assert.Same(cell.transform, iconRect.parent);
-        Assert.Equal(new Vector2(0.5f, 0.5f), iconRect.anchorMin);
-        Assert.Equal(GroupColumn.IconSize, iconRect.sizeDelta.x);
-        Assert.True(GroupColumn.IconSize <= GroupColumn.CellWidth);
-        Assert.Same(entity.Icon, icon.GetComponent<Image>().sprite);
-        Assert.True(icon.GetComponent<Image>().raycastTarget);
-        Assert.StartsWith("Terra\nDefault", icon.GetComponent<ToolTip>().Text);
+        for (int i = 1; i < rows.Length; i++)
+            Assert.True(rows[i - 1].transform.GetSiblingIndex() < rows[i].transform.GetSiblingIndex(),
+                rows[i - 1].name + " should come before " + rows[i].name + ".");
     }
-
-    private static Image Badge(GameObject button) =>
-        PriorityScreenScenario.Find(button, "LocationIcon").GetComponent<Image>();
-
-    [Fact]
-    public void RenamedRocketUpdatesTooltipWithoutMoving()
-    {
-        var member = scenario.AddMember(1);
-        var rocket = new GameObject("Rocket");
-        WorldContainer world = rocket.AddComponent<WorldContainer>();
-        ClusterGridEntity entity = rocket.AddComponent<ClusterGridEntity>();
-        entity.Name = "Rocket One";
-        WorldExtensions.Worlds[member.Minion.gameObject] = world;
-        scenario.Owner.RefreshLocations();
-
-        entity.Name = "Explorer";
-        scenario.Owner.RefreshLocations();
-
-        Assert.Contains("Explorer", scenario.GroupCell(member.Row).GetComponent<ToolTip>().Text);
-    }
-
-    [Fact]
-    public void LocationRefreshCachesDataPerSaveAndInvalidatesItWhenSaveChanges()
-    {
-        var member = scenario.AddMember(1);
-        scenario.Owner.AssignMember(member.Proxy, "Builders");
-        SaveGame firstSave = SaveGame.Instance;
-        int firstSaveLookups = firstSave.ComponentLookups;
-
-        scenario.Owner.RefreshLocations();
-        scenario.Owner.RefreshLocations();
-
-        Assert.Equal(firstSaveLookups, firstSave.ComponentLookups);
-        var secondSave = new SaveGame();
-        var secondData = new PriorityGroupsData();
-        secondSave.Attached[typeof(PriorityGroupsData)] = secondData;
-        SaveGame.Instance = secondSave;
-
-        scenario.Owner.RefreshLocations();
-
-        Assert.Equal(1, secondSave.ComponentLookups);
-        Assert.Contains("Default", scenario.GroupCell(member.Row).GetComponent<ToolTip>().Text);
-        Assert.DoesNotContain("Builders", scenario.GroupCell(member.Row).GetComponent<ToolTip>().Text);
-    }
-
     [Fact]
     public void GroupNameTextStretchesAcrossItsCellAfterPLibLocksItsLayout()
     {
@@ -579,7 +718,7 @@ public sealed class PriorityGroupsScreenTests : IDisposable
             scenario.Header(PriorityGroupState.DefaultId), "GroupName").GetComponentInChildren<TMP_Text>();
         TMP_Text testLabel = PriorityScreenScenario.Find(scenario.Header(test.Id), "GroupName")
             .GetComponentInChildren<TMP_Text>();
-        Assert.Equal("Default\nNew Duplicants", defaultLabel.text);
+        Assert.Equal("Default", defaultLabel.text);
         Assert.Equal("Test", testLabel.text);
         Assert.Equal(Vector2.zero, defaultLabel.gameObject.transform.anchorMin);
         Assert.Equal(Vector2.one, defaultLabel.gameObject.transform.anchorMax);
@@ -619,31 +758,36 @@ public sealed class PriorityGroupsScreenTests : IDisposable
         scenario.Owner.Arrange(null, false);
 
         Assert.False(name.activeSelf);
-        Assert.Equal("Default\nNew Duplicants", name.GetComponentInChildren<TMP_Text>(true).text);
+        Assert.Equal("Default", name.GetComponentInChildren<TMP_Text>(true).text);
         Assert.Equal("New Name", input.text);
         Assert.Equal("Default", scenario.Data.State.Get(PriorityGroupState.DefaultId).Name);
     }
 
     [Fact]
-    public void DefaultRowReflectsVanillaChangesAndCanEditCollapsedMembers()
+    public void CollapsingDefaultIsRememberedPerPlanet()
     {
-        var member = scenario.AddMember(1);
+        WorldContainer terra = scenario.AddWorld(1, "Terra");
+        WorldContainer moonlet = scenario.AddWorld(2, "Moonlet");
+        var ada = scenario.AddMember(1, "Ada");
+        var burt = scenario.AddMember(2, "Burt");
+        WorldExtensions.Worlds[ada.Minion.gameObject] = terra;
+        WorldExtensions.Worlds[burt.Minion.gameObject] = moonlet;
         scenario.Owner.Arrange(null, false);
-        PriorityScreenScenario.Click(scenario.Header(PriorityGroupState.DefaultId), "CollapseGroup");
-        Immigration.Instance.SetPersonalPriority(scenario.Build, 0);
-
         scenario.Owner.RefreshLocations();
 
-        OptionSelector cell = PriorityScreenScenario.Find(scenario.Header(PriorityGroupState.DefaultId), "Build")
-            .GetComponent<OptionSelector>();
-        Assert.Equal(0, cell.Display.fgIndex);
-        cell.OnChangePriority(null, -1);
-        Assert.Equal(5, Immigration.Instance.GetPersonalPriority(scenario.Build));
-        Assert.Equal(5, member.Consumer.Priorities["Build"]);
-        Assert.False(member.Row.gameObject.activeSelf);
-        Assert.Equal(5, cell.Display.fgIndex);
-    }
+        PriorityScreenScenario.Click(scenario.Header(PriorityGroupState.DefaultId, 1), "CollapseGroup");
 
+        Assert.Equal(new[] { 1 }, scenario.Data.State.CollapsedDefaults);
+        Assert.False(ada.Row.gameObject.activeSelf);
+        Assert.True(burt.Row.gameObject.activeSelf);
+        Assert.False(scenario.Data.State.Get(PriorityGroupState.DefaultId).Collapsed);
+        Assert.Contains(1, PriorityGroupState.Deserialize(scenario.Data.State.Serialize()).CollapsedDefaults);
+
+        PriorityScreenScenario.Click(scenario.Header(PriorityGroupState.DefaultId, 1), "CollapseGroup");
+
+        Assert.Empty(scenario.Data.State.CollapsedDefaults);
+        Assert.True(ada.Row.gameObject.activeSelf);
+    }
     [Fact]
     public void DefaultStaysFirstWhenRenamedSortedOrCollapsedRegardlessOfSavedOrder()
     {
@@ -681,10 +825,8 @@ public sealed class PriorityGroupsScreenTests : IDisposable
         scenario.Owner.Arrange(null, false);
         Assert.Equal("Builders", PriorityScreenScenario.Find(scenario.Header("Builders"), "GroupName")
             .GetComponentInChildren<TMP_Text>().text);
-        Assert.EndsWith("\nNew Duplicants", PriorityScreenScenario.Find(
+        Assert.Equal("Default", PriorityScreenScenario.Find(
             scenario.Header(PriorityGroupState.DefaultId), "GroupName").GetComponentInChildren<TMP_Text>().text);
-        Assert.DoesNotContain("New Duplicants", PriorityScreenScenario.Find(scenario.Header("Builders"),
-            "GroupName").GetComponentInChildren<TMP_Text>().text);
         var member = scenario.AddMember(1);
 
         scenario.Owner.Arrange(null, false);
@@ -709,28 +851,53 @@ public sealed class PriorityGroupsScreenTests : IDisposable
     }
 
     [Fact]
-    public void NativeLayoutChangesRealignEveryGroupColumn()
+    public void NativeColumnResizeRealignsEveryGroupColumnOnlyWhenReported()
     {
         scenario.Owner.Arrange(null, false);
-        HorizontalLayoutGroup native = scenario.HeaderRow.GetComponent<HorizontalLayoutGroup>();
-        native.spacing = 0;
-        native.padding = new RectOffset(7, 11, 0, 0);
-        scenario.Columns["Names"].widgets_by_row[scenario.HeaderRow].transform
-            .SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, 180);
+        GameObject names = scenario.Columns["Names"].widgets_by_row[scenario.HeaderRow];
+        names.transform.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, 180);
         scenario.Columns["Build"].widgets_by_row[scenario.HeaderRow].transform
             .SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, 72);
 
         PriorityScreenScenario.Lifecycle(scenario.Owner, "LateUpdate");
 
+        Assert.NotEqual(180, scenario.Header("Builders").transform.Find("Names")
+            .GetComponent<LayoutElement>().preferredWidth);
+
+        PriorityScreenScenario.Lifecycle(names.GetComponent<PriorityGroupsScreen.ColumnSizeWatcher>(),
+            "OnRectTransformDimensionsChange");
+        PriorityScreenScenario.Lifecycle(scenario.Owner, "LateUpdate");
+
         foreach (PriorityGroup group in scenario.Data.State.Groups)
         {
             GameObject header = scenario.Header(group.Id);
-            Assert.Equal(0, header.GetComponent<HorizontalLayoutGroup>().spacing);
-            Assert.Equal(7, header.GetComponent<HorizontalLayoutGroup>().padding.left);
-            Assert.Equal(11, header.GetComponent<HorizontalLayoutGroup>().padding.right);
             Assert.Equal(180, header.transform.Find("Names").GetComponent<LayoutElement>().preferredWidth);
             Assert.Equal(72, header.transform.Find("Build").GetComponent<LayoutElement>().preferredWidth);
         }
+    }
+
+    [Fact]
+    public void NativeSpacingOrPaddingChangeRealignsGroupsWithoutAResize()
+    {
+        scenario.Owner.Arrange(null, false);
+        HorizontalLayoutGroup native = scenario.HeaderRow.GetComponent<HorizontalLayoutGroup>();
+        native.spacing = 0;
+        native.padding = new RectOffset(7, 11, 0, 0);
+
+        PriorityScreenScenario.Lifecycle(scenario.Owner, "LateUpdate");
+
+        foreach (PriorityGroup group in scenario.Data.State.Groups)
+        {
+            HorizontalLayoutGroup layout = scenario.Header(group.Id).GetComponent<HorizontalLayoutGroup>();
+            Assert.Equal(0, layout.spacing);
+            Assert.Equal(7, layout.padding.left);
+            Assert.Equal(11, layout.padding.right);
+        }
+
+        native.padding.left = 3;
+        PriorityScreenScenario.Lifecycle(scenario.Owner, "LateUpdate");
+
+        Assert.Equal(3, scenario.Header("Builders").GetComponent<HorizontalLayoutGroup>().padding.left);
     }
 
     [Fact]

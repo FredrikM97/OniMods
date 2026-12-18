@@ -10,6 +10,8 @@ namespace DuplicantPriorityGroups
         [JsonProperty] internal string Id;
         [JsonProperty] internal string Name;
         [JsonProperty] internal bool Collapsed;
+        // The planet or rocket the group belongs to. Older saves have none until the screen places them.
+        [JsonProperty] internal int WorldId = PriorityGroupState.NoWorld;
         [JsonProperty] internal Dictionary<string, int> Priorities = new Dictionary<string, int>();
     }
 
@@ -24,6 +26,7 @@ namespace DuplicantPriorityGroups
     internal sealed class PriorityGroupState
     {
         internal const string DefaultId = "default";
+        internal const int NoWorld = -1;
         internal const int MaxNameLength = 40;
         internal const int MinPriority = 0;
         internal const int MaxPriority = 5;
@@ -35,6 +38,9 @@ namespace DuplicantPriorityGroups
         [JsonProperty]
         internal Dictionary<int, PriorityGroupMember> Members =
             new Dictionary<int, PriorityGroupMember>();
+        // Default is shown once per planet, so each planet remembers whether its Default list is collapsed.
+        [JsonProperty]
+        internal HashSet<int> CollapsedDefaults = new HashSet<int>();
 
         internal PriorityGroup Get(string id)
         {
@@ -65,13 +71,14 @@ namespace DuplicantPriorityGroups
                 ? member.GroupId : DefaultId;
         }
 
-        internal PriorityGroup Create(string name, IDictionary<string, int> priorities)
+        internal PriorityGroup Create(string name, IDictionary<string, int> priorities, int worldId = NoWorld)
         {
-            ValidateName(name, null);
+            ValidateName(name, null, worldId);
             var group = new PriorityGroup
             {
                 Id = Guid.NewGuid().ToString("N"),
                 Name = name.Trim(),
+                WorldId = worldId,
                 Priorities = new Dictionary<string, int>(priorities)
             };
             Groups.Add(group);
@@ -80,17 +87,21 @@ namespace DuplicantPriorityGroups
 
         internal void Rename(string id, string name)
         {
-            ValidateName(name, id);
-            Get(id).Name = name.Trim();
+            PriorityGroup group = Get(id);
+            ValidateName(name, id, group.WorldId);
+            group.Name = name.Trim();
         }
 
-        internal void ValidateName(string name, string exceptId)
+        internal void ValidateName(string name, string exceptId, int worldId)
         {
             if (string.IsNullOrWhiteSpace(name) || name.Trim().Length > MaxNameLength ||
                 name.IndexOfAny(new[] { '<', '>', '\n', '\r' }) >= 0)
                 throw new ArgumentException("Use a group name of 1-" + MaxNameLength +
                     " characters without markup or line breaks.");
+            // Default appears on every planet, so its name must differ from every group.
+            bool everywhere = exceptId == DefaultId;
             if (Groups.Exists(group => group.Id != exceptId &&
+                (everywhere || group.Id == DefaultId || group.WorldId == worldId) &&
                 string.Equals(group.Name, name.Trim(), StringComparison.OrdinalIgnoreCase)))
                 throw new ArgumentException("A group with that name already exists.");
         }
@@ -103,6 +114,14 @@ namespace DuplicantPriorityGroups
                 GroupId = groupId,
                 Pending = new Dictionary<string, int>(preset)
             };
+        }
+
+        // Gives groups from older saves a home planet.
+        internal void PlaceUnplaced(int worldId)
+        {
+            foreach (PriorityGroup group in Groups)
+                if (group.Id != DefaultId && group.WorldId == NoWorld)
+                    group.WorldId = worldId;
         }
 
         internal void QueuePriority(int memberId, string choreId, int priority)
@@ -147,6 +166,8 @@ namespace DuplicantPriorityGroups
                 return new PriorityGroupState();
             var state = JsonConvert.DeserializeObject<PriorityGroupState>(json,
                 new JsonSerializerSettings { ObjectCreationHandling = ObjectCreationHandling.Replace });
+            if (state != null && state.CollapsedDefaults == null)
+                state.CollapsedDefaults = new HashSet<int>();
             if (state == null || state.Groups == null || state.Members == null ||
                 state.Groups.Count == 0)
                 throw new InvalidOperationException("Invalid saved priority groups.");
@@ -160,7 +181,7 @@ namespace DuplicantPriorityGroups
                     ValidatePriority(priority);
             }
             foreach (PriorityGroup group in state.Groups)
-                state.ValidateName(group.Name, group.Id);
+                state.ValidateName(group.Name, group.Id, group.WorldId);
             state.Get(DefaultId);
             foreach (PriorityGroupMember member in state.Members.Values)
             {

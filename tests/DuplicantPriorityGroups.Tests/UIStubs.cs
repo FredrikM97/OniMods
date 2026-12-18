@@ -195,6 +195,7 @@ namespace PeterHan.PLib.UI
     {
         public string Text { get; set; }
         public TextStyleSetting TextStyle { get; set; }
+        public Color BackColor { get; set; }
         public PLabel AddOnRealize(System.Action<GameObject> callback)
         {
             Realized += callback;
@@ -328,6 +329,19 @@ namespace PeterHan.PLib.UI
 public class ColorStyleSetting : ScriptableObject
 {
     public Color activeColor, inactiveColor, disabledColor, disabledActiveColor, hoverColor, disabledhoverColor;
+}
+public class KImage : UnityEngine.UI.Image
+{
+    public enum ColorSelector { Active, Inactive, Disabled }
+    public ColorStyleSetting colorStyleSetting;
+    public ColorSelector ColorState
+    {
+        set
+        {
+            if (colorStyleSetting != null && value == ColorSelector.Inactive)
+                color = colorStyleSetting.inactiveColor;
+        }
+    }
 }
 public class TextStyleSetting : ScriptableObject
 {

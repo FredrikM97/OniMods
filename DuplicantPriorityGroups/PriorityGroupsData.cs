@@ -58,7 +58,9 @@ namespace DuplicantPriorityGroups
             int memberId = MemberId(identity);
             if (State.GroupFor(memberId) == groupId)
                 return;
-            State.Assign(memberId, groupId, Preset(group));
+            // Default means "no group", so leaving a group keeps the current priorities.
+            State.Assign(memberId, groupId, groupId == PriorityGroupState.DefaultId
+                ? new Dictionary<string, int>() : Preset(group));
             ApplyPending(identity as MinionIdentity);
         }
 

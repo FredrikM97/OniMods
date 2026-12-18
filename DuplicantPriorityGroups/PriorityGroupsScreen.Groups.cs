@@ -12,14 +12,19 @@ namespace DuplicantPriorityGroups
         private void CreateGroup()
         {
             PriorityGroupsData data = PriorityGroupsData.Instance;
+            int world = NewGroupWorld();
             string name = "New Group";
             int suffix = 2;
             while (data.State.Groups.Exists(group =>
+                (group.Id == PriorityGroupState.DefaultId || group.WorldId == world) &&
                 string.Equals(group.Name, name, StringComparison.OrdinalIgnoreCase)))
                 name = "New Group " + suffix++;
-            PriorityGroup created = data.State.Create(name, data.Preset(data.State.Get(PriorityGroupState.DefaultId)));
+            PriorityGroup created = data.State.Create(name,
+                data.Preset(data.State.Get(PriorityGroupState.DefaultId)), world);
             Arrange(comparison, reversed);
-            BeginGroupRename(created, headers[created.Id]);
+            GroupHeader header = headers[created.Id];
+            BeginGroupRename(created, header);
+            ScrollTo(header.Root);
         }
 
         private void DeleteGroup(PriorityGroup group)

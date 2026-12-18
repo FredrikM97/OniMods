@@ -31,6 +31,8 @@ internal sealed class PriorityScreenScenario : IDisposable
         Components.LiveMinionIdentities.Items.Clear();
         Components.MinionAssignablesProxy.Items.Clear();
         WorldExtensions.Worlds.Clear();
+        DlcManager.Clustered = false;
+        ClusterManager.Instance = new ClusterManager();
         Db.Get().ChoreGroups.resources.Clear();
         Db.Get().ChoreGroups.resources.AddRange(new[] { Build, Clean });
         List<ChoreGroup> extra = extraChores.Select(name => new ChoreGroup { Id = name, Name = name }).ToList();
@@ -136,23 +138,19 @@ internal sealed class PriorityScreenScenario : IDisposable
         foreach (KeyValuePair<string, TableColumn> entry in Columns)
         {
             TableColumn column = entry.Value;
-            GameObject widget;
-            if (column is GroupColumn)
-                widget = header ? column.GetHeaderWidget(go) :
-                    minion == null ? column.GetDefaultWidget(go) : column.GetMinionWidget(go);
-            else
+            var widget = new GameObject(entry.Key);
+            widget.AddComponent<TMP_Text>();
+            LayoutElement size = widget.AddComponent<LayoutElement>();
+            size.minWidth = size.preferredWidth = entry.Key switch
             {
-                widget = new GameObject(entry.Key);
-                widget.AddComponent<TMP_Text>();
-                LayoutElement size = widget.AddComponent<LayoutElement>();
-                size.minWidth = size.preferredWidth = entry.Key switch
-                {
-                    "Portrait" => PortraitWidth,
-                    "Names" => NamesWidth,
-                    _ => PriorityWidth
-                };
-                widget.transform.SetParent(go.transform, false);
-            }
+                "Portrait" => PortraitWidth,
+                "Names" => NamesWidth,
+                _ => PriorityWidth
+            };
+            // The game's name widget is a button that selects the duplicant.
+            if (entry.Key == "Names")
+                widget.AddComponent<KButton>();
+            widget.transform.SetParent(go.transform, false);
             widget.transform.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal,
                 widget.GetComponent<LayoutElement>().preferredWidth);
             column.widgets_by_row.Add(row, widget);
@@ -160,9 +158,6 @@ internal sealed class PriorityScreenScenario : IDisposable
         }
         return row;
     }
-
-    internal GameObject GroupCell(TableRow row) =>
-        Columns["DuplicantPriorityGroups"].widgets_by_row[row];
 
     internal GameObject MemberDragArea(TableRow row) => Columns["Names"].widgets_by_row[row];
 
@@ -178,8 +173,35 @@ internal sealed class PriorityScreenScenario : IDisposable
             row.GetComponent<HorizontalLayoutGroup>().spacing = spacing;
     }
 
-    internal GameObject Header(string groupId) =>
-        Screen.scroll_content_transform.Find("PriorityGroup_" + groupId).gameObject;
+    // Default has one header per planet, keyed by the planet's world id.
+    internal static string HeaderKey(string groupId, int world = 0) =>
+        groupId == PriorityGroupState.DefaultId ? groupId + "@" + world : groupId;
+
+    internal GameObject Header(string groupId, int world = 0) =>
+        Screen.scroll_content_transform.Find("PriorityGroup_" + HeaderKey(groupId, world)).gameObject;
+
+    internal static bool MoveShown(GameObject header) => Find(header, "MoveHere").activeSelf;
+
+    // Turns on Spaced Out and adds a planet with its native divider row in the list.
+    internal WorldContainer AddWorld(int id, string name)
+    {
+        DlcManager.Clustered = true;
+        var go = new GameObject(name);
+        WorldContainer world = go.AddComponent<WorldContainer>();
+        world.id = id;
+        world.Name = name;
+        ClusterGridEntity entity = go.AddComponent<ClusterGridEntity>();
+        entity.Name = name;
+        entity.Icon = new Sprite { name = name };
+        ClusterManager.Instance.Worlds.Add(world);
+        var divider = new GameObject("WorldDivider_" + id);
+        divider.transform.SetParent(Screen.scroll_content_transform, false);
+        var nobody = new GameObject("NobodyRow");
+        nobody.transform.SetParent(divider.transform, false);
+        divider.AddComponent<HierarchyReferences>().References["NobodyRow"] = nobody.transform;
+        Screen.worldDividers.Add(id, divider);
+        return world;
+    }
 
     internal static GameObject Find(GameObject root, string name) =>
         root.Descendants<Transform>().First(node => node.gameObject.name == name).gameObject;
@@ -197,6 +219,8 @@ internal sealed class PriorityScreenScenario : IDisposable
         Components.LiveMinionIdentities.Items.Clear();
         Components.MinionAssignablesProxy.Items.Clear();
         WorldExtensions.Worlds.Clear();
+        DlcManager.Clustered = false;
+        ClusterManager.Instance = new ClusterManager();
         SaveGame.Instance = null;
         PDialog.Active = null;
     }

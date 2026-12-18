@@ -281,6 +281,7 @@ namespace UnityEngine
     {
         public float alpha = 1;
         public bool blocksRaycasts = true;
+        public bool interactable = true;
     }
 
     public static class Mathf
@@ -335,7 +336,7 @@ namespace UnityEngine.UI
         public bool enabled = true;
         public Color color;
     }
-    public sealed class Image : Graphic { public Sprite sprite; public bool preserveAspect; }
+    public class Image : Graphic { public Sprite sprite; public bool preserveAspect; }
     public sealed class LayoutElement : Component
     {
         public bool ignoreLayout;

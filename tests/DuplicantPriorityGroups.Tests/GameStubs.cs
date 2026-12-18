@@ -221,6 +221,10 @@ public static class Util
     {
         var go = new UnityEngine.GameObject(prefab.name);
         go.AddComponent<UnityEngine.UI.HorizontalLayoutGroup>();
+        // The native row background is a framed, lighter KImage.
+        KImage background = go.AddComponent<KImage>();
+        background.sprite = new UnityEngine.Sprite { name = "row_frame" };
+        background.color = new UnityEngine.Color(0.8f, 0.8f, 0.85f, 1);
         var select = new UnityEngine.GameObject("SelectMinion");
         select.transform.SetParent(go.transform, false);
         select.AddComponent<UnityEngine.UI.LayoutElement>().ignoreLayout = true;
@@ -254,6 +258,8 @@ public sealed class KScreen : UnityEngine.Component
 }
 public sealed class WorldContainer : UnityEngine.Component
 {
+    public int id;
+    public bool IsDiscovered = true;
     public string Name;
     public string GetProperName() => Name;
 }
@@ -268,4 +274,24 @@ public static class WorldExtensions
     public static readonly Dictionary<UnityEngine.GameObject, WorldContainer> Worlds = new();
     public static WorldContainer GetMyWorld(this UnityEngine.GameObject go) =>
         Worlds.GetValueOrDefault(go);
+}
+
+public static class DlcManager
+{
+    public static bool Clustered;
+    public static bool FeatureClusterSpaceEnabled() => Clustered;
+}
+public sealed class ClusterManager
+{
+    public static ClusterManager Instance = new();
+    public int activeWorldId;
+    public readonly List<WorldContainer> Worlds = new();
+    public List<int> GetWorldIDsSorted() => Worlds.Select(world => world.id).ToList();
+    public WorldContainer GetWorld(int id) => Worlds.Find(world => world.id == id);
+}
+public sealed class HierarchyReferences : UnityEngine.Component
+{
+    public readonly Dictionary<string, UnityEngine.Component> References = new();
+    public bool HasReference(string name) => References.ContainsKey(name);
+    public UnityEngine.Component GetReference(string name) => References[name];
 }
