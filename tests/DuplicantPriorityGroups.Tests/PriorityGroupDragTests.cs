@@ -15,7 +15,7 @@ public sealed class PriorityGroupDragTests : IDisposable
     public void CancellingDragRestoresOriginalAppearanceAndInput(bool disable)
     {
         var (source, owner, pointer, _) = Source();
-        CanvasGroup appearance = source.gameObject.AddComponent<CanvasGroup>();
+        CanvasGroup appearance = source.GetComponentInParent<TableRow>().gameObject.AddComponent<CanvasGroup>();
         appearance.alpha = 0.8f;
         appearance.blocksRaycasts = false;
         source.OnBeginDrag(pointer);
@@ -40,7 +40,7 @@ public sealed class PriorityGroupDragTests : IDisposable
     {
         var (source, owner, pointer, _) = Source();
         source.OnBeginDrag(pointer);
-        CanvasGroup appearance = source.GetComponent<CanvasGroup>();
+        CanvasGroup appearance = source.GetComponentInParent<TableRow>().GetComponent<CanvasGroup>();
         Assert.False(appearance.blocksRaycasts);
 
         Lifecycle(source, "OnDisable");
@@ -59,7 +59,7 @@ public sealed class PriorityGroupDragTests : IDisposable
 
         Lifecycle(source, "OnApplicationFocus", false);
 
-        Assert.True(source.GetComponent<CanvasGroup>().blocksRaycasts);
+        Assert.True(source.GetComponentInParent<TableRow>().GetComponent<CanvasGroup>().blocksRaycasts);
         Assert.False(source.TryAssign(owner, "Builders"));
         Assert.Equal(PriorityGroupState.DefaultId, scenario.Data.State.GroupFor(1));
     }
@@ -83,7 +83,7 @@ public sealed class PriorityGroupDragTests : IDisposable
         PriorityGroupDragVisibility.Prefix(screen, false);
 
         Assert.True(source.gameObject.activeSelf);
-        Assert.True(source.GetComponent<CanvasGroup>().blocksRaycasts);
+        Assert.True(source.GetComponentInParent<TableRow>().GetComponent<CanvasGroup>().blocksRaycasts);
         Assert.False(source.TryAssign(owner, "Builders"));
         Assert.False(Highlight(target).activeSelf);
     }
@@ -96,7 +96,7 @@ public sealed class PriorityGroupDragTests : IDisposable
         source.OnBeginDrag(pointer);
         ((MinionIdentity)proxy.target).GetComponent<ChoreConsumer>().BeforeSet = () =>
         {
-            Assert.True(source.GetComponent<CanvasGroup>().blocksRaycasts);
+            Assert.True(source.GetComponentInParent<TableRow>().GetComponent<CanvasGroup>().blocksRaycasts);
             Assert.False(source.CanAssign(owner));
             Lifecycle(source, "OnDisable");
         };
@@ -121,7 +121,7 @@ public sealed class PriorityGroupDragTests : IDisposable
 
         Assert.Throws<InvalidOperationException>(() => target.OnDrop(pointer));
 
-        Assert.True(source.GetComponent<CanvasGroup>().blocksRaycasts);
+        Assert.True(source.GetComponentInParent<TableRow>().GetComponent<CanvasGroup>().blocksRaycasts);
         Assert.False(Highlight(target).activeSelf);
         Assert.False(source.CanAssign(owner));
     }
@@ -186,7 +186,7 @@ public sealed class PriorityGroupDragTests : IDisposable
         Assert.False(source.TryAssign(owner, "Builders"));
         Assert.Equal("Builders", scenario.Data.State.GroupFor(1));
         source.OnEndDrag(pointer);
-        Assert.True(source.GetComponent<CanvasGroup>().blocksRaycasts);
+        Assert.True(source.GetComponentInParent<TableRow>().GetComponent<CanvasGroup>().blocksRaycasts);
     }
 
     [Theory]
@@ -268,22 +268,34 @@ public sealed class PriorityGroupDragTests : IDisposable
     }
 
     [Fact]
-    public void DragShowsANameTagThatFollowsThePointerAndIsRemovedAfterwards()
+    public void DragLiftsACopyOfTheRowThatKeepsItsGrabPointAndIsRemovedAfterwards()
     {
-        var (source, _, pointer, _) = Source();
+        var (source, _, pointer, proxy) = Source();
+        TableRow row = source.GetComponentInParent<TableRow>();
         pointer.position = new Vector2(300, 400);
         source.OnBeginDrag(pointer);
-        GameObject ghost = PriorityScreenScenario.Find(scenario.CanvasRect.gameObject, "PriorityGroupDragGhost");
-        Assert.False(ghost.GetComponent<CanvasGroup>().blocksRaycasts);
-        Vector3 start = ghost.transform.localPosition;
+        GameObject preview = PriorityScreenScenario.Find(scenario.CanvasRect.gameObject, "PriorityGroupDragPreview");
+        Assert.False(preview.GetComponent<CanvasGroup>().blocksRaycasts);
+        GameObject copy = PriorityScreenScenario.Find(preview, row.gameObject.name);
+        Assert.NotSame(row.gameObject, copy);
+        Assert.All(copy.Descendants<Graphic>(), graphic => Assert.False(graphic.raycastTarget));
+        Assert.False(copy.GetComponent<TableRow>().enabled);
+        CrewPortrait portrait = preview.Descendants<CrewPortrait>()
+            .Single(found => found.gameObject.activeInHierarchy);
+        Assert.Same(proxy.target, portrait.Identity);
+        Assert.True(row.GetComponent<CanvasGroup>().alpha < 1);
+        Vector3 start = preview.transform.localPosition;
 
         pointer.position = new Vector2(500, 200);
         source.OnDrag(pointer);
-        Assert.NotEqual(start, ghost.transform.localPosition);
+        Vector3 moved = preview.transform.localPosition;
+        Assert.Equal(200, moved.x - start.x, 3);
+        Assert.Equal(-200, moved.y - start.y, 3);
 
         source.OnEndDrag(pointer);
         Assert.DoesNotContain(scenario.CanvasRect.gameObject.Descendants<Transform>(),
-            node => node.gameObject.name == "PriorityGroupDragGhost" && node.gameObject.activeSelf);
+            node => node.gameObject.name == "PriorityGroupDragPreview" && node.gameObject.activeSelf);
+        Assert.Equal(1, row.GetComponent<CanvasGroup>().alpha);
     }
 
     [Fact]

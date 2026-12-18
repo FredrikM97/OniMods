@@ -124,7 +124,7 @@ namespace DuplicantPriorityGroups
                 name.onClick += () => TogglePick(row);
         }
 
-        // Clicking a duplicant picks them; each other group then offers a Move here button.
+        // Clicking a duplicant picks them; each other group then offers a Move button.
         internal void TogglePick(TableRow row)
         {
             Pick(picked == row ? null : row);

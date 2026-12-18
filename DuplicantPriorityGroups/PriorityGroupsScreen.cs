@@ -259,7 +259,7 @@ namespace DuplicantPriorityGroups
                 header.DropTip.SetSimpleTooltip(group.Id == PriorityGroupState.DefaultId
                     ? "Duplicants here who are not in a group. Drop or move a duplicant here to take them " +
                         "out of their group; they keep their current priorities."
-                    : "Drag a duplicant here, or click a duplicant and then Move here, to add them to " +
+                    : "Drag a duplicant here, or click a duplicant and then Move, to add them to " +
                         group.Name + ".");
                 header.ShownName = group.Name;
                 changed = true;
@@ -595,7 +595,7 @@ namespace DuplicantPriorityGroups
                     FlatStyle, _ => DeleteGroup(group)).AddOnRealize(go => header.DeleteButton = go));
             heading.AddChild(new PButton("MoveHere")
             {
-                Text = "Move here",
+                Text = "Move",
                 DynamicSize = true,
                 Margin = new RectOffset(6, 6, 2, 2),
                 OnClick = _ => MoveHere(header)
@@ -769,6 +769,24 @@ namespace DuplicantPriorityGroups
                     LayoutRebuilder.MarkLayoutForRebuild((RectTransform)header.Root.transform);
         }
 
+        internal GameObject PortraitWidget(TableRow row)
+        {
+            return columns[PortraitColumn].widgets_by_row.TryGetValue(row, out GameObject widget) ? widget : null;
+        }
+
+        // Builds a portrait the same way the game builds the duplicant portrait cells.
+        internal GameObject CreatePortrait(GameObject parent, IAssignableIdentity identity)
+        {
+            GameObject portrait = columns[PortraitColumn].GetMinionWidget(parent);
+            CrewPortrait crew = portrait == null ? null : portrait.GetComponent<CrewPortrait>();
+            if (crew != null)
+            {
+                crew.SetIdentityObject(identity, false);
+                crew.ForceRefresh();
+            }
+            return portrait;
+        }
+
         private void EnableMemberDrag(TableRow row)
         {
             if (row.selectMinionButton != null)
@@ -817,7 +835,8 @@ namespace DuplicantPriorityGroups
             int value = PriorityGroupsData.PriorityFor(group, chore);
             // Match the normal priority cells, including wraparound at either end.
             data.SetPriority(group.Id, chore, ((value + delta) % count + count) % count);
-            RefreshGroup(group.Id);
+            PlayPrioritySound(delta);
+            RefreshGroupPriorities(group.Id, chore);
         }
 
         private void ChangeGroupPriorities(PriorityGroup group, int delta)
@@ -833,7 +852,32 @@ namespace DuplicantPriorityGroups
                 if (value != values[chore.Id])
                     data.SetPriority(group.Id, chore, value);
             }
-            RefreshGroup(group.Id);
+            PlayPrioritySound(delta);
+            RefreshGroupPriorities(group.Id, null);
+        }
+
+        // The game's own priority cells play these; without them a click feels like it was missed.
+        private static void PlayPrioritySound(int delta)
+        {
+            KMonoBehaviour.PlaySound(GlobalAssets.GetSound(delta > 0 ? "HUD_Click" : "HUD_Click_Deselect"));
+        }
+
+        // A priority edit never changes who is in a group, so only the changed cells are redrawn.
+        private void RefreshGroupPriorities(string groupId, ChoreGroup chore)
+        {
+            foreach (TableColumn column in columns.Values)
+            {
+                if (!(column is PrioritizationGroupTableColumn priority) ||
+                    (chore != null && !ReferenceEquals(priority.userData, chore)))
+                    continue;
+                foreach (KeyValuePair<TableRow, GameObject> widget in column.widgets_by_row)
+                {
+                    IAssignableIdentity identity = widget.Key == null ? null : widget.Key.GetIdentity();
+                    if (identity != null && GroupIdOf(widget.Key) == groupId)
+                        column.on_load_action(identity, widget.Value);
+                }
+            }
+            RefreshPresets();
         }
 
         // Checks where everyone is. Only duplicants without a group are listed by location.

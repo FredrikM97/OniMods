@@ -12,7 +12,7 @@ on their portrait shows where they are now.
 - **New Group** and **Expand** sit in the title bar, next to the close button.
 - **New Group** adds a group on the planet you are viewing, using the current
   New Duplicants priorities. The list scrolls to it so you can name it.
-- To move a duplicant, click their name or portrait, then click **Move here**
+- To move a duplicant, click their name or portrait, then click **Move**
   on the group you want. Press Escape or click them again to cancel.
 - You can also drag a duplicant's name or portrait onto another group. Hold
   near the list's top or bottom edge to scroll.

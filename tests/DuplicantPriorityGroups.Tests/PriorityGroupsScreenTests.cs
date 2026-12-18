@@ -173,17 +173,23 @@ public sealed class PriorityGroupsScreenTests : IDisposable
     }
 
     [Fact]
-    public void GroupPriorityEditReloadsOnlyThatGroupsRows()
+    public void GroupPriorityEditRedrawsOnlyThatChoreForItsMembersAndClicksLikeTheGame()
     {
         var member = scenario.AddMember(1);
         scenario.AddMember(2);
         scenario.Owner.AssignMember(member.Proxy, "Builders");
         scenario.PriorityLoads = 0;
+        int moves = member.Row.transform.SiblingMoves;
+        OptionSelector build = PriorityScreenScenario.Find(scenario.Header("Builders"), "Build")
+            .GetComponent<OptionSelector>();
 
-        PriorityScreenScenario.Find(scenario.Header("Builders"), "Build")
-            .GetComponent<OptionSelector>().OnChangePriority(null, -1);
+        build.OnChangePriority(null, -1);
+        build.OnChangePriority(null, 1);
 
         Assert.Equal(2, scenario.PriorityLoads);
+        Assert.Equal("5", scenario.Columns["Build"].widgets_by_row[member.Row].GetComponent<TMP_Text>().text);
+        Assert.Equal(moves, member.Row.transform.SiblingMoves);
+        Assert.Equal(new[] { "HUD_Click_Deselect", "HUD_Click" }, KMonoBehaviour.PlayedSounds);
     }
 
     [Fact]
@@ -470,6 +476,7 @@ public sealed class PriorityGroupsScreenTests : IDisposable
         Assert.Equal(expectedBuild, second.Consumer.Priorities["Build"]);
         Assert.Equal(expectedClean, second.Consumer.Priorities["Clean"]);
         Assert.Empty(unrelated.Consumer.Priorities);
+        Assert.Single(KMonoBehaviour.PlayedSounds);
         Assert.Null(PDialog.Active);
     }
 

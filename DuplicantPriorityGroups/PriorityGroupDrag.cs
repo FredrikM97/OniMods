@@ -1,5 +1,5 @@
 using System;
-using PeterHan.PLib.UI;
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
@@ -12,8 +12,8 @@ namespace DuplicantPriorityGroups
     {
         private const float ScrollEdge = 30f;
         private const float ScrollSpeed = 200f;
-        private static readonly Vector2 GhostOffset = new Vector2(14, -10);
-        private static readonly Color GhostColor = new Color(0.2f, 0.22f, 0.29f, 0.95f);
+        private const float Lift = 1.04f;
+        private const float FadedAlpha = 0.35f;
         private PriorityGroupsScreen owner;
         private CanvasGroup visibility;
         private float originalAlpha;
@@ -25,8 +25,9 @@ namespace DuplicantPriorityGroups
         private Camera eventCamera;
         private PriorityGroupDropTarget highlighted;
         private bool dragging;
-        private RectTransform ghost;
-        private RectTransform ghostParent;
+        private RectTransform preview;
+        private RectTransform previewCanvas;
+        private Vector2 grabOffset;
 
         internal void Initialize(PriorityGroupsScreen screen)
         {
@@ -44,11 +45,6 @@ namespace DuplicantPriorityGroups
             proxy = identity.GetSoleOwner().GetComponent<MinionAssignablesProxy>();
             if (proxy == null || proxy.target == null)
                 return;
-            visibility = gameObject.AddOrGet<CanvasGroup>();
-            originalAlpha = visibility.alpha;
-            originalRaycastState = visibility.blocksRaycasts;
-            visibility.alpha = originalAlpha * 0.65f;
-            visibility.blocksRaycasts = false;
             scroll = GetComponentInParent<ScrollRect>();
             viewport = scroll == null ? null : scroll.viewport ?? (RectTransform)scroll.transform;
             if (scroll != null)
@@ -57,7 +53,13 @@ namespace DuplicantPriorityGroups
             owner.Pick(null);
             owner.ActiveDrag = this;
             eventData.eligibleForClick = false;
-            CreateGhost(identity.GetProperName());
+            // Copy the row before fading it, so the copy keeps full colour.
+            CreatePreview(row, identity, eventData);
+            visibility = row.gameObject.AddOrGet<CanvasGroup>();
+            originalAlpha = visibility.alpha;
+            originalRaycastState = visibility.blocksRaycasts;
+            visibility.alpha = originalAlpha * FadedAlpha;
+            visibility.blocksRaycasts = false;
             OnDrag(eventData);
         }
 
@@ -65,33 +67,110 @@ namespace DuplicantPriorityGroups
         {
             pointer = eventData.position;
             eventCamera = eventData.pressEventCamera;
-            if (ghost != null && RectTransformUtility.ScreenPointToLocalPointInRectangle(ghostParent, pointer,
+            if (preview != null && RectTransformUtility.ScreenPointToLocalPointInRectangle(previewCanvas, pointer,
                 eventCamera, out Vector2 local))
-                ghost.localPosition = new Vector3(local.x + GhostOffset.x, local.y + GhostOffset.y, 0);
+                preview.localPosition = new Vector3(local.x - grabOffset.x, local.y - grabOffset.y, 0);
         }
 
-        // A name tag follows the cursor, so it is clear who is being moved.
-        private void CreateGhost(string name)
+        // A lifted copy of the row follows the cursor, like dragging a recipe in a machine's queue.
+        private void CreatePreview(TableRow row, IAssignableIdentity identity, PointerEventData eventData)
         {
             Canvas canvas = GetComponentInParent<Canvas>();
-            if (canvas == null)
-                return;
-            ghostParent = (RectTransform)canvas.rootCanvas.transform;
-            GameObject tag = new PLabel("PriorityGroupDragGhost")
+            var source = (RectTransform)row.transform;
+            if (canvas == null || !(canvas.rootCanvas.transform is RectTransform canvasRect) ||
+                !RectTransformUtility.ScreenPointToLocalPointInRectangle(source, eventData.position,
+                    eventData.pressEventCamera, out Vector2 grab))
             {
-                Text = name,
-                TextStyle = PUITuning.Fonts.UILightStyle,
-                BackColor = GhostColor,
-                Margin = new RectOffset(8, 8, 4, 4)
-            }.Build();
-            tag.transform.SetParent(ghostParent, false);
-            tag.transform.SetAsLastSibling();
-            tag.AddOrGet<LayoutElement>().ignoreLayout = true;
-            CanvasGroup group = tag.AddOrGet<CanvasGroup>();
-            group.blocksRaycasts = false;
+                Debug.LogWarning("Duplicant Priority Groups: could not create the drag preview.");
+                return;
+            }
+            var container = new GameObject("PriorityGroupDragPreview", typeof(RectTransform),
+                typeof(CanvasGroup), typeof(Image));
+            container.SetActive(false);
+            preview = (RectTransform)container.transform;
+            previewCanvas = canvasRect;
+            preview.SetParent(canvasRect, false);
+            preview.SetAsLastSibling();
+            preview.anchorMin = preview.anchorMax = new Vector2(0.5f, 0.5f);
+            preview.pivot = source.pivot;
+            Rect bounds = source.rect;
+            preview.sizeDelta = new Vector2(bounds.width, bounds.height);
+            Vector3 sourceScale = source.lossyScale;
+            Vector3 canvasScale = canvasRect.lossyScale;
+            var scale = new Vector3(sourceScale.x / canvasScale.x * Lift, sourceScale.y / canvasScale.y * Lift, 1);
+            preview.localScale = scale;
+            grabOffset = new Vector2(grab.x * scale.x, grab.y * scale.y);
+            CanvasGroup group = container.GetComponent<CanvasGroup>();
             group.interactable = false;
-            ghost = (RectTransform)tag.transform;
-            ghost.pivot = new Vector2(0, 1);
+            group.blocksRaycasts = false;
+            Image background = container.GetComponent<Image>();
+            background.color = PriorityGroupsScreen.GroupRowColor;
+            background.raycastTarget = false;
+
+            // The copy is made under an inactive parent, so none of its game components start up.
+            GameObject copy = Instantiate(row.gameObject, preview, false);
+            Graphic[] sourceGraphics = row.GetComponentsInChildren<Graphic>(true);
+            Graphic[] copyGraphics = copy.GetComponentsInChildren<Graphic>(true);
+            foreach (Behaviour component in copy.GetComponentsInChildren<Behaviour>(true))
+            {
+                if (component is Graphic graphic)
+                    graphic.raycastTarget = false;
+                else if (!(component is BaseMeshEffect) && !(component is Mask) && !(component is RectMask2D))
+                    component.enabled = false;
+            }
+            var copyRect = (RectTransform)copy.transform;
+            copyRect.anchorMin = Vector2.zero;
+            copyRect.anchorMax = Vector2.one;
+            copyRect.offsetMin = copyRect.offsetMax = Vector2.zero;
+            copyRect.localScale = Vector3.one;
+            for (int i = 0; i < sourceGraphics.Length && i < copyGraphics.Length; i++)
+            {
+                copyGraphics[i].color = sourceGraphics[i].color;
+                copyGraphics[i].canvasRenderer.SetColor(sourceGraphics[i].canvasRenderer.GetColor());
+                if (sourceGraphics[i] is Image sourceImage && copyGraphics[i] is Image copyImage)
+                {
+                    copyImage.sprite = sourceImage.sprite;
+                    copyImage.overrideSprite = sourceImage.overrideSprite;
+                }
+            }
+            // The live portrait animation can't be copied, so the copy gets a fresh portrait.
+            GameObject sourcePortrait = owner.PortraitWidget(row);
+            var copiedPortrait = (RectTransform)Matching(source, copyRect, sourcePortrait == null
+                ? null : sourcePortrait.transform);
+            if (copiedPortrait != null)
+                copiedPortrait.gameObject.SetActive(false);
+            container.SetActive(true);
+            if (copiedPortrait == null)
+                return;
+            GameObject portrait = owner.CreatePortrait(copiedPortrait.parent.gameObject, identity);
+            if (portrait == null)
+                return;
+            var portraitRect = (RectTransform)portrait.transform;
+            portraitRect.SetSiblingIndex(copiedPortrait.GetSiblingIndex() + 1);
+            portraitRect.anchorMin = copiedPortrait.anchorMin;
+            portraitRect.anchorMax = copiedPortrait.anchorMax;
+            portraitRect.pivot = copiedPortrait.pivot;
+            portraitRect.sizeDelta = copiedPortrait.sizeDelta;
+            portraitRect.anchoredPosition = copiedPortrait.anchoredPosition;
+            portrait.AddOrGet<LayoutElement>().ignoreLayout = true;
+        }
+
+        // Finds the copy of target inside copyRoot, following the same child positions.
+        private static Transform Matching(Transform sourceRoot, Transform copyRoot, Transform target)
+        {
+            if (target == null)
+                return null;
+            var path = new List<int>();
+            for (Transform node = target; node != sourceRoot; node = node.parent)
+            {
+                if (node == null)
+                    return null;
+                path.Add(node.GetSiblingIndex());
+            }
+            Transform match = copyRoot;
+            for (int i = path.Count - 1; i >= 0; i--)
+                match = match.GetChild(path[i]);
+            return match;
         }
 
         public void OnEndDrag(PointerEventData eventData)
@@ -190,11 +269,12 @@ namespace DuplicantPriorityGroups
                 visibility.alpha = originalAlpha;
                 visibility.blocksRaycasts = originalRaycastState;
             }
-            if (ghost != null)
+            if (preview != null)
             {
-                ghost.gameObject.SetActive(false);
-                Destroy(ghost.gameObject);
-                ghost = null;
+                preview.gameObject.SetActive(false);
+                Destroy(preview.gameObject);
+                preview = null;
+                previewCanvas = null;
             }
             proxy = null;
             scroll = null;

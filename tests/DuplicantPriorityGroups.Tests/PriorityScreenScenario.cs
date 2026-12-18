@@ -43,6 +43,7 @@ internal sealed class PriorityScreenScenario : IDisposable
         PDialog.Root = new GameObject("Dialogs");
         PDialog.Active = null;
         Debug.Warnings.Clear();
+        KMonoBehaviour.PlayedSounds.Clear();
         Time.unscaledTime = 0;
         Builders = Data.State.Create("Builders",
             new Dictionary<string, int> { ["Build"] = 5, ["Clean"] = 1 });
@@ -76,7 +77,7 @@ internal sealed class PriorityScreenScenario : IDisposable
         contents.transform.SetParent(list.transform, false);
         Scroll.content = contents.transform;
         Screen.scroll_content_transform = contents.transform;
-        Columns.Add("Portrait", new TableColumn());
+        Columns.Add("Portrait", new PortraitColumn());
         Columns.Add("Names", new TableColumn((identity, widget) => NameLoads++));
         AddPriorityColumn(Build);
         foreach (ChoreGroup chore in extra)
@@ -223,5 +224,17 @@ internal sealed class PriorityScreenScenario : IDisposable
         ClusterManager.Instance = new ClusterManager();
         SaveGame.Instance = null;
         PDialog.Active = null;
+    }
+}
+
+// Builds portraits the way the game's portrait column does, for the drag preview.
+internal sealed class PortraitColumn : TableColumn
+{
+    public override GameObject GetMinionWidget(GameObject parent)
+    {
+        var portrait = new GameObject("Portrait");
+        portrait.AddComponent<CrewPortrait>();
+        portrait.transform.SetParent(parent.transform, false);
+        return portrait;
     }
 }

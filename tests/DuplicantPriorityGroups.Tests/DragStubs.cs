@@ -7,6 +7,15 @@ namespace UnityEngine
             go.SetActive(false);
             go.transform.SetParent(null, false);
         }
+
+        public static GameObject Instantiate(GameObject original, Transform parent, bool worldPositionStays)
+        {
+            GameObject copy = original.Clone();
+            copy.transform.SetParent(parent, false);
+            return copy;
+        }
+
+        internal Object Copy() => (Object)MemberwiseClone();
     }
 
     public class Component : Object
@@ -40,7 +49,17 @@ namespace UnityEngine
         public T GetComponentInChildren<T>() where T : class => GetComponentsInChildren<T>(true).FirstOrDefault();
     }
 
-    public class MonoBehaviour : Component { }
+    public class Behaviour : Component
+    {
+        public bool enabled = true;
+    }
+    public class MonoBehaviour : Behaviour { }
+    public sealed class CanvasRenderer
+    {
+        private Color color = Color.white;
+        public Color GetColor() => color;
+        public void SetColor(Color value) => color = value;
+    }
     public enum HideFlags { None, DontUnloadUnusedAsset = 32 }
     public class ScriptableObject : Object
     {
@@ -82,6 +101,29 @@ namespace UnityEngine
             return component;
         }
 
+        internal GameObject Clone()
+        {
+            var copy = new GameObject(name) { activeSelf = activeSelf };
+            RectTransform from = transform, to = copy.transform;
+            to.anchorMin = from.anchorMin;
+            to.anchorMax = from.anchorMax;
+            to.pivot = from.pivot;
+            to.sizeDelta = from.sizeDelta;
+            to.anchoredPosition = from.anchoredPosition;
+            to.localScale = from.localScale;
+            foreach (Component component in components)
+            {
+                if (component == transform)
+                    continue;
+                var clone = (Component)component.Copy();
+                clone.gameObject = copy;
+                copy.components.Add(clone);
+            }
+            foreach (Transform child in transform.Children)
+                child.gameObject.Clone().transform.SetParent(to, false);
+            return copy;
+        }
+
         internal T Find<T>() where T : class => components.OfType<T>().FirstOrDefault();
         internal IEnumerable<T> Descendants<T>() where T : class
         {
@@ -93,6 +135,7 @@ namespace UnityEngine
         }
         public T GetComponent<T>() where T : class => Find<T>();
         public T GetComponentInParent<T>() where T : class => transform.GetComponentInParent<T>();
+        public T[] GetComponentsInChildren<T>(bool includeInactive) where T : class => Descendants<T>().ToArray();
         public void SetActive(bool active) => activeSelf = active;
         public T GetComponentInChildren<T>(bool includeInactive = false) where T : class
         {
@@ -155,6 +198,14 @@ namespace UnityEngine
                 : Find(name.Substring(0, separator))?.Find(name.Substring(separator + 1));
         }
         public Vector3 localScale = Vector3.one;
+        public Vector3 lossyScale
+        {
+            get
+            {
+                Vector3 outer = parent == null ? Vector3.one : parent.lossyScale;
+                return new Vector3(outer.x * localScale.x, outer.y * localScale.y, outer.z * localScale.z);
+            }
+        }
         public Vector3 localEulerAngles;
         public virtual Vector3 localPosition { get; set; }
         public Vector3 position
@@ -333,13 +384,14 @@ namespace HarmonyLib
 
 namespace UnityEngine.UI
 {
-    public class Graphic : Component
+    public class Graphic : Behaviour
     {
         public bool raycastTarget;
-        public bool enabled = true;
         public Color color;
+        public CanvasRenderer canvasRenderer { get; } = new();
     }
-    public class Image : Graphic { public Sprite sprite; public bool preserveAspect; }
+    public class Image : Graphic { public Sprite sprite, overrideSprite; public bool preserveAspect; }
+    public abstract class BaseMeshEffect : Behaviour { }
     public sealed class LayoutElement : Component
     {
         public bool ignoreLayout;
@@ -367,10 +419,9 @@ namespace UnityEngine.UI
         public int StopCount;
         public void StopMovement() => StopCount++;
     }
-    public sealed class RectMask2D : Component { public bool enabled = true; }
-    public sealed class Mask : Component
+    public sealed class RectMask2D : Behaviour { }
+    public sealed class Mask : Behaviour
     {
-        public bool enabled = true;
         public bool showMaskGraphic = true;
     }
     public sealed class ContentSizeFitter : Component

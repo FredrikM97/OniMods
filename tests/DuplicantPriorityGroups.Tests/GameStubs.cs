@@ -16,6 +16,8 @@ namespace KSerialization
 public interface ISaveLoadable { }
 public class KMonoBehaviour : UnityEngine.MonoBehaviour
 {
+    internal static readonly List<string> PlayedSounds = new();
+    public static void PlaySound(string sound) => PlayedSounds.Add(sound);
     protected virtual void OnSpawn() { }
     public void Spawn() => OnSpawn();
 }
@@ -94,6 +96,13 @@ public class Immigration
     public int GetPersonalPriority(ChoreGroup chore) => Priorities.TryGetValue(chore.Id, out int value) ? value : 3;
 }
 
+public sealed class CrewPortrait : UnityEngine.MonoBehaviour
+{
+    public IAssignableIdentity Identity;
+    public int Refreshes;
+    public void SetIdentityObject(IAssignableIdentity identity, bool jobEnabled = true) => Identity = identity;
+    public void ForceRefresh() => Refreshes++;
+}
 public sealed class TableRow : UnityEngine.MonoBehaviour
 {
     public enum RowType { Header, Default, Minion, StoredMinon, WorldDivider }
@@ -208,6 +217,7 @@ public sealed class OptionSelector : UnityEngine.Component
 public sealed class GlobalAssets
 {
     public static readonly GlobalAssets Instance = new();
+    public static string GetSound(string name, bool force_no_warning = false) => name;
     public readonly ColorSet colorSet = new();
     public sealed class ColorSet
     {
