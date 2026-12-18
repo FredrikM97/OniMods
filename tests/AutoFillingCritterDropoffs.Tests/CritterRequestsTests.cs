@@ -137,6 +137,20 @@ public sealed class CritterRequestsTests
         Assert.True(critter.IsMarkedForCapture);
     }
 
+    [Fact]
+    public void ScansOnlyCrittersNotEveryItemInTheWorld()
+    {
+        DropOff(10, new CavityInfo(), stored: 7);
+        Capturable bagged = Critter(30);
+        Bag(bagged);
+        // An item without a game object throws if the scan touches it.
+        Components.Pickupables.Items.Add(new Pickupable());
+
+        Tick();
+
+        Assert.Contains(MinionGroupProber.Instance.Checked, item => item.gameObject == bagged.gameObject);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

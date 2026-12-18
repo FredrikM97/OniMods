@@ -118,16 +118,22 @@ namespace AutoFillingCritterDropoffs
         private void SelectCaptures(HashSet<Capturable> selected)
         {
             var candidates = new List<Candidate>();
-            foreach (Pickupable pickup in Components.Pickupables.Items)
+            // Every bagged or trapped critter is also Capturable, so this skips all other items in the world.
+            foreach (Capturable capturable in Components.Capturables.Items)
             {
-                if (pickup != null && pickup.isSpawned && pickup.HasTag(GameTags.Creatures.Deliverable) &&
-                    !pickup.HasTag(GameTags.Dead) && !pickup.HasTag(GameTags.MarkedForMove) &&
-                    !accountedFor.Contains(pickup.KPrefabID))
-                {
-                    var candidate = new Candidate(pickup.KPrefabID, null, false, true);
-                    if (HasDestination(candidate) && pickup.IsReachable())
-                        candidates.Add(candidate);
-                }
+                if (capturable == null || !capturable.isSpawned)
+                    continue;
+                KPrefabID prefab = capturable.GetComponent<KPrefabID>();
+                if (prefab == null || !prefab.HasTag(GameTags.Creatures.Deliverable) ||
+                    prefab.HasTag(GameTags.Dead) || prefab.HasTag(GameTags.MarkedForMove) ||
+                    accountedFor.Contains(prefab))
+                    continue;
+                var candidate = new Candidate(prefab, null, false, true);
+                if (!HasDestination(candidate))
+                    continue;
+                Pickupable pickup = capturable.GetComponent<Pickupable>();
+                if (pickup != null && pickup.IsReachable())
+                    candidates.Add(candidate);
             }
             foreach (Capturable capturable in Components.Capturables.Items)
             {
