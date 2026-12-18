@@ -230,6 +230,11 @@ namespace SuitNetworks
                 rocketInteriors[world] = interior;
         }
 
+        internal static bool IsRocketInterior(int world)
+        {
+            return world >= 0 && world < rocketInteriors.Length && rocketInteriors[world];
+        }
+
         private static bool EntersRocket(int fromCell, int toCell, out int rocket)
         {
             byte[] worlds = Grid.WorldIdx;
