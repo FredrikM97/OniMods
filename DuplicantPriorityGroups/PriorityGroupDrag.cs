@@ -48,6 +48,7 @@ namespace DuplicantPriorityGroups
             if (scroll != null)
                 scroll.StopMovement();
             dragging = true;
+            owner.ActiveDrag = this;
             eventData.eligibleForClick = false;
             OnDrag(eventData);
         }
@@ -79,7 +80,8 @@ namespace DuplicantPriorityGroups
             Restore();
         }
 
-        private void Update()
+        // Called by the screen each frame, so idle buttons don't each need their own Update.
+        internal void Scroll()
         {
             if (!dragging || scroll == null || viewport == null || scroll.content == null)
                 return;
@@ -145,6 +147,8 @@ namespace DuplicantPriorityGroups
             if (!dragging)
                 return;
             dragging = false;
+            if (owner.ActiveDrag == this)
+                owner.ActiveDrag = null;
             Highlight(null);
             if (visibility != null)
             {

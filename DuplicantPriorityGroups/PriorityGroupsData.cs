@@ -40,14 +40,16 @@ namespace DuplicantPriorityGroups
         {
             var result = new Dictionary<string, int>();
             foreach (ChoreGroup chore in Db.Get().ChoreGroups.resources)
-            {
-                if (!chore.userPrioritizable)
-                    continue;
-                result[chore.Id] = group.Id != PriorityGroupState.DefaultId &&
-                    group.Priorities.TryGetValue(chore.Id, out int priority)
-                    ? priority : Immigration.Instance.GetPersonalPriority(chore);
-            }
+                if (chore.userPrioritizable)
+                    result[chore.Id] = PriorityFor(group, chore);
             return result;
+        }
+
+        internal static int PriorityFor(PriorityGroup group, ChoreGroup chore)
+        {
+            return group.Id != PriorityGroupState.DefaultId &&
+                group.Priorities.TryGetValue(chore.Id, out int priority)
+                ? priority : Immigration.Instance.GetPersonalPriority(chore);
         }
 
         internal void Assign(IAssignableIdentity identity, string groupId)
@@ -88,17 +90,15 @@ namespace DuplicantPriorityGroups
             ChoreConsumer consumer = minion.GetComponent<ChoreConsumer>();
             if (consumer == null)
                 throw new InvalidOperationException("Duplicant has no priority manager.");
-            var applied = new List<string>();
+            // Iterates the chore list, not Pending, so removing applied entries is safe.
             foreach (ChoreGroup chore in Db.Get().ChoreGroups.resources)
             {
                 if (!member.Pending.TryGetValue(chore.Id, out int priority))
                     continue;
                 if (!consumer.IsChoreGroupDisabled(chore))
                     consumer.SetPersonalPriority(chore, priority);
-                applied.Add(chore.Id);
+                member.Pending.Remove(chore.Id);
             }
-            foreach (string choreId in applied)
-                member.Pending.Remove(choreId);
         }
     }
 }

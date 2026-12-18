@@ -24,6 +24,9 @@ namespace DuplicantPriorityGroups
     internal sealed class PriorityGroupState
     {
         internal const string DefaultId = "default";
+        internal const int MaxNameLength = 40;
+        internal const int MinPriority = 0;
+        internal const int MaxPriority = 5;
         [JsonProperty]
         internal List<PriorityGroup> Groups = new List<PriorityGroup>
         {
@@ -37,6 +40,23 @@ namespace DuplicantPriorityGroups
         {
             return Groups.Find(group => group.Id == id) ??
                 throw new InvalidOperationException("Priority group does not exist: " + id);
+        }
+
+        // Default always comes first on screen; the saved order is left unchanged.
+        internal List<PriorityGroup> DisplayOrder()
+        {
+            var groups = new List<PriorityGroup>(Groups.Count);
+            CopyDisplayOrder(groups);
+            return groups;
+        }
+
+        internal void CopyDisplayOrder(List<PriorityGroup> destination)
+        {
+            destination.Clear();
+            destination.Add(Get(DefaultId));
+            foreach (PriorityGroup group in Groups)
+                if (group.Id != DefaultId)
+                    destination.Add(group);
         }
 
         internal string GroupFor(int memberId)
@@ -66,9 +86,10 @@ namespace DuplicantPriorityGroups
 
         internal void ValidateName(string name, string exceptId)
         {
-            if (string.IsNullOrWhiteSpace(name) || name.Trim().Length > 40 ||
+            if (string.IsNullOrWhiteSpace(name) || name.Trim().Length > MaxNameLength ||
                 name.IndexOfAny(new[] { '<', '>', '\n', '\r' }) >= 0)
-                throw new ArgumentException("Use a group name of 1-40 characters without markup or line breaks.");
+                throw new ArgumentException("Use a group name of 1-" + MaxNameLength +
+                    " characters without markup or line breaks.");
             if (Groups.Exists(group => group.Id != exceptId &&
                 string.Equals(group.Name, name.Trim(), StringComparison.OrdinalIgnoreCase)))
                 throw new ArgumentException("A group with that name already exists.");
@@ -111,7 +132,7 @@ namespace DuplicantPriorityGroups
 
         internal static void ValidatePriority(int priority)
         {
-            if (priority < 0 || priority > 5)
+            if (priority < MinPriority || priority > MaxPriority)
                 throw new ArgumentOutOfRangeException(nameof(priority));
         }
 

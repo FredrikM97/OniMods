@@ -3,9 +3,15 @@ using UnityEngine.UI;
 
 namespace TMPro
 {
+    public enum TextOverflowModes { Overflow, Ellipsis }
+    public enum TextWrappingModes { Normal, NoWrap }
     public sealed class TMP_Text : Component
     {
         public string text;
+        public Color color;
+        public TextWrappingModes textWrappingMode;
+        public bool richText = true;
+        public TextOverflowModes overflowMode;
     }
     public sealed class TMP_InputField : Component
     {
@@ -21,6 +27,21 @@ namespace TMPro
 
 namespace PeterHan.PLib.UI
 {
+    public sealed class RelativeLayoutGroup : Component
+    {
+        internal readonly Dictionary<GameObject, float> LeftEdges = new();
+        internal readonly Dictionary<GameObject, float> RightEdges = new();
+        public RelativeLayoutGroup SetLeftEdge(GameObject child, float fraction)
+        {
+            LeftEdges[child] = fraction;
+            return this;
+        }
+        public RelativeLayoutGroup SetRightEdge(GameObject child, float fraction)
+        {
+            RightEdges[child] = fraction;
+            return this;
+        }
+    }
     public enum PanelDirection { Horizontal, Vertical }
     public abstract class PComponent
     {
@@ -64,7 +85,16 @@ namespace PeterHan.PLib.UI
         public System.Action<GameObject> OnClick { get; set; }
         public Sprite Sprite { get; set; }
         public Vector2 SpriteSize { get; set; }
-        public PButton SetKleiBlueStyle() => this;
+        public Color SpriteTint { get; set; }
+        public ColorStyleSetting Color { get; set; }
+        public TextStyleSetting TextStyle { get; set; }
+        public TextAnchor TextAlignment { get; set; }
+        public PButton SetKleiBlueStyle()
+        {
+            Color = PUITuning.Colors.ButtonBlueStyle;
+            TextStyle = PUITuning.Fonts.UILightStyle;
+            return this;
+        }
         public PButton AddOnRealize(System.Action<GameObject> callback)
         {
             Realized += callback;
@@ -73,14 +103,33 @@ namespace PeterHan.PLib.UI
         public override GameObject Build()
         {
             var go = new GameObject(Name);
+            RelativeLayoutGroup layout = go.AddComponent<RelativeLayoutGroup>();
             KButton button = go.AddComponent<KButton>();
             button.onClick = () => OnClick?.Invoke(go);
-            var label = new GameObject("Text");
-            label.transform.SetParent(go.transform, false);
-            label.AddComponent<TMPro.TMP_Text>().text = Text;
+            GameObject contents = go;
+            if (Sprite != null)
+            {
+                contents = new GameObject("AlignmentWrapper");
+                contents.transform.SetParent(go.transform, false);
+                contents.AddComponent<RelativeLayoutGroup>();
+            }
+            GameObject label = null;
+            if (Text != null)
+            {
+                label = new GameObject("Text");
+                label.transform.SetParent(contents.transform, false);
+                label.AddComponent<TMPro.TMP_Text>().text = Text;
+                label.GetComponent<TMPro.TMP_Text>().color = TextStyle?.textColor ?? default;
+            }
             var icon = new GameObject("Icon");
-            icon.transform.SetParent(go.transform, false);
+            icon.transform.SetParent(contents.transform, false);
             button.fgImage = icon.AddComponent<Image>();
+            button.fgImage.sprite = Sprite;
+            button.fgImage.color = SpriteTint;
+            Image background = go.AddComponent<Image>();
+            background.color = Color?.inactiveColor ?? default;
+            GameObject target = contents == go ? label ?? icon : contents;
+            layout.SetLeftEdge(target, 0.5f).SetRightEdge(target, 0.5f);
             go.AddComponent<ToolTip>().Text = ToolTip;
             return Realize(go);
         }
@@ -88,7 +137,7 @@ namespace PeterHan.PLib.UI
     public sealed class PLabel(string name) : PComponent(name)
     {
         public string Text { get; set; }
-        public object TextStyle { get; set; }
+        public TextStyleSetting TextStyle { get; set; }
         public PLabel AddOnRealize(System.Action<GameObject> callback)
         {
             Realized += callback;
@@ -165,8 +214,35 @@ namespace PeterHan.PLib.UI
     }
     public static class PUITuning
     {
-        public static class Fonts { public static object TextDarkStyle = new(); }
-        public static class Images { public static Sprite Arrow = new(); }
-        public static class Colors { public static Color SelectionBackground = Color.clear; }
+        public static class Fonts
+        {
+            public static TextStyleSetting TextDarkStyle = new() { textColor = Color.black };
+            public static TextStyleSetting UILightStyle = new() { textColor = Color.white };
+        }
+        public static class Images
+        {
+            public static Sprite Arrow = new();
+            public static Sprite Close = new();
+        }
+        public static class Colors
+        {
+            public static Color SelectionBackground = Color.clear;
+            public static ColorStyleSetting ButtonBlueStyle = new() { inactiveColor = new Color(0.24f, 0.26f, 0.34f, 1) };
+        }
     }
+    public static class PUIUtils
+    {
+        public static TextStyleSetting DeriveStyle(this TextStyleSetting root, int size = 0, Color? newColor = null) =>
+            new() { textColor = newColor ?? root.textColor, fontSize = size };
+    }
+}
+
+public class ColorStyleSetting : ScriptableObject
+{
+    public Color activeColor, inactiveColor, disabledColor, disabledActiveColor, hoverColor, disabledhoverColor;
+}
+public class TextStyleSetting : ScriptableObject
+{
+    public int fontSize;
+    public Color textColor;
 }

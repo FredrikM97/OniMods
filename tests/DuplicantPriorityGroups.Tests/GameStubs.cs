@@ -22,6 +22,13 @@ public class KMonoBehaviour : UnityEngine.MonoBehaviour
 public class SaveGame : KMonoBehaviour
 {
     public static SaveGame Instance;
+    internal int ComponentLookups;
+
+    public new T GetComponent<T>() where T : class
+    {
+        ComponentLookups++;
+        return base.GetComponent<T>();
+    }
 }
 public interface IAssignableIdentity
 {
@@ -92,14 +99,17 @@ public sealed class TableRow : UnityEngine.MonoBehaviour
     public enum RowType { Header, Default, Minion, StoredMinon, WorldDivider }
     public RowType rowType;
     public IAssignableIdentity Identity;
+    public KButton selectMinionButton;
     public IAssignableIdentity GetIdentity() => Identity;
 }
 public class TableScreen : UnityEngine.MonoBehaviour
 {
+    public UnityEngine.GameObject prefab_row_empty = new("RowPrefab");
     public readonly Dictionary<int, UnityEngine.GameObject> worldDividers = new();
     public readonly List<TableRow> rows = new();
     public readonly List<TableRow> all_sortable_rows = new();
     public UnityEngine.Transform header_content_transform;
+    public KButton CloseButton;
     public UnityEngine.Transform scroll_content_transform;
 }
 public sealed class JobsTableScreen : TableScreen
@@ -107,9 +117,16 @@ public sealed class JobsTableScreen : TableScreen
     public struct PriorityInfo
     {
         public string name;
+        public int priority;
+        public UnityEngine.Sprite sprite;
     }
     public static readonly List<PriorityInfo> priorityInfo =
-        Enumerable.Range(0, 6).Select(priority => new PriorityInfo { name = priority.ToString() }).ToList();
+        Enumerable.Range(0, 6).Select(priority => new PriorityInfo
+        {
+            name = priority.ToString(),
+            priority = priority,
+            sprite = new UnityEngine.Sprite()
+        }).ToList();
     public bool Visible = true;
     public bool IsScreenActive() => Visible;
 }
@@ -125,17 +142,91 @@ public class TableColumn
     public virtual UnityEngine.GameObject GetDefaultWidget(UnityEngine.GameObject parent) => null;
     public virtual UnityEngine.GameObject GetMinionWidget(UnityEngine.GameObject parent) => null;
 }
-public sealed class PrioritizationGroupTableColumn : TableColumn { }
+public sealed class PrioritizationGroupTableColumn : TableColumn
+{
+    public object userData;
+    public override UnityEngine.GameObject GetDefaultWidget(UnityEngine.GameObject parent)
+    {
+        var go = new UnityEngine.GameObject("Priority");
+        go.transform.SetParent(parent.transform, false);
+        go.AddComponent<OptionSelector>();
+        go.AddComponent<ToolTip>();
+        go.AddComponent<TMPro.TMP_Text>();
+        return go;
+    }
+}
+public sealed class PrioritizeRowTableColumn : TableColumn
+{
+    private readonly Action<object, int> change;
+    private readonly Func<object, int, string> hover;
+    public PrioritizeRowTableColumn(object data, Action<object, int> change, Func<object, int, string> hover)
+    {
+        this.change = change;
+        this.hover = hover;
+    }
+    public override UnityEngine.GameObject GetDefaultWidget(UnityEngine.GameObject parent)
+    {
+        var go = new UnityEngine.GameObject("RowControls");
+        go.transform.SetParent(parent.transform, false);
+        foreach (int delta in new[] { -1, 1 })
+        {
+            var button = new UnityEngine.GameObject(delta > 0 ? "UpButton" : "DownButton");
+            button.transform.SetParent(go.transform, false);
+            button.AddComponent<KButton>().onClick = () => change(go, delta);
+            button.AddComponent<ToolTip>().OnToolTip = () => hover(go, delta);
+        }
+        return go;
+    }
+}
+public sealed class OptionSelector : UnityEngine.Component
+{
+    public sealed class DisplayOptionInfo
+    {
+        public IList<UnityEngine.Sprite> fgOptions;
+        public int fgIndex;
+        public UnityEngine.Color32 fillColour;
+    }
+    public System.Action<object, int> OnChangePriority;
+    public DisplayOptionInfo Display;
+    public void ConfigureItem(bool disabled, DisplayOptionInfo info) => Display = info;
+}
+public sealed class GlobalAssets
+{
+    public static readonly GlobalAssets Instance = new();
+    public readonly ColorSet colorSet = new();
+    public sealed class ColorSet
+    {
+        public UnityEngine.Color32 PrioritiesNeutralColor;
+    }
+}
+public static class Util
+{
+    public static UnityEngine.GameObject KInstantiateUI(UnityEngine.GameObject prefab,
+        UnityEngine.GameObject parent, bool force_active)
+    {
+        var go = new UnityEngine.GameObject(prefab.name);
+        go.AddComponent<UnityEngine.UI.HorizontalLayoutGroup>();
+        var select = new UnityEngine.GameObject("SelectMinion");
+        select.transform.SetParent(go.transform, false);
+        select.AddComponent<UnityEngine.UI.LayoutElement>().ignoreLayout = true;
+        go.AddComponent<TableRow>().selectMinionButton = select.AddComponent<KButton>();
+        go.transform.SetParent(parent.transform, false);
+        return go;
+    }
+}
 public sealed class ToolTip : UnityEngine.Component
 {
     public string Text;
+    public System.Func<string> OnToolTip;
     public void SetSimpleTooltip(string text) => Text = text;
 }
 public sealed class KButton : UnityEngine.Component
 {
     public UnityEngine.UI.Image fgImage;
     public System.Action onClick;
+    public System.Action onDoubleClick;
     public void Click() => onClick?.Invoke();
+    public void DoubleClick() => onDoubleClick?.Invoke();
 }
 public sealed class KScreen : UnityEngine.Component
 {

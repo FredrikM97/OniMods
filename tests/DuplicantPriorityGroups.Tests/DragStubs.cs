@@ -38,6 +38,12 @@ namespace UnityEngine
     }
 
     public class MonoBehaviour : Component { }
+    public enum HideFlags { None, DontUnloadUnusedAsset = 32 }
+    public class ScriptableObject : Object
+    {
+        public HideFlags hideFlags;
+        public static T CreateInstance<T>() where T : ScriptableObject, new() => new();
+    }
     public class Camera : Component { }
     public sealed class Sprite { }
     public sealed class Canvas : Component
@@ -48,7 +54,7 @@ namespace UnityEngine
     public sealed class GameObject
     {
         private readonly List<Component> components = new();
-        public readonly string name;
+        public string name;
         public readonly RectTransform transform;
         public bool activeSelf = true;
         public bool activeInHierarchy => activeSelf && (transform.parent == null || transform.parent.gameObject.activeInHierarchy);
@@ -113,10 +119,26 @@ namespace UnityEngine
         {
             parent.Children.Remove(this);
             parent.Children.Add(this);
+            SiblingMoves++;
+        }
+        internal int SiblingMoves;
+        public int childCount => Children.Count;
+        public Transform GetChild(int index) => Children[index];
+        public void SetSiblingIndex(int index)
+        {
+            parent.Children.Remove(this);
+            parent.Children.Insert(index, this);
         }
         public int GetSiblingIndex() => parent.Children.IndexOf(this);
-        public Transform Find(string name) => Children.Find(child => child.gameObject.name == name);
+        public Transform Find(string name)
+        {
+            int separator = name.IndexOf('/');
+            return separator < 0
+                ? Children.Find(child => child.gameObject.name == name)
+                : Find(name.Substring(0, separator))?.Find(name.Substring(separator + 1));
+        }
         public Vector3 localScale = Vector3.one;
+        public Vector3 localEulerAngles;
         public virtual Vector3 localPosition { get; set; }
         public Vector3 position
         {
@@ -209,6 +231,7 @@ namespace UnityEngine
     {
         public float x = x, y = y, z = z;
         public static Vector3 one => new(1, 1, 1);
+        public static Vector3 zero => new(0, 0, 0);
         public static Vector3 operator +(Vector3 a, Vector3 b) => new(a.x + b.x, a.y + b.y, a.z + b.z);
         public static Vector3 operator -(Vector3 a, Vector3 b) => new(a.x - b.x, a.y - b.y, a.z - b.z);
     }
@@ -227,6 +250,7 @@ namespace UnityEngine
         public float r = r, g = g, b = b, a = a;
         public static Color clear => new(0, 0, 0, 0);
         public static Color white => new(1, 1, 1, 1);
+        public static Color black => new(0, 0, 0, 1);
     }
 
     public readonly struct Color32(byte r, byte g, byte b, byte a)
@@ -296,13 +320,17 @@ namespace UnityEngine.UI
         public bool raycastTarget;
         public Color color;
     }
-    public sealed class Image : Graphic { public Sprite sprite; }
+    public sealed class Image : Graphic { public Sprite sprite; public bool preserveAspect; }
     public sealed class LayoutElement : Component
     {
         public bool ignoreLayout;
         public float minWidth = -1, preferredWidth = -1, flexibleWidth = -1;
-        public float minHeight = -1, preferredHeight = -1;
+        public float minHeight = -1, preferredHeight = -1, flexibleHeight = -1;
         public int layoutPriority;
+    }
+    public sealed class HorizontalLayoutGroup : Component
+    {
+        public float spacing;
     }
     public sealed class ScrollRect : Component
     {
@@ -317,6 +345,13 @@ namespace UnityEngine.UI
     {
         public enum FitMode { Unconstrained, MinSize, PreferredSize }
         public FitMode horizontalFit, verticalFit;
+    }
+    public static class LayoutUtility
+    {
+        public static float GetMinWidth(RectTransform rect) =>
+            Math.Max(0, rect.GetComponent<LayoutElement>()?.minWidth ?? 0);
+        public static float GetPreferredWidth(RectTransform rect) =>
+            Math.Max(GetMinWidth(rect), rect.GetComponent<LayoutElement>()?.preferredWidth ?? 0);
     }
     public static class LayoutRebuilder
     {

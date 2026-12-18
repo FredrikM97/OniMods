@@ -12,6 +12,10 @@ internal sealed class PriorityScreenScenario : IDisposable
     internal readonly JobsTableScreen Screen;
     internal readonly PriorityGroupsScreen Owner;
     internal readonly Dictionary<string, TableColumn> Columns = new();
+    // Placeholder widths for game-owned widgets.
+    internal const float PortraitWidth = 48;
+    internal const float NamesWidth = 128;
+    internal const float PriorityWidth = 63;
     internal readonly PriorityGroup Builders;
     internal readonly TableRow DefaultRow;
     internal readonly RectTransform CanvasRect;
@@ -43,6 +47,14 @@ internal sealed class PriorityScreenScenario : IDisposable
         var screen = new GameObject("Priorities");
         screen.transform.SetParent(canvas.transform, false);
         Screen = screen.AddComponent<JobsTableScreen>();
+        var titleBar = new GameObject("TitleBar");
+        titleBar.transform.SetParent(screen.transform, false);
+        titleBar.transform.sizeDelta = new Vector2(600, 40);
+        var close = new GameObject("CloseButton");
+        close.transform.SetParent(titleBar.transform, false);
+        close.transform.sizeDelta = new Vector2(30, 30);
+        close.transform.localPosition = new Vector3(280, 0, 0);
+        Screen.CloseButton = close.AddComponent<KButton>();
         var header = new GameObject("Header");
         header.transform.SetParent(screen.transform, false);
         Screen.header_content_transform = header.transform;
@@ -55,9 +67,13 @@ internal sealed class PriorityScreenScenario : IDisposable
         contents.transform.SetParent(list.transform, false);
         Scroll.content = contents.transform;
         Screen.scroll_content_transform = contents.transform;
+        Columns.Add("Portrait", new TableColumn());
         Columns.Add("Names", new TableColumn((identity, widget) => NameLoads++));
         AddPriorityColumn(Build);
         AddPriorityColumn(Clean);
+        Columns.Add("prioritize_row", new PrioritizeRowTableColumn(null,
+            (_, _) => throw new InvalidOperationException("Group controls called the vanilla handler."),
+            (_, _) => ""));
         Owner = screen.AddComponent<PriorityGroupsScreen>();
         Owner.Initialize(Screen, Columns);
         DefaultRow = AddRow(null);
@@ -65,7 +81,7 @@ internal sealed class PriorityScreenScenario : IDisposable
 
     private void AddPriorityColumn(ChoreGroup chore)
     {
-        var column = new PrioritizationGroupTableColumn();
+        var column = new PrioritizationGroupTableColumn { userData = chore };
         column.on_load_action = (identity, widget) =>
         {
             PriorityLoads++;
@@ -98,6 +114,7 @@ internal sealed class PriorityScreenScenario : IDisposable
     private TableRow AddRow(MinionIdentity minion)
     {
         var go = new GameObject(minion?.Name ?? "NewDuplicants");
+        go.AddComponent<HorizontalLayoutGroup>().spacing = 2;
         go.transform.SetParent(Screen.scroll_content_transform, false);
         TableRow row = go.AddComponent<TableRow>();
         row.Identity = minion;
@@ -115,6 +132,13 @@ internal sealed class PriorityScreenScenario : IDisposable
             {
                 widget = new GameObject(entry.Key);
                 widget.AddComponent<TMP_Text>();
+                LayoutElement size = widget.AddComponent<LayoutElement>();
+                size.minWidth = size.preferredWidth = entry.Key switch
+                {
+                    "Portrait" => PortraitWidth,
+                    "Names" => NamesWidth,
+                    _ => PriorityWidth
+                };
                 widget.transform.SetParent(go.transform, false);
             }
             column.widgets_by_row.Add(row, widget);
@@ -123,8 +147,10 @@ internal sealed class PriorityScreenScenario : IDisposable
         return row;
     }
 
-    internal GameObject GroupButton(TableRow row) =>
+    internal GameObject GroupCell(TableRow row) =>
         Columns["DuplicantPriorityGroups"].widgets_by_row[row];
+
+    internal GameObject GroupButton(TableRow row) => Find(GroupCell(row), "AssignGroup");
 
     internal GameObject Header(string groupId) =>
         Screen.scroll_content_transform.Find("PriorityGroup_" + groupId).gameObject;

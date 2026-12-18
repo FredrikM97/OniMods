@@ -72,7 +72,7 @@ public sealed class PriorityGroupDragTests : IDisposable
         JobsTableScreen screen = screenObject.AddComponent<JobsTableScreen>();
         PriorityGroupsScreen owner = screenObject.AddComponent<PriorityGroupsScreen>();
         source.Initialize(owner);
-        source.transform.parent.SetParent(screen.transform, false);
+        source.GetComponentInParent<TableRow>().transform.SetParent(screen.transform, false);
         source.OnBeginDrag(pointer);
         PriorityGroupDropTarget target = Target(owner);
         target.OnPointerEnter(pointer);
@@ -106,7 +106,7 @@ public sealed class PriorityGroupDragTests : IDisposable
         target.OnDrop(pointer);
 
         Assert.Equal("Builders", scenario.Data.State.GroupFor(1));
-        Assert.Equal(4, scenario.PriorityLoads);
+        Assert.Equal(2, scenario.PriorityLoads);
     }
 
     [Fact]
@@ -211,22 +211,41 @@ public sealed class PriorityGroupDragTests : IDisposable
         scroll.content.rect = new Rect(0, 0, 100, 200);
         pointer.position = new Vector2(50, 95);
         source.OnBeginDrag(pointer);
-        Lifecycle(source, "Update");
+        Assert.Same(source, scenario.Owner.ActiveDrag);
+        source.Scroll();
         Assert.Equal(0.7f, scroll.verticalNormalizedPosition);
         scroll.verticalNormalizedPosition = 0.99f;
-        Lifecycle(source, "Update");
+        source.Scroll();
         Assert.Equal(1, scroll.verticalNormalizedPosition);
         pointer.position = new Vector2(50, 5);
         source.OnDrag(pointer);
-        Lifecycle(source, "Update");
+        source.Scroll();
         Assert.Equal(0.8f, scroll.verticalNormalizedPosition);
         scroll.content.rect = scroll.viewport.rect;
-        Lifecycle(source, "Update");
+        source.Scroll();
         Assert.Equal(0.8f, scroll.verticalNormalizedPosition);
         source.OnEndDrag(pointer);
+        Assert.Null(scenario.Owner.ActiveDrag);
         scroll.content.rect = new Rect(0, 0, 100, 200);
-        Lifecycle(source, "Update");
+        source.Scroll();
         Assert.Equal(0.8f, scroll.verticalNormalizedPosition);
+    }
+
+    [Fact]
+    public void ScreenUpdateScrollsOnlyTheActiveDrag()
+    {
+        var (source, owner, pointer, _) = Source();
+        ScrollRect scroll = source.GetComponentInParent<ScrollRect>();
+        scroll.content.rect = new Rect(0, 0, 100, 200);
+        pointer.position = new Vector2(50, 95);
+        float before = scroll.verticalNormalizedPosition;
+        Lifecycle(owner, "Update");
+        Assert.Equal(before, scroll.verticalNormalizedPosition);
+
+        source.OnBeginDrag(pointer);
+        Lifecycle(owner, "Update");
+
+        Assert.True(scroll.verticalNormalizedPosition > before);
     }
 
     private (PriorityGroupDragSource, PriorityGroupsScreen, PointerEventData, MinionAssignablesProxy) Source()

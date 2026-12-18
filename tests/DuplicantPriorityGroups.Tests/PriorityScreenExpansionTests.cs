@@ -37,12 +37,14 @@ public sealed class PriorityScreenExpansionTests : IDisposable
         LayoutElement layout = scroll.gameObject.AddComponent<LayoutElement>();
         layout.minHeight = 123;
         layout.preferredHeight = 456;
+        layout.flexibleHeight = 2;
         ContentSizeFitter fitter = window.gameObject.AddComponent<ContentSizeFitter>();
         fitter.horizontalFit = ContentSizeFitter.FitMode.MinSize;
         fitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
         Vector2 originalSize = window.sizeDelta;
         Vector2 originalPosition = window.anchoredPosition;
         Vector2 originalScrollSize = scroll.sizeDelta;
+        Vector3 originalScale = window.localScale;
         var expansion = new PriorityScreenExpansion(scenario.Screen);
 
         for (int cycle = 0; cycle < 2; cycle++)
@@ -54,11 +56,14 @@ public sealed class PriorityScreenExpansionTests : IDisposable
             Vector3 topRight = window.TransformPoint(new Vector3(window.rect.xMax, window.rect.yMax, 0));
             Vector3 expectedBottom = canvas.TransformPoint(new Vector3(canvas.rect.xMin + 40, canvas.rect.yMin + 80, 0));
             Vector3 expectedTop = canvas.TransformPoint(new Vector3(canvas.rect.xMax - 40, canvas.rect.yMax - 80, 0));
-            Assert.Equal(expectedBottom.x, bottomLeft.x, 3);
+            Assert.True(bottomLeft.x >= expectedBottom.x - 0.001f);
             Assert.Equal(expectedBottom.y, bottomLeft.y, 3);
-            Assert.Equal(expectedTop.x, topRight.x, 3);
+            Assert.True(topRight.x <= expectedTop.x + 0.001f);
             Assert.Equal(expectedTop.y, topRight.y, 3);
             Assert.Equal(window.rect.height - 150, scroll.rect.height, 3);
+            Assert.Equal(1100, window.rect.width, 3);
+            Assert.Equal(0, layout.minHeight);
+            Assert.Equal(1, layout.flexibleHeight);
             Assert.Equal(ContentSizeFitter.FitMode.Unconstrained, fitter.horizontalFit);
             Assert.Equal(ContentSizeFitter.FitMode.Unconstrained, fitter.verticalFit);
 
@@ -68,24 +73,63 @@ public sealed class PriorityScreenExpansionTests : IDisposable
             Assert.Equal(originalSize, window.sizeDelta);
             Assert.Equal(originalPosition, window.anchoredPosition);
             Assert.Equal(originalScrollSize, scroll.sizeDelta);
+            Assert.Equal(originalScale, window.localScale);
             Assert.Equal(1100, window.rect.width, 3);
             Assert.Equal(700, window.rect.height, 3);
             Assert.Equal(123, layout.minHeight);
             Assert.Equal(456, layout.preferredHeight);
+            Assert.Equal(2, layout.flexibleHeight);
             Assert.Equal(ContentSizeFitter.FitMode.MinSize, fitter.horizontalFit);
             Assert.Equal(ContentSizeFitter.FitMode.PreferredSize, fitter.verticalFit);
         }
     }
 
     [Fact]
-    public void ToolbarButtonTogglesExpansionAndRestoresItsLabel()
+    public void ToolbarSitsInTitleBarLeftOfCloseButtonAndTogglesExpansion()
     {
         GameObject button = PriorityScreenScenario.Find(scenario.Screen.gameObject, "ExpandPriorities");
+        var toolbar = (RectTransform)button.transform.parent;
+        Assert.Same(scenario.Screen.CloseButton.transform.parent, toolbar.parent);
+        Assert.True(toolbar.GetComponent<LayoutElement>().ignoreLayout);
+        Assert.Equal(1, toolbar.pivot.x);
+        Assert.Equal(259, toolbar.localPosition.x, 3);
+        Assert.Equal(0, toolbar.localPosition.y, 3);
+
+        scenario.Screen.CloseButton.transform.localPosition = new Vector3(200, 5, 0);
+        PriorityScreenScenario.Lifecycle(scenario.Owner, "Update");
+
+        Assert.Equal(179, toolbar.localPosition.x, 3);
+        Assert.Equal(5, toolbar.localPosition.y, 3);
         button.GetComponent<KButton>().Click();
         Assert.Equal("Restore Size", button.GetComponentInChildren<TMPro.TMP_Text>().text);
 
         button.GetComponent<KButton>().Click();
 
         Assert.Equal("Expand", button.GetComponentInChildren<TMPro.TMP_Text>().text);
+    }
+
+    [Fact]
+    public void ExpansionKeepsMinimumTableWidthRatherThanClippingColumns()
+    {
+        RectTransform window = scenario.Screen.gameObject.transform;
+        window.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, 900);
+        window.gameObject.AddComponent<LayoutElement>().minWidth = 2000;
+        var expansion = new PriorityScreenExpansion(scenario.Screen);
+
+        expansion.Toggle();
+
+        Assert.Equal(2000, window.rect.width);
+        Assert.True(window.localScale.x < 1);
+        Vector3 left = scenario.CanvasRect.InverseTransformPoint(
+            window.TransformPoint(new Vector3(window.rect.xMin, 0, 0)));
+        Vector3 right = scenario.CanvasRect.InverseTransformPoint(
+            window.TransformPoint(new Vector3(window.rect.xMax, 0, 0)));
+        Assert.Equal(40, left.x, 3);
+        Assert.Equal(1880, right.x, 3);
+
+        expansion.Toggle();
+
+        Assert.Equal(900, window.rect.width);
+        Assert.Equal(Vector3.one, window.localScale);
     }
 }
