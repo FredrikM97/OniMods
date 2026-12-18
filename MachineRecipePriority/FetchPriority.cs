@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using HarmonyLib;
 using UnityEngine;
@@ -54,7 +55,7 @@ namespace MachineRecipePriority
                 priority.FetchTarget = target;
             }
 
-            var available = new Dictionary<Tag, float>();
+            var available = DictionaryPool<Tag, float, ComplexFabricator>.Allocate();
             var missingMass = DictionaryPool<Tag, float, ComplexFabricator>.Allocate();
             var missingUnits = DictionaryPool<Tag, float, ComplexFabricator>.Allocate();
             if (target >= 0)
@@ -63,10 +64,10 @@ namespace MachineRecipePriority
                 foreach (ComplexRecipe.RecipeElement ingredient in ___recipe_list[target].ingredients)
                 {
                     Tag material = ingredient.material;
-                    if (!available.ContainsKey(material))
-                        available[material] = __instance.inStorage.GetAmountAvailable(material);
+                    if (!available.TryGetValue(material, out float stored))
+                        stored = __instance.inStorage.GetAmountAvailable(material);
                     float required = ingredient.amount * count;
-                    float missing = required - available[material];
+                    float missing = required - stored;
                     if (missing > 0f)
                     {
                         missingUnits.TryGetValue(material, out float units);
@@ -77,7 +78,7 @@ namespace MachineRecipePriority
                     }
                     else
                     {
-                        available[material] -= required;
+                        available[material] = stored - required;
                     }
                 }
             }
@@ -87,6 +88,7 @@ namespace MachineRecipePriority
             if (missingMass.Count > 0)
                 UpdateFetches(__instance, missingMass);
             UpdateMaterialNeeds(__instance, missingUnits);
+            available.Recycle();
             missingMass.Recycle();
             missingUnits.Recycle();
             return false;
@@ -99,8 +101,12 @@ namespace MachineRecipePriority
     internal static class FetchTargetRefresh
     {
         private static void Prefix(ComplexFabricator __instance, ComplexRecipe[] ___recipe_list,
-            List<FetchList2> ___fetchListList)
+            List<FetchList2> ___fetchListList, bool ___queueDirty, Operational ___operational)
         {
+            // The game skips the queue when the machine is off, and a dirty queue already
+            // chooses a new fetch target in UpdateOpenOrders.
+            if (___queueDirty || ___operational == null || !___operational.IsOperational)
+                return;
             RecipePriority priority = __instance.GetComponent<RecipePriority>();
             if (priority == null || !priority.IsCustomized || FetchTargets.DeliveryInProgress(___fetchListList))
                 return;
@@ -113,9 +119,13 @@ namespace MachineRecipePriority
     {
         internal static int Choose(ComplexFabricator fabricator, RecipePriority priority, ComplexRecipe[] recipes)
         {
-            return priority.ChooseFetchTarget(recipes, recipe => fabricator.GetRecipePrefetchCount(recipe) > 0,
-                recipe => CanFetch(fabricator, recipe));
+            return priority.ChooseFetchTarget(recipes, fabricator, IsOpen, CanFetchDelegate);
         }
+
+        private static readonly Func<ComplexFabricator, ComplexRecipe, bool> IsOpen =
+            (fabricator, recipe) => fabricator.GetRecipePrefetchCount(recipe) > 0;
+
+        private static readonly Func<ComplexFabricator, ComplexRecipe, bool> CanFetchDelegate = CanFetch;
 
         // Keeps the current target while an item is being carried, since carried
         // items are not counted as available.

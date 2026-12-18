@@ -137,6 +137,56 @@ public sealed class CritterRequestsTests
         Assert.True(critter.IsMarkedForCapture);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SkipsReachabilityChecksForWrongSpeciesAndWorld(bool bagged)
+    {
+        DropOff(10, new CavityInfo(), stored: 7);
+        Capturable wrongSpecies = Critter(30, "Drecko");
+        Capturable wrongWorld = Critter(31);
+        Grid.WorldIdx[31] = 1;
+        if (bagged)
+        {
+            Bag(wrongSpecies);
+            Bag(wrongWorld);
+        }
+
+        Tick();
+
+        Assert.DoesNotContain(MinionGroupProber.Instance.Checked,
+            item => item.gameObject == wrongSpecies.gameObject || item.gameObject == wrongWorld.gameObject);
+
+        wrongSpecies.GetComponent<KPrefabID>().PrefabTag = "Hatch";
+        Grid.WorldIdx[31] = 0;
+        Tick();
+
+        Assert.Contains(MinionGroupProber.Instance.Checked,
+            item => item.gameObject == wrongSpecies.gameObject);
+        Assert.Contains(MinionGroupProber.Instance.Checked,
+            item => item.gameObject == wrongWorld.gameObject);
+    }
+
+    [Fact]
+    public void ReadsCritterRoomOncePerScanAndRefreshesItAfterMovement()
+    {
+        var destinationRoom = new CavityInfo();
+        DropOff(10, destinationRoom, stored: 0);
+        DropOff(20, new CavityInfo(), stored: 0);
+        Capturable critter = Critter(30);
+
+        Tick();
+
+        Assert.True(critter.IsMarkedForCapture);
+        Assert.Single(Game.Instance.roomProber.Queries, cell => cell == 30);
+
+        Game.Instance.roomProber.Rooms[30] = destinationRoom;
+        Tick();
+
+        Assert.False(critter.IsMarkedForCapture);
+        Assert.Equal(2, Game.Instance.roomProber.Queries.Count(cell => cell == 30));
+    }
+
     [Fact]
     public void CancelsOnlyAutomaticOrdersWhenTheRoomFills()
     {
@@ -166,6 +216,23 @@ public sealed class CritterRequestsTests
 
         Assert.True(critter.IsMarkedForCapture);
         Assert.Equal(9, critter.GetComponent<Prioritizable>().Priority.Value);
+    }
+
+    [Fact]
+    public void PrefersExistingCaptureOverANewOrderWithTheSameAlternatives()
+    {
+        DropOff(10, new CavityInfo(), stored: 7);
+        Capturable unmarked = Critter(30);
+        Capturable existing = Critter(31);
+        existing.MarkForCapture(true, new PrioritySetting { Value = 3 });
+        Capturable spare = Critter(32);
+
+        Tick();
+
+        Assert.False(unmarked.IsMarkedForCapture);
+        Assert.True(existing.IsMarkedForCapture);
+        Assert.Equal(3, existing.GetComponent<Prioritizable>().Priority.Value);
+        Assert.False(spare.IsMarkedForCapture);
     }
 
     [Theory]

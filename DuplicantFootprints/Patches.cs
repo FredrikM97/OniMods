@@ -42,9 +42,7 @@ namespace DuplicantFootprints
     {
         private static void Prefix(Navigator __instance)
         {
-            Sampler sampler = __instance.GetComponent<Sampler>();
-            if (sampler != null)
-                sampler.ReachedPathCell();
+            Sampler.ReachedPathCell(__instance);
         }
     }
 

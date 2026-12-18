@@ -16,7 +16,7 @@ internal static class DispenserFetchFilter
     internal static bool IsExcluded(Pickupable pickup, Storage destination)
     {
         NoMoreDispenserLoopsComponent dispenser;
-        if (pickup == null || !DropTileRegistry.TryGetDispenser(destination, out dispenser))
+        if (!DropTileRegistry.TryGetDispenser(destination, out dispenser) || pickup == null)
             return false;
         Storage source = pickup.storage;
         int cell = pickup.cachedCell;

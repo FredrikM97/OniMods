@@ -13,7 +13,7 @@ namespace LiquidMassGuard
         private const int Slices = 5;
 
         private float[] previousMass;
-        private SimHashes[] previousElement;
+        private ushort[] previousElement;
         private byte[] previousWorld;
         private readonly double[] sliceTime = new double[Slices];
         private double lastScanTime;
@@ -42,7 +42,8 @@ namespace LiquidMassGuard
 
         private void Scan(int slice)
         {
-            if (GameClock.Instance == null || Grid.Element == null || Grid.WorldIdx == null || Grid.CellCount <= 0)
+            if (GameClock.Instance == null || Grid.Element == null || Grid.WorldIdx == null || Grid.CellCount <= 0 ||
+                ElementLoader.elements == null)
                 return;
 
             double now = GameClock.Instance.GetTimeAsDouble();
@@ -55,27 +56,36 @@ namespace LiquidMassGuard
             double elapsed = now - sliceTime[slice];
             if (elapsed <= 0)
                 return;
+            // Compare mass deltas against a per-slice threshold instead of dividing for every cell.
+            double changeThreshold = ChangeLimit * elapsed;
 
             int start = (int)((long)Grid.CellCount * slice / Slices);
             int end = (int)((long)Grid.CellCount * (slice + 1) / Slices);
+            List<Element> elements = ElementLoader.elements;
             requestedCells.Clear();
             for (int cell = start; cell < end; cell++)
             {
-                Element element = Grid.Element[cell];
+                // The element index is a direct read; the element itself is only needed for heavy cells.
+                ushort id = Grid.ElementIdx[cell];
                 float mass = Grid.Mass[cell];
-                SimHashes id = element == null ? SimHashes.Vacuum : element.id;
                 byte world = Grid.WorldIdx[cell];
                 bool same = id == previousElement[cell] && world == previousWorld[cell];
                 if (!same && pendingRemovals.Count > 0)
                     pendingRemovals.Remove(cell);
-                if (same && mass >= MassLimit && element != null && element.IsLiquid &&
-                    Math.Abs((double)mass - previousMass[cell]) / elapsed >= ChangeLimit &&
-                    (!pendingRemovals.TryGetValue(cell, out double requestedAt) || now - requestedAt >= RetryDelay))
+                if (mass >= MassLimit)
                 {
-                    RequestRemoval(cell, id, mass, world);
-                    pendingRemovals[cell] = now;
+                    Element element = elements[id];
+                    if (same && element.IsLiquid &&
+                        Math.Abs((double)mass - previousMass[cell]) >= changeThreshold &&
+                        (!pendingRemovals.TryGetValue(cell, out double requestedAt) || now - requestedAt >= RetryDelay))
+                    {
+                        RequestRemoval(cell, element.id, mass, world);
+                        pendingRemovals[cell] = now;
+                    }
+                    else if (pendingRemovals.Count > 0 && !element.IsLiquid)
+                        pendingRemovals.Remove(cell);
                 }
-                else if (pendingRemovals.Count > 0 && (element == null || !element.IsLiquid || mass < MassLimit))
+                else if (pendingRemovals.Count > 0)
                     pendingRemovals.Remove(cell);
 
                 previousMass[cell] = mass;
@@ -90,15 +100,14 @@ namespace LiquidMassGuard
             if (previousMass == null || previousMass.Length != Grid.CellCount)
             {
                 previousMass = new float[Grid.CellCount];
-                previousElement = new SimHashes[Grid.CellCount];
+                previousElement = new ushort[Grid.CellCount];
                 previousWorld = new byte[Grid.CellCount];
             }
             pendingRemovals.Clear();
             for (int cell = 0; cell < Grid.CellCount; cell++)
             {
-                Element element = Grid.Element[cell];
                 previousMass[cell] = Grid.Mass[cell];
-                previousElement[cell] = element == null ? SimHashes.Vacuum : element.id;
+                previousElement[cell] = Grid.ElementIdx[cell];
                 previousWorld[cell] = Grid.WorldIdx[cell];
             }
             for (int slice = 0; slice < Slices; slice++)

@@ -228,7 +228,12 @@ public sealed class CavityInfo { }
 public sealed class RoomProber
 {
     public Dictionary<int, CavityInfo> Rooms = new();
-    public CavityInfo GetCavityForCell(int cell) => Rooms.GetValueOrDefault(cell);
+    public readonly List<int> Queries = new();
+    public CavityInfo GetCavityForCell(int cell)
+    {
+        Queries.Add(cell);
+        return Rooms.GetValueOrDefault(cell);
+    }
 }
 
 public sealed class Game

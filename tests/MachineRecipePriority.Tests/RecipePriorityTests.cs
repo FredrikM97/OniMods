@@ -97,8 +97,9 @@ public sealed class RecipePriorityTests
         var openIds = new HashSet<string>(open.Split(',', StringSplitOptions.RemoveEmptyEntries));
         var fetchableIds = new HashSet<string>(fetchable.Split(',', StringSplitOptions.RemoveEmptyEntries));
 
-        int target = priority.ChooseFetchTarget(fabricator.Recipes, recipe => openIds.Contains(recipe.id),
-            recipe => fetchableIds.Contains(recipe.id));
+        int target = priority.ChooseFetchTarget(fabricator.Recipes, (openIds, fetchableIds),
+            (ids, recipe) => ids.openIds.Contains(recipe.id),
+            (ids, recipe) => ids.fetchableIds.Contains(recipe.id));
 
         Assert.Equal(expected, target < 0 ? "" : fabricator.Recipes[target].id);
     }

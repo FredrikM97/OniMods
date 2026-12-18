@@ -90,6 +90,38 @@ public sealed class SamplerTests
         }
     }
 
+    [Fact]
+    public void PathStepsRecordOnlyForSpawnedDuplicantNavigators()
+    {
+        var history = new FootprintsHistory();
+        history.TestSpawn();
+        var navigator = new Navigator();
+        var sampler = new Sampler();
+        sampler.gameObject.SetComponent(new KPrefabID { InstanceID = 42 });
+        sampler.gameObject.SetComponent(navigator);
+        sampler.TestSpawn();
+        try
+        {
+            Grid.Cells[sampler.gameObject] = 10;
+            Sampler.ReachedPathCell(new Navigator());
+            Assert.Equal(0, history.Store.RecordCount);
+
+            Sampler.ReachedPathCell(navigator);
+            Assert.Equal(1, history.Store.GetSnapshot(42, 0).Cells[10].Crossings);
+
+            sampler.TestCleanUp();
+            Grid.Cells[sampler.gameObject] = 11;
+            Sampler.ReachedPathCell(navigator);
+            Assert.False(history.Store.GetSnapshot(42, 0).Cells.ContainsKey(11));
+        }
+        finally
+        {
+            Grid.Cells.Remove(sampler.gameObject);
+            sampler.TestCleanUp();
+            history.TestCleanUp();
+        }
+    }
+
     private static Sampler Spawn(int id)
     {
         var sampler = new Sampler();

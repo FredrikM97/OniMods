@@ -6,6 +6,8 @@ namespace DuplicantFootprints
     public sealed class Sampler : KMonoBehaviour, ISim1000ms
     {
         private static readonly Dictionary<int, Sampler> live = new Dictionary<int, Sampler>();
+        // Every moving critter advances paths, so avoid GetComponent on each step.
+        private static readonly Dictionary<Navigator, Sampler> byNavigator = new Dictionary<Navigator, Sampler>();
         private Navigator navigator;
         private KPrefabID prefabId;
         private int duplicantId = -1;
@@ -38,7 +40,15 @@ namespace DuplicantFootprints
                 return;
             }
             live[duplicantId] = this;
+            if (navigator != null)
+                byNavigator[navigator] = this;
             RosterRevision++;
+        }
+
+        internal static void ReachedPathCell(Navigator navigator)
+        {
+            if (byNavigator.Count != 0 && byNavigator.TryGetValue(navigator, out Sampler sampler))
+                sampler.ReachedPathCell();
         }
 
         private void OnRefreshUserMenu(object data)
@@ -75,6 +85,9 @@ namespace DuplicantFootprints
 
         protected override void OnCleanUp()
         {
+            if (navigator != null && byNavigator.TryGetValue(navigator, out Sampler byPath) &&
+                ReferenceEquals(byPath, this))
+                byNavigator.Remove(navigator);
             if (live.TryGetValue(duplicantId, out Sampler registered) &&
                 ReferenceEquals(registered, this))
             {
@@ -87,6 +100,7 @@ namespace DuplicantFootprints
         internal static void Reset()
         {
             live.Clear();
+            byNavigator.Clear();
             RosterRevision++;
         }
 

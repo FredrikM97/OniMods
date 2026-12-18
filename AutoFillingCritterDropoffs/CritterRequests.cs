@@ -13,16 +13,32 @@ namespace AutoFillingCritterDropoffs
             internal CavityInfo Room;
             internal HashSet<Tag> Tags;
             internal PrioritySetting Priority;
-            internal int Cell;
+            internal byte World;
             internal int Remaining;
         }
 
-        private sealed class Candidate
+        private struct Candidate
         {
             internal KPrefabID Prefab;
             internal Capturable Capture;
             internal bool ExcludeSourceRoom;
             internal bool Existing;
+            internal int World;
+            internal CavityInfo Room;
+            internal Tag Tag;
+
+            internal Candidate(KPrefabID prefab, Capturable capture, bool excludeSourceRoom, bool existing)
+            {
+                Prefab = prefab;
+                Capture = capture;
+                ExcludeSourceRoom = excludeSourceRoom;
+                Existing = existing;
+                int cell = Grid.PosToCell(prefab);
+                World = Grid.IsValidCell(cell) ? Grid.WorldIdx[cell] : -1;
+                Room = World >= 0 && excludeSourceRoom
+                    ? Game.Instance.roomProber.GetCavityForCell(cell) : null;
+                Tag = prefab.PrefabTag;
+            }
         }
 
         private static readonly AccessTools.FieldRef<CreatureDeliveryPoint, List<FetchOrder2>> Fetches =
@@ -106,8 +122,12 @@ namespace AutoFillingCritterDropoffs
             {
                 if (pickup != null && pickup.isSpawned && pickup.HasTag(GameTags.Creatures.Deliverable) &&
                     !pickup.HasTag(GameTags.Dead) && !pickup.HasTag(GameTags.MarkedForMove) &&
-                    !accountedFor.Contains(pickup.KPrefabID) && pickup.IsReachable())
-                    candidates.Add(new Candidate { Prefab = pickup.KPrefabID, Existing = true });
+                    !accountedFor.Contains(pickup.KPrefabID))
+                {
+                    var candidate = new Candidate(pickup.KPrefabID, null, false, true);
+                    if (HasDestination(candidate) && pickup.IsReachable())
+                        candidates.Add(candidate);
+                }
             }
             foreach (Capturable capturable in Components.Capturables.Items)
             {
@@ -115,44 +135,50 @@ namespace AutoFillingCritterDropoffs
                     continue;
                 bool manual = capturable.IsMarkedForCapture && !ownedCaptures.Contains(capturable);
                 KPrefabID prefab = capturable.GetComponent<KPrefabID>();
-                if (!manual && IsProtected(prefab))
+                var candidate = new Candidate(prefab, manual ? null : capturable, true,
+                    capturable.IsMarkedForCapture);
+                if ((!manual && IsProtected(candidate)) || !HasDestination(candidate) ||
+                    !MinionGroupProber.Get().IsReachable(capturable))
                     continue;
-                candidates.Add(new Candidate
-                {
-                    Prefab = prefab,
-                    Capture = manual ? null : capturable,
-                    ExcludeSourceRoom = true,
-                    Existing = capturable.IsMarkedForCapture
-                });
+                candidates.Add(candidate);
             }
 
             foreach (Destination destination in destinations)
             {
                 while (destination.Remaining > 0)
                 {
-                    Candidate best = null;
+                    Candidate best = default;
+                    bool found = false;
                     int bestAlternatives = int.MaxValue;
                     foreach (Candidate candidate in candidates)
                     {
                         if (accountedFor.Contains(candidate.Prefab) ||
-                            !CanDeliverTo(destination, candidate.Prefab, candidate.ExcludeSourceRoom))
+                            !CanDeliverTo(destination, candidate))
                             continue;
                         int alternatives = 0;
                         foreach (Destination other in destinations)
                         {
                             if (other != destination && other.Remaining > 0 &&
-                                CanDeliverTo(other, candidate.Prefab, candidate.ExcludeSourceRoom))
+                                CanDeliverTo(other, candidate))
+                            {
                                 alternatives++;
+                                if (alternatives > bestAlternatives)
+                                    break;
+                            }
                         }
                         if (alternatives < bestAlternatives ||
                             (alternatives == bestAlternatives && candidate.Existing &&
-                                (best == null || !best.Existing)))
+                                (!found || !best.Existing)))
                         {
                             best = candidate;
+                            found = true;
                             bestAlternatives = alternatives;
                         }
+                        // Zero alternatives and an existing order is the best possible match.
+                        if (bestAlternatives == 0 && best.Existing)
+                            break;
                     }
-                    if (best == null)
+                    if (!found)
                         break;
                     accountedFor.Add(best.Prefab);
                     ReserveRoom(destination, best.Prefab.PrefabTag);
@@ -188,7 +214,7 @@ namespace AutoFillingCritterDropoffs
                     Room = room,
                     Tags = point.GetComponent<TreeFilterable>().GetTags(),
                     Priority = point.GetComponent<Prioritizable>().GetMasterPriority(),
-                    Cell = cell,
+                    World = Grid.WorldIdx[cell],
                     Remaining = CreatureDeliveryPoint.States.ShouldBeOn(point.smi) &&
                         MinionGroupProber.Get().IsReachable(point.GetComponent<Storage>())
                         ? capacity.creatureLimit - capacity.storedCreatureCount : 0
@@ -275,13 +301,18 @@ namespace AutoFillingCritterDropoffs
                 ReserveRoom(destination, prefab.PrefabTag);
         }
 
-        private static bool CanDeliverTo(Destination destination, KPrefabID prefab, bool excludeSourceRoom)
+        private bool HasDestination(Candidate candidate)
         {
-            int cell = Grid.PosToCell(prefab);
-            return Grid.IsValidCell(cell) &&
-                (!excludeSourceRoom || destination.Room != Game.Instance.roomProber.GetCavityForCell(cell)) &&
-                Grid.WorldIdx[cell] == Grid.WorldIdx[destination.Cell] &&
-                destination.Tags.Contains(prefab.PrefabTag);
+            foreach (Destination destination in destinations)
+                if (destination.Remaining > 0 && CanDeliverTo(destination, candidate))
+                    return true;
+            return false;
+        }
+
+        private static bool CanDeliverTo(Destination destination, Candidate candidate)
+        {
+            return candidate.World == destination.World && destination.Tags.Contains(candidate.Tag) &&
+                (!candidate.ExcludeSourceRoom || destination.Room != candidate.Room);
         }
 
         private void ReserveRoom(Destination destination, Tag tag)
@@ -295,12 +326,11 @@ namespace AutoFillingCritterDropoffs
             }
         }
 
-        private bool IsProtected(KPrefabID prefab)
+        private bool IsProtected(Candidate candidate)
         {
-            CavityInfo room = Game.Instance.roomProber.GetCavityForCell(Grid.PosToCell(prefab));
             foreach (Destination destination in destinations)
             {
-                if (destination.Room == room && destination.Tags.Contains(prefab.PrefabTag))
+                if (destination.Room == candidate.Room && destination.Tags.Contains(candidate.Tag))
                     return true;
             }
             return false;
@@ -310,8 +340,7 @@ namespace AutoFillingCritterDropoffs
         {
             Movable movable = capturable.GetComponent<Movable>();
             return capturable.IsCapturable() && !capturable.HasTag(GameTags.Dead) &&
-                (movable == null || !movable.IsMarkedForMove) &&
-                MinionGroupProber.Get().IsReachable(capturable);
+                (movable == null || !movable.IsMarkedForMove);
         }
     }
 }

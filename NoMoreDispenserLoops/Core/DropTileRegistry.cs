@@ -108,13 +108,14 @@ public static class DropTileRegistry
 
     internal static bool IsDispenser(Storage storage)
     {
-        return storage != null && Dispensers.ContainsKey(storage.GetInstanceID());
+        return Dispensers.Count != 0 && storage != null && Dispensers.ContainsKey(storage.GetInstanceID());
     }
 
     internal static bool TryGetDispenser(Storage storage, out NoMoreDispenserLoopsComponent dispenser)
     {
         dispenser = null;
-        return storage != null && Dispensers.TryGetValue(storage.GetInstanceID(), out dispenser);
+        return Dispensers.Count != 0 && storage != null &&
+            Dispensers.TryGetValue(storage.GetInstanceID(), out dispenser);
     }
 
     internal static void AddCell(int cell, NoMoreDispenserLoopsComponent owner)

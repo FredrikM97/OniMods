@@ -16,6 +16,8 @@ namespace MachineRecipePriority
         // Recipe index whose ingredients are currently being fetched; not saved.
         internal int FetchTarget = -1;
 
+        private readonly List<long> openRecipes = new List<long>();
+
         protected override void OnPrefabInit()
         {
             base.OnPrefabInit();
@@ -50,26 +52,26 @@ namespace MachineRecipePriority
 
         // Picks the highest-ranked open recipe whose ingredients can be fetched,
         // or the highest-ranked open recipe when none can.
-        internal int ChooseFetchTarget(IList<ComplexRecipe> recipes, Func<ComplexRecipe, bool> isOpen,
-            Func<ComplexRecipe, bool> canFetch)
+        internal int ChooseFetchTarget<TState>(IList<ComplexRecipe> recipes, TState state,
+            Func<TState, ComplexRecipe, bool> isOpen, Func<TState, ComplexRecipe, bool> canFetch)
         {
-            var open = new List<int>();
+            // Rank in the high bits and recipe index in the low bits sorts by rank, then game order.
+            openRecipes.Clear();
             for (int i = 0; i < recipes.Count; i++)
             {
-                if (isOpen(recipes[i]))
-                    open.Add(i);
+                if (isOpen(state, recipes[i]))
+                    openRecipes.Add(((long)Rank(recipes[i].id) << 32) | (uint)i);
             }
-            open.Sort((a, b) =>
+            if (openRecipes.Count == 0)
+                return -1;
+            openRecipes.Sort();
+            foreach (long key in openRecipes)
             {
-                int comparison = Rank(recipes[a].id).CompareTo(Rank(recipes[b].id));
-                return comparison != 0 ? comparison : a.CompareTo(b);
-            });
-            foreach (int index in open)
-            {
-                if (canFetch(recipes[index]))
+                int index = (int)key;
+                if (canFetch(state, recipes[index]))
                     return index;
             }
-            return open.Count > 0 ? open[0] : -1;
+            return (int)openRecipes[0];
         }
 
         internal void Move(ComplexFabricator fabricator, string recipeId, int destinationIndex)

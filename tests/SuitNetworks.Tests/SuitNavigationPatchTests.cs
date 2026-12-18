@@ -421,6 +421,39 @@ namespace SuitNetworks
             }
         }
 
+        [Fact]
+        public void RouteStepsReuseTheRecordedPickupAndIgnoreItWithoutASuit()
+        {
+            SuitNetwork group = SuitNetworkManager.Instance.Create("Surface");
+            SuitNetworkNavigation.RecordPickup(42, "Atmo", group.Id);
+            var suited = new PathFinder.PotentialPath
+            {
+                cell = 101,
+                flags = PathFinder.PotentialPath.Flags.PerformSuitChecks |
+                    PathFinder.PotentialPath.Flags.HasAtmoSuit
+            };
+            var unsuited = new PathFinder.PotentialPath
+            {
+                cell = 101,
+                flags = PathFinder.PotentialPath.Flags.PerformSuitChecks
+            };
+
+            SuitNetworkNavigation.RouteSearch previous = SuitNetworkNavigation.BeginRouteSearch();
+            try
+            {
+                Assert.True(SuitNetworkNavigation.CheckRouteStep(42, suited, 100, NavType.Floor, out var first));
+                Assert.True(SuitNetworkNavigation.CheckRouteStep(42, suited, 100, NavType.Floor, out var second));
+                Assert.Same(first, second);
+                Assert.Equal(group.Id, Assert.Single(first).GroupId);
+                Assert.True(SuitNetworkNavigation.CheckRouteStep(42, unsuited, 100, NavType.Floor, out var none));
+                Assert.Null(none);
+            }
+            finally
+            {
+                SuitNetworkNavigation.EndRouteSearch(previous);
+            }
+        }
+
         [Theory]
         [InlineData(true, false)]
         [InlineData(false, true)]

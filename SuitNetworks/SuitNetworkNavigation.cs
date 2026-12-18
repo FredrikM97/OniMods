@@ -51,8 +51,9 @@ namespace SuitNetworks
             mainThreadId = Thread.CurrentThread.ManagedThreadId;
         }
 
-        private static readonly ConcurrentDictionary<int, (string SuitType, string GroupId)> pickups =
-            new ConcurrentDictionary<int, (string, string)>();
+        // One-item arrays are shared by route steps, so pathfinding does not allocate per step.
+        private static readonly ConcurrentDictionary<int, PickupChoice[]> pickups =
+            new ConcurrentDictionary<int, PickupChoice[]>();
         private static readonly ConcurrentDictionary<int,
             (string SuitType, string GroupId, bool Available, bool HasUsableSuit)[]> docks =
             new ConcurrentDictionary<int, (string, string, bool, bool)[]>();
@@ -110,16 +111,14 @@ namespace SuitNetworks
             if (routeSearch == null || !path.HasFlag(PathFinder.PotentialPath.Flags.PerformSuitChecks))
                 return true;
 
-            // ValidatePath candidates carry the source nav type, so only cell order identifies their state.
-            if (!routeSearch.States.TryGetValue((fromCell, routeSearch.Sequential ? default : fromNavType), out choices) &&
-                pickups.TryGetValue(duplicantId, out var pickup))
-                choices = new[] { new PickupChoice(pickup.SuitType, pickup.GroupId) };
-
             bool wearingSuit = path.HasAnyFlag(PathFinder.PotentialPath.Flags.HasAtmoSuit |
                 PathFinder.PotentialPath.Flags.HasJetPack | PathFinder.PotentialPath.Flags.HasLeadSuit |
                 PathFinder.PotentialPath.Flags.HasOxygenMask);
-            if (!wearingSuit)
-                choices = null;
+            // Pickup choices only matter while a suit is worn.
+            // ValidatePath candidates carry the source nav type, so only cell order identifies their state.
+            if (wearingSuit &&
+                !routeSearch.States.TryGetValue((fromCell, routeSearch.Sequential ? default : fromNavType), out choices))
+                pickups.TryGetValue(duplicantId, out choices);
             if (!Grid.TryGetSuitMarkerFlags(fromCell, out Grid.SuitMarker.Flags flags, out var pathFlags) ||
                 (flags & Grid.SuitMarker.Flags.Operational) == 0)
                 return true;
@@ -132,24 +131,33 @@ namespace SuitNetworks
                     if (choices == null)
                         return !(docks.TryGetValue(fromCell, out var known) && known.Length == 0) &&
                             ((path.flags & pathFlags) != 0 || !HasGroupedDock(fromCell));
-                    choices = Array.FindAll(choices, choice => CanWearThrough(choice, fromCell));
+                    choices = KeepWearableChoices(choices, fromCell);
                     return choices.Length != 0;
                 }
                 if (docks.TryGetValue(fromCell, out var attached))
                 {
                     var permissions = groups;
                     string suitType = SuitType(pathFlags);
-                    var allowed = new List<PickupChoice>();
+                    // Count first so the published array is the only allocation.
+                    int count = 0;
                     foreach (var dock in attached)
                     {
-                        if (dock.SuitType != suitType || !dock.HasUsableSuit ||
-                            (dock.GroupId != null && permissions.TryGetValue(dock.GroupId, out GroupAccess group) &&
-                                !group.IsAllowed(duplicantId)))
-                            continue;
-                        allowed.Add(new PickupChoice(suitType, dock.GroupId));
+                        if (CanPickUp(dock, suitType, permissions, duplicantId))
+                            count++;
                     }
-                    choices = allowed.ToArray();
-                    return choices.Length != 0;
+                    if (count == 0)
+                    {
+                        choices = Array.Empty<PickupChoice>();
+                        return false;
+                    }
+                    choices = new PickupChoice[count];
+                    count = 0;
+                    foreach (var dock in attached)
+                    {
+                        if (CanPickUp(dock, suitType, permissions, duplicantId))
+                            choices[count++] = new PickupChoice(suitType, dock.GroupId);
+                    }
+                    return true;
                 }
                 return true;
             }
@@ -174,6 +182,37 @@ namespace SuitNetworks
             return true;
         }
 
+        private static bool CanPickUp((string SuitType, string GroupId, bool Available, bool HasUsableSuit) dock,
+            string suitType, Dictionary<string, GroupAccess> permissions, int duplicantId)
+        {
+            return dock.SuitType == suitType && dock.HasUsableSuit &&
+                (dock.GroupId == null || !permissions.TryGetValue(dock.GroupId, out GroupAccess group) ||
+                    group.IsAllowed(duplicantId));
+        }
+
+        // Returns the same array when every choice is kept, which is the usual case.
+        private static PickupChoice[] KeepWearableChoices(PickupChoice[] choices, int cell)
+        {
+            int kept = 0;
+            foreach (PickupChoice choice in choices)
+            {
+                if (CanWearThrough(choice, cell))
+                    kept++;
+            }
+            if (kept == choices.Length)
+                return choices;
+            if (kept == 0)
+                return Array.Empty<PickupChoice>();
+            var result = new PickupChoice[kept];
+            kept = 0;
+            foreach (PickupChoice choice in choices)
+            {
+                if (CanWearThrough(choice, cell))
+                    result[kept++] = choice;
+            }
+            return result;
+        }
+
         internal static void AcceptRouteStep(PathFinder.PotentialPath path, PickupChoice[] choices)
         {
             if (routeSearch != null)
@@ -191,7 +230,7 @@ namespace SuitNetworks
 
         internal static void RecordPickup(int duplicantId, string suitType, string groupId)
         {
-            pickups[duplicantId] = (suitType, groupId);
+            pickups[duplicantId] = new[] { new PickupChoice(suitType, groupId) };
         }
 
         internal static void ForgetPickup(int duplicantId)
@@ -220,10 +259,9 @@ namespace SuitNetworks
 
         internal static bool CanReturnAt(int duplicantId, int cell, bool checkpointRequiresVacancy)
         {
-            if (!pickups.TryGetValue(duplicantId, out var pickup))
+            if (!pickups.TryGetValue(duplicantId, out PickupChoice[] pickup))
                 return true;
-            return CanReturn(new PickupChoice(pickup.SuitType, pickup.GroupId),
-                cell, checkpointRequiresVacancy);
+            return CanReturn(pickup[0], cell, checkpointRequiresVacancy);
         }
 
         private static bool HasGroupedDock(int cell)

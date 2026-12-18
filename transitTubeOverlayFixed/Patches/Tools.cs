@@ -63,15 +63,15 @@ namespace TransitTubeOverlay.Patches
             )
         {
             BuildingComplete buildingComplete = input.GetComponent<BuildingComplete>();
-            BuildingUnderConstruction buildingUnderConstruction = input.GetComponent<BuildingUnderConstruction>();
-            if (buildingComplete != null &&
-                buildingComplete.prefabid.HasAnyTags(TransitTubeOverlay.TargetIDs)
-                )
+            if (buildingComplete != null)
             {
+                if (!buildingComplete.prefabid.HasAnyTags(TransitTubeOverlay.TargetIDs))
+                    return true;
                 __result = CONSTANTS.FILTERLAYERS.TRAVELTUBE;
                 return false;
             }
 
+            BuildingUnderConstruction buildingUnderConstruction = input.GetComponent<BuildingUnderConstruction>();
             if (buildingUnderConstruction != null &&
                 TransitTubeOverlay.TargetIDs.Contains(buildingUnderConstruction.Def.PrefabID)
                 )

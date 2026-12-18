@@ -15,6 +15,27 @@ namespace TransitTubeOverlay
         private UniformGrid<SaveLoadRoot> partition;
         private HybridListHashSet<SaveLoadRoot> layerTargets = new HybridListHashSet<SaveLoadRoot>();
         private readonly HashSet<SaveLoadRoot> visibleRoots = new HashSet<SaveLoadRoot>();
+        // Update runs every frame, so look up each tube's components once.
+        private readonly Dictionary<SaveLoadRoot, TubeParts> tubeParts = new Dictionary<SaveLoadRoot, TubeParts>();
+        private static readonly Color32 TubeTint = new Color32(0, 255, 255, 255);
+
+        private sealed class TubeParts
+        {
+            internal TravelTube Tube;
+            internal bool Entrance;
+            internal KBatchedAnimController Anim;
+            internal TubeOverlayIcon Icon;
+            internal int IconVisible = -1;
+
+            internal void ShowIcon(bool visible)
+            {
+                int state = visible ? 1 : 0;
+                if (Icon == null || IconVisible == state)
+                    return;
+                Icon.SetVisible(visible);
+                IconVisible = state;
+            }
+        }
         private int overlayLayer;
         private int cameraLayerMask;
 
@@ -52,6 +73,7 @@ namespace TransitTubeOverlay
             }
             partition?.Clear();
             layerTargets.Clear();
+            tubeParts.Clear();
 
             GridCompositor.Instance.ToggleMinor(false);
             base.Disable();
@@ -65,6 +87,8 @@ namespace TransitTubeOverlay
 
         protected override void OnSaveLoadRootUnregistered(SaveLoadRoot item)
         {
+            if ((object)item != null)
+                tubeParts.Remove(item);
             if (item == null || item.gameObject == null)
                 return;
 
@@ -87,40 +111,51 @@ namespace TransitTubeOverlay
 
                 AddTargetIfVisible(root, min, max, layerTargets, overlayLayer);
 
-                var travelTube = root.GetComponent<TravelTube>();
-                if (travelTube != null)
+                if (!tubeParts.TryGetValue(root, out TubeParts parts))
                 {
-                    bool isValidExitOnly = travelTube.GetIsValidExitOnly();
-                    var icon = travelTube.GetComponent<TubeOverlayIcon>();
-                    if (isValidExitOnly && icon == null)
+                    parts = CreateParts(root);
+                    tubeParts.Add(root, parts);
+                }
+                if (parts.Anim != null)
+                    parts.Anim.TintColour = TubeTint;
+
+                if (parts.Tube != null)
+                {
+                    bool isValidExitOnly = parts.Tube.GetIsValidExitOnly();
+                    if (isValidExitOnly && parts.Icon == null)
                     {
-                        icon = travelTube.FindOrAddComponent<TubeOverlayIcon>();
-                        icon.SetupOutput();
+                        parts.Icon = parts.Tube.FindOrAddComponent<TubeOverlayIcon>();
+                        parts.Icon.SetupOutput();
+                        parts.IconVisible = -1;
                     }
-                    icon?.SetVisible(isValidExitOnly);
+                    parts.ShowIcon(isValidExitOnly);
                 }
 
-                var travelTubeBridge = root.GetComponent<TravelTubeBridge>();
-                if (travelTube != null || travelTubeBridge != null)
+                if (parts.Entrance)
                 {
-                    root.GetComponent<KBatchedAnimController>().TintColour = new Color32(0, 255, 255, 255);
-                }
-
-                var transitTubeAcess = root.GetComponent<TravelTubeEntrance>();
-                if (transitTubeAcess != null)
-                {
-                    root.GetComponent<KBatchedAnimController>().TintColour = new Color32(0, 255, 255, 255);
-                    var icon = transitTubeAcess.GetComponent<TubeOverlayIcon>();
-                    if (icon == null)
+                    if (parts.Icon == null)
                     {
-                        icon = transitTubeAcess.FindOrAddComponent<TubeOverlayIcon>();
-                        icon.SetupInput();
+                        parts.Icon = root.FindOrAddComponent<TubeOverlayIcon>();
+                        parts.Icon.SetupInput();
+                        parts.IconVisible = -1;
                     }
-                    icon.SetVisible(true);
+                    parts.ShowIcon(true);
                 }
-
             }
             visibleRoots.Clear();
+        }
+
+        private static TubeParts CreateParts(SaveLoadRoot root)
+        {
+            var parts = new TubeParts
+            {
+                Tube = root.GetComponent<TravelTube>(),
+                Entrance = root.GetComponent<TravelTubeEntrance>() != null,
+                Icon = root.GetComponent<TubeOverlayIcon>()
+            };
+            if (parts.Tube != null || parts.Entrance || root.GetComponent<TravelTubeBridge>() != null)
+                parts.Anim = root.GetComponent<KBatchedAnimController>();
+            return parts;
         }
 
         public override HashedString ViewMode() => ID;
