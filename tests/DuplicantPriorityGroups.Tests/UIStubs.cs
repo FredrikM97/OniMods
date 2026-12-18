@@ -9,6 +9,7 @@ namespace TMPro
     {
         public string text;
         public Color color;
+        public float fontSize;
         public TextWrappingModes textWrappingMode;
         public bool richText = true;
         public TextOverflowModes overflowMode;
@@ -43,6 +44,26 @@ namespace PeterHan.PLib.UI
         }
     }
     public enum PanelDirection { Horizontal, Vertical }
+    // Test-only record of PLib layout settings, so UI previews can lay out what the mod builds.
+    public sealed class PLibLayout : Component
+    {
+        public PanelDirection Direction;
+        public int Spacing;
+        public RectOffset Margin;
+        public Color BackColor;
+        public Vector2 FlexSize;
+        public bool Centered;
+        internal void Set(PanelDirection direction, int spacing, RectOffset margin, Color back, Vector2 flex,
+            bool centered)
+        {
+            Direction = direction;
+            Spacing = spacing;
+            Margin = margin;
+            BackColor = back;
+            FlexSize = flex;
+            Centered = centered;
+        }
+    }
     public abstract class PComponent
     {
         protected readonly string Name;
@@ -73,6 +94,7 @@ namespace PeterHan.PLib.UI
         public override GameObject Build()
         {
             var go = new GameObject(Name);
+            go.AddComponent<PLibLayout>().Set(Direction, Spacing, Margin, BackColor, FlexSize, false);
             foreach (PComponent child in children)
                 child.Build().transform.SetParent(go.transform, false);
             return Realize(go);
@@ -103,6 +125,7 @@ namespace PeterHan.PLib.UI
         public override GameObject Build()
         {
             var go = new GameObject(Name);
+            go.AddComponent<PLibLayout>().Set(PanelDirection.Horizontal, 0, Margin, default, FlexSize, true);
             RelativeLayoutGroup layout = go.AddComponent<RelativeLayoutGroup>();
             KButton button = go.AddComponent<KButton>();
             button.onClick = () => OnClick?.Invoke(go);
@@ -120,12 +143,19 @@ namespace PeterHan.PLib.UI
                 label.transform.SetParent(contents.transform, false);
                 label.AddComponent<TMPro.TMP_Text>().text = Text;
                 label.GetComponent<TMPro.TMP_Text>().color = TextStyle?.textColor ?? default;
+                label.GetComponent<TMPro.TMP_Text>().fontSize = TextStyle?.fontSize ?? 0;
             }
             var icon = new GameObject("Icon");
             icon.transform.SetParent(contents.transform, false);
             button.fgImage = icon.AddComponent<Image>();
             button.fgImage.sprite = Sprite;
             button.fgImage.color = SpriteTint;
+            if (Sprite != null)
+            {
+                LayoutElement iconSize = icon.AddComponent<LayoutElement>();
+                iconSize.minWidth = iconSize.preferredWidth = SpriteSize.x;
+                iconSize.minHeight = iconSize.preferredHeight = SpriteSize.y;
+            }
             Image background = go.AddComponent<Image>();
             background.color = Color?.inactiveColor ?? default;
             GameObject target = contents == go ? label ?? icon : contents;
@@ -146,7 +176,9 @@ namespace PeterHan.PLib.UI
         public override GameObject Build()
         {
             var go = new GameObject(Name);
-            go.AddComponent<TMPro.TMP_Text>().text = Text;
+            TMPro.TMP_Text label = go.AddComponent<TMPro.TMP_Text>();
+            label.text = Text;
+            label.fontSize = TextStyle?.fontSize ?? 0;
             return Realize(go);
         }
     }
@@ -221,8 +253,9 @@ namespace PeterHan.PLib.UI
         }
         public static class Images
         {
-            public static Sprite Arrow = new();
-            public static Sprite Close = new();
+            // The game sprites PLib loads for these images.
+            public static Sprite Arrow = new() { name = "game_speed_play" };
+            public static Sprite Close = new() { name = "cancel" };
         }
         public static class Colors
         {

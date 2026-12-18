@@ -81,6 +81,11 @@ def classify(paths, all_tests, changed_paths_file):
             checks["oni"] = True
         elif path == "ONIMods.sln":
             checks["solution"] = True
+        elif path.startswith("tests/Shared/"):
+            for project in ROOT.glob("tests/*.Tests/*.Tests.csproj"):
+                if "../Shared/" in project.read_text(encoding="utf-8"):
+                    test_mods.add(project.parent.name.removesuffix(".Tests"))
+                    format_projects.add(project)
         elif path.startswith("tests/") and path.endswith(".csproj"):
             test_dir = Path(path).parts[1]
             mod = test_dir.removesuffix(".Tests")

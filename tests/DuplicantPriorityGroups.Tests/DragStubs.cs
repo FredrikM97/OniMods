@@ -45,7 +45,7 @@ namespace UnityEngine
         public static T CreateInstance<T>() where T : ScriptableObject, new() => new();
     }
     public class Camera : Component { }
-    public sealed class Sprite { }
+    public sealed class Sprite { public string name; }
     public sealed class Canvas : Component
     {
         public Canvas rootCanvas => GetComponentInParent<Canvas>();
@@ -283,9 +283,9 @@ namespace UnityEngine
     }
 
     public enum TextAnchor { UpperLeft, MiddleLeft }
-    public sealed class RectOffset
+    public sealed class RectOffset(int left, int right, int top, int bottom)
     {
-        public RectOffset(int left, int right, int top, int bottom) { }
+        public int left = left, right = right, top = top, bottom = bottom;
     }
     public static class Debug
     {

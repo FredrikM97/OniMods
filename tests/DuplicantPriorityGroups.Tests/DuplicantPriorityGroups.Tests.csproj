@@ -20,5 +20,6 @@
     <Compile Include="../../DuplicantPriorityGroups/PriorityGroupsScreen.cs" Link="Production/PriorityGroupsScreen.cs" />
     <Compile Include="../../DuplicantPriorityGroups/PriorityGroupsScreen.Dialogs.cs" Link="Production/PriorityGroupsScreen.Dialogs.cs" />
     <Compile Include="../../DuplicantPriorityGroups/PriorityScreenExpansion.cs" Link="Production/PriorityScreenExpansion.cs" />
+    <Compile Include="../Shared/UiPreview.cs" Link="Shared/UiPreview.cs" />
   </ItemGroup>
 </Project>

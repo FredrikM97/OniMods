@@ -35,4 +35,5 @@ Builds use the downloaded assemblies or fall back to `lib/`. Set
 ```bash
 python3 scripts/package.py  # mod-named folders in dist/
 python3 .github/scripts/check.py  # formatting and tests
+python3 scripts/render_ui.py  # UI previews; see tests/Shared/README.md
 ```

@@ -20,16 +20,20 @@ internal sealed class PriorityScreenScenario : IDisposable
     internal readonly TableRow DefaultRow;
     internal readonly RectTransform CanvasRect;
     internal readonly ScrollRect Scroll;
+    // Skill from 0 to 1 per duplicant name and chore, which previews show as the game's cell tint.
+    internal readonly Dictionary<(string Minion, string Chore), float> Skills = new();
     internal int PriorityLoads;
     internal int NameLoads;
 
-    internal PriorityScreenScenario()
+    internal PriorityScreenScenario(params string[] extraChores)
     {
         Components.LiveMinionIdentities.Items.Clear();
         Components.MinionAssignablesProxy.Items.Clear();
         WorldExtensions.Worlds.Clear();
         Db.Get().ChoreGroups.resources.Clear();
         Db.Get().ChoreGroups.resources.AddRange(new[] { Build, Clean });
+        List<ChoreGroup> extra = extraChores.Select(name => new ChoreGroup { Id = name, Name = name }).ToList();
+        Db.Get().ChoreGroups.resources.InsertRange(1, extra);
         Immigration.Instance = new Immigration();
         SaveGame.Instance = new SaveGame();
         SaveGame.Instance.Attached[typeof(PriorityGroupsData)] = Data;
@@ -70,6 +74,8 @@ internal sealed class PriorityScreenScenario : IDisposable
         Columns.Add("Portrait", new TableColumn());
         Columns.Add("Names", new TableColumn((identity, widget) => NameLoads++));
         AddPriorityColumn(Build);
+        foreach (ChoreGroup chore in extra)
+            AddPriorityColumn(chore);
         AddPriorityColumn(Clean);
         Columns.Add("prioritize_row", new PrioritizeRowTableColumn(null,
             (_, _) => throw new InvalidOperationException("Group controls called the vanilla handler."),

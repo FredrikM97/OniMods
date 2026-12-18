@@ -145,6 +145,18 @@ fi
         self.assertIn("Alpha.Tests.csproj", test_calls[0])
         self.assertNotIn("Beta.Tests.csproj", test_calls[0])
 
+    def test_shared_test_code_runs_projects_that_link_it(self):
+        self.create_test_project("Alpha")
+        self.create_test_project("Beta")
+        (self.root / "tests/Alpha.Tests/Alpha.Tests.csproj").write_text(
+            '<Compile Include="../Shared/UiPreview.cs" />\n')
+
+        calls = self.run_check(["tests/Shared/UiPreview.cs"])
+
+        test_calls = [call for call in calls if call.startswith("test ")]
+        self.assertEqual(1, len(test_calls))
+        self.assertIn("Alpha.Tests.csproj", test_calls[0])
+
     def test_test_projects_run_in_parallel(self):
         self.create_test_project("Alpha")
         self.create_test_project("Beta")

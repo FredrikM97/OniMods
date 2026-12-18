@@ -120,12 +120,18 @@ public sealed class JobsTableScreen : TableScreen
         public int priority;
         public UnityEngine.Sprite sprite;
     }
+    // The sprite names JobsTableScreen loads for priorities 0 to 5.
+    private static readonly string[] PrioritySprites =
+    {
+        "icon_priority_disabled", "icon_priority_down_2", "icon_priority_down",
+        "icon_priority_flat", "icon_priority_up", "icon_priority_up_2"
+    };
     public static readonly List<PriorityInfo> priorityInfo =
         Enumerable.Range(0, 6).Select(priority => new PriorityInfo
         {
             name = priority.ToString(),
             priority = priority,
-            sprite = new UnityEngine.Sprite()
+            sprite = new UnityEngine.Sprite { name = PrioritySprites[priority] }
         }).ToList();
     public bool Visible = true;
     public bool IsScreenActive() => Visible;
@@ -152,7 +158,15 @@ public sealed class PrioritizationGroupTableColumn : TableColumn
         go.AddComponent<OptionSelector>();
         go.AddComponent<ToolTip>();
         go.AddComponent<TMPro.TMP_Text>();
+        PrefabWidth(go);
         return go;
+    }
+
+    // Matches the fixed width of the other placeholder widgets in PriorityScreenScenario.
+    internal static void PrefabWidth(UnityEngine.GameObject go)
+    {
+        UnityEngine.UI.LayoutElement size = go.AddComponent<UnityEngine.UI.LayoutElement>();
+        size.minWidth = size.preferredWidth = 63;
     }
 }
 public sealed class PrioritizeRowTableColumn : TableColumn
@@ -168,6 +182,7 @@ public sealed class PrioritizeRowTableColumn : TableColumn
     {
         var go = new UnityEngine.GameObject("RowControls");
         go.transform.SetParent(parent.transform, false);
+        PrioritizationGroupTableColumn.PrefabWidth(go);
         foreach (int delta in new[] { -1, 1 })
         {
             var button = new UnityEngine.GameObject(delta > 0 ? "UpButton" : "DownButton");
