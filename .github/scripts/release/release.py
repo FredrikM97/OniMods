@@ -326,17 +326,10 @@ def preview():
         "## Included mods\n\n" + included + "\n",
         encoding="utf-8")
     if existing:
-        command("gh", "release", "upload", "preview", *archives, "--clobber")
-        assets = json.loads(command("gh", "release", "view", "preview", "--json", "assets"))["assets"]
-        expected = {Path(archive).name for archive in archives}
-        for asset in assets:
-            if asset["name"] not in expected:
-                command("gh", "release", "delete-asset", "preview", asset["name"], "--yes")
-        command("gh", "release", "edit", "preview", "--title", "Preview packages",
-                "--notes-file", str(notes), "--target", os.environ["COMMIT"], "--draft")
-    else:
-        command("gh", "release", "create", "preview", *archives, "--title", "Preview packages",
-                "--notes-file", str(notes), "--target", os.environ["COMMIT"], "--draft")
+        # Editing keeps the original creation date, so replace the draft to show when it was built.
+        command("gh", "release", "delete", "preview", "--yes")
+    command("gh", "release", "create", "preview", *archives, "--title", "Preview packages",
+            "--notes-file", str(notes), "--target", os.environ["COMMIT"], "--draft")
 
 
 def selected_mods():

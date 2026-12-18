@@ -155,20 +155,18 @@ class ReleaseTests(unittest.TestCase):
         self.assertIn("**Commit**: HEAD", notes)
         self.assertIn("**ONI build**: 123", notes)
 
-    def test_preview_updates_draft_and_removes_obsolete_assets(self):
+    def test_preview_recreates_existing_draft(self):
         archive = self.package_file()
         os.environ["MODS"] = '[{"name":"Alpha","version":"v1"}]'
-        self.assets["preview"] = [archive.name, "Alpha-122-v1.zip", "Removed-123-v1.zip"]
         with mock.patch.object(release, "release_list", return_value=[
             {"tagName": "preview", "isDraft": True}
         ]):
             release.preview()
-        upload = next(call for call in self.calls if call[:3] == ("gh", "release", "upload"))
-        self.assertEqual(upload, ("gh", "release", "upload", "preview", str(archive), "--clobber"))
-        deletions = [call[4] for call in self.calls if call[:3] == ("gh", "release", "delete-asset")]
-        self.assertEqual(deletions, ["Alpha-122-v1.zip", "Removed-123-v1.zip"])
-        edit = next(call for call in self.calls if call[:3] == ("gh", "release", "edit"))
-        self.assertIn("--draft", edit)
+        self.assertEqual(self.calls[0], ("gh", "release", "delete", "preview", "--yes"))
+        self.assertEqual(self.calls[1][:4], ("gh", "release", "create", "preview"))
+        self.assertIn(str(archive), self.calls[1])
+        self.assertIn("--draft", self.calls[1])
+        self.assertFalse(any(call[:3] == ("gh", "release", "edit") for call in self.calls))
 
     def test_preview_rejects_missing_package_before_changing_release(self):
         self.package_file()
