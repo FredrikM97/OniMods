@@ -108,6 +108,30 @@ namespace SuitNetworks
         }
     }
 
+    [HarmonyPatch]
+    internal static class RocketInteriorWorldPatch
+    {
+        private static IEnumerable<MethodBase> TargetMethods()
+        {
+            yield return AccessTools.Method(typeof(WorldContainer), "OnSpawn");
+            yield return AccessTools.Method(typeof(WorldContainer), "SetRocketInteriorWorldDetails");
+        }
+
+        private static void Postfix(int ___id, bool ___isModuleInterior)
+        {
+            SuitNetworkNavigation.SetRocketInterior(___id, ___isModuleInterior);
+        }
+    }
+
+    [HarmonyPatch(typeof(WorldContainer), "OnCleanUp")]
+    internal static class RocketInteriorWorldCleanupPatch
+    {
+        private static void Prefix(int ___id)
+        {
+            SuitNetworkNavigation.SetRocketInterior(___id, false);
+        }
+    }
+
     [HarmonyPatch(typeof(MinionPathFinderAbilities), nameof(MinionPathFinderAbilities.TraversePath))]
     internal static class SuitReturnPathPatch
     {

@@ -119,6 +119,13 @@ namespace SuitNetworks
             if (wearingSuit &&
                 !routeSearch.States.TryGetValue((fromCell, routeSearch.Sequential ? default : fromNavType), out choices))
                 pickups.TryGetValue(duplicantId, out choices);
+            // Rocket boarding ends inside the door, so no checkpoint would check the suit's return.
+            if (choices != null && EntersRocket(fromCell, path.cell, out int rocket))
+            {
+                choices = KeepChoices(choices, rocket, CanEnterRocket);
+                if (choices.Length == 0)
+                    return false;
+            }
             if (!Grid.TryGetSuitMarkerFlags(fromCell, out Grid.SuitMarker.Flags flags, out var pathFlags) ||
                 (flags & Grid.SuitMarker.Flags.Operational) == 0)
                 return true;
@@ -131,7 +138,7 @@ namespace SuitNetworks
                     if (choices == null)
                         return !(docks.TryGetValue(fromCell, out var known) && known.Length == 0) &&
                             ((path.flags & pathFlags) != 0 || !HasGroupedDock(fromCell));
-                    choices = KeepWearableChoices(choices, fromCell);
+                    choices = KeepChoices(choices, fromCell, CanWearThrough);
                     return choices.Length != 0;
                 }
                 if (docks.TryGetValue(fromCell, out var attached))
@@ -191,12 +198,13 @@ namespace SuitNetworks
         }
 
         // Returns the same array when every choice is kept, which is the usual case.
-        private static PickupChoice[] KeepWearableChoices(PickupChoice[] choices, int cell)
+        private static PickupChoice[] KeepChoices(PickupChoice[] choices, int target,
+            Func<PickupChoice, int, bool> keep)
         {
             int kept = 0;
             foreach (PickupChoice choice in choices)
             {
-                if (CanWearThrough(choice, cell))
+                if (keep(choice, target))
                     kept++;
             }
             if (kept == choices.Length)
@@ -207,10 +215,45 @@ namespace SuitNetworks
             kept = 0;
             foreach (PickupChoice choice in choices)
             {
-                if (CanWearThrough(choice, cell))
+                if (keep(choice, target))
                     result[kept++] = choice;
             }
             return result;
+        }
+
+        // Indexed by world id. Rocket interiors are written on the main thread and read by pathfinding.
+        private static readonly bool[] rocketInteriors = new bool[256];
+
+        internal static void SetRocketInterior(int world, bool interior)
+        {
+            if (world >= 0 && world < rocketInteriors.Length)
+                rocketInteriors[world] = interior;
+        }
+
+        private static bool EntersRocket(int fromCell, int toCell, out int rocket)
+        {
+            byte[] worlds = Grid.WorldIdx;
+            rocket = worlds == null ? 0 : worlds[toCell];
+            return worlds != null && worlds[fromCell] != rocket && rocketInteriors[rocket];
+        }
+
+        // A grouped suit may only be carried into a rocket that has a checkpoint dock for it.
+        private static bool CanEnterRocket(PickupChoice pickup, int rocket)
+        {
+            if (pickup.GroupId == null || !groups.ContainsKey(pickup.GroupId))
+                return true;
+            byte[] worlds = Grid.WorldIdx;
+            foreach (var entry in docks)
+            {
+                if (worlds[entry.Key] != rocket)
+                    continue;
+                foreach (var dock in entry.Value)
+                {
+                    if (dock.SuitType == pickup.SuitType && dock.GroupId == pickup.GroupId)
+                        return true;
+                }
+            }
+            return false;
         }
 
         internal static void AcceptRouteStep(PathFinder.PotentialPath path, PickupChoice[] choices)

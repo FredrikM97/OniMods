@@ -715,6 +715,59 @@ namespace SuitNetworks
             return result;
         }
 
+        [Fact]
+        public void GroupedSuitsAreNotCarriedIntoRocketsWithoutTheirDock()
+        {
+            SuitNetwork jet = SuitNetworkManager.Instance.Create("JetSuit");
+            SuitNetwork space = SuitNetworkManager.Instance.Create("Space");
+            SuitNetworkManager.Instance.SetDefaultPermission(jet.Id, SuitPermission.Allow);
+            SuitMarker source = CreateMarker();
+            source.Lockers.Add(CreateLocker(jet.Id, vacant: false, ready: true));
+            Publish(source);
+            var rocketMarker = new SuitMarker { Cell = 1100 };
+            Grid.SetMarker(rocketMarker.Cell, Grid.SuitMarker.Flags.Operational);
+            rocketMarker.Lockers.Add(CreateLocker(space.Id, vacant: true, ready: false));
+            Publish(rocketMarker);
+            Grid.WorldIdx = new byte[Grid.WidthInCells * 64];
+            Array.Fill(Grid.WorldIdx, (byte)1, 1000, Grid.WorldIdx.Length - 1000);
+            SuitNetworkNavigation.SetRocketInterior(1, true);
+            const int outsideDoor = 150, insideDoor = 1050;
+
+            SuitNetworkNavigation.RouteSearch previous = SuitNetworkNavigation.BeginRouteSearch();
+            try
+            {
+                var pickup = new PathFinder.PotentialPath
+                {
+                    cell = source.Cell + 1,
+                    flags = PathFinder.PotentialPath.Flags.PerformSuitChecks
+                };
+                Assert.True(SuitNetworkNavigation.CheckRouteStep(42, pickup, source.Cell, NavType.Floor,
+                    out var choices));
+                pickup.flags |= source.PathFlag;
+                SuitNetworkNavigation.AcceptRouteStep(pickup, choices);
+                var approach = new PathFinder.PotentialPath { cell = outsideDoor, flags = pickup.flags };
+                Assert.True(SuitNetworkNavigation.CheckRouteStep(42, approach, pickup.cell, NavType.Floor,
+                    out choices));
+                SuitNetworkNavigation.AcceptRouteStep(approach, choices);
+                var board = new PathFinder.PotentialPath { cell = insideDoor, flags = pickup.flags };
+                Assert.False(SuitNetworkNavigation.CheckRouteStep(42, board, outsideDoor, NavType.Floor, out _));
+
+                SuitNetworkNavigation.RecordPickup(7, "Atmo", space.Id);
+                var leave = new PathFinder.PotentialPath { cell = outsideDoor, flags = pickup.flags };
+                Assert.True(SuitNetworkNavigation.CheckRouteStep(7, leave, insideDoor, NavType.Floor, out _));
+
+                rocketMarker.Lockers.Add(CreateLocker(jet.Id, vacant: true, ready: false));
+                Publish(rocketMarker);
+                Assert.True(SuitNetworkNavigation.CheckRouteStep(42, board, outsideDoor, NavType.Floor, out _));
+            }
+            finally
+            {
+                SuitNetworkNavigation.EndRouteSearch(previous);
+                SuitNetworkNavigation.SetRocketInterior(1, false);
+                Grid.WorldIdx = null;
+            }
+        }
+
         private static SuitMarker CreateMarker(bool vacancyRequired = false)
         {
             var marker = new SuitMarker { Cell = 100 };
