@@ -34,7 +34,7 @@ public sealed class SamplerTests
     {
         FootprintsHistory.Reset();
         var sampler = new Sampler();
-        sampler.Components[typeof(KPrefabID)] = new KPrefabID { InstanceID = 42, Dead = true };
+        sampler.gameObject.SetComponent(new KPrefabID { InstanceID = 42, Dead = true });
         sampler.TestSpawn();
         var history = new FootprintsHistory();
         try
@@ -93,7 +93,7 @@ public sealed class SamplerTests
     private static Sampler Spawn(int id)
     {
         var sampler = new Sampler();
-        sampler.Components[typeof(KPrefabID)] = new KPrefabID { InstanceID = id };
+        sampler.gameObject.SetComponent(new KPrefabID { InstanceID = id });
         sampler.TestSpawn();
         return sampler;
     }

@@ -176,6 +176,13 @@ namespace DuplicantFootprints
                 TMP_Text text = go.GetComponentInChildren<TMP_Text>();
                 if (text != null)
                 {
+                    // PLib keeps label text at its full width; stretch it so long names end in "...".
+                    RectTransform rect = Util.rectTransform(text.gameObject);
+                    rect.anchorMin = Vector2.zero;
+                    rect.anchorMax = Vector2.one;
+                    rect.offsetMin = Vector2.zero;
+                    rect.offsetMax = Vector2.zero;
+                    text.alignment = TextAlignmentOptions.MidlineLeft;
                     text.color = Color.white;
                     text.textWrappingMode = TextWrappingModes.NoWrap;
                     text.overflowMode = TextOverflowModes.Ellipsis;
@@ -312,7 +319,7 @@ namespace DuplicantFootprints
             if (portraitSlot == null || prefab == null)
                 return;
             selectedPortrait = Util.KInstantiateUI<CrewPortrait>(
-                prefab.gameObject, portraitSlot, false);
+                prefab.gameObject, portraitSlot, true);
             selectedPortrait.SetIdentityObject(sampler.Identity, false);
             selectedPortrait.SetAlpha(1f);
             selectedPortraitIdentity = sampler.Identity;

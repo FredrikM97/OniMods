@@ -3,307 +3,8 @@ using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
 
-// Unity UI, TextMeshPro, PLib and ONI widget stubs. PLib builders create the same object tree,
-// sizes and colours as PLib 4.26, so tests and UI previews see what the game builds.
-
-namespace UnityEngine
-{
-    public sealed class Sprite
-    {
-        public string name;
-    }
-}
-
-namespace UnityEngine.EventSystems
-{
-    public sealed class PointerEventData { }
-
-    public interface IScrollHandler
-    {
-        void OnScroll(PointerEventData eventData);
-    }
-}
-
-namespace UnityEngine.UI
-{
-    public class Graphic : Behaviour
-    {
-        public Color color = Color.white;
-        public bool raycastTarget = true;
-    }
-
-    public class Image : Graphic
-    {
-        public Sprite sprite;
-    }
-
-    public sealed class Outline : Behaviour
-    {
-        public Color effectColor;
-        public Vector2 effectDistance;
-        public bool useGraphicAlpha = true;
-    }
-
-    public sealed class LayoutElement : Behaviour
-    {
-        public float minWidth = -1, preferredWidth = -1, flexibleWidth = -1;
-        public float minHeight = -1, preferredHeight = -1, flexibleHeight = -1;
-        public int layoutPriority = 1;
-        public bool ignoreLayout;
-    }
-
-    public sealed class RectMask2D : Behaviour { }
-
-    public sealed class Mask : Behaviour
-    {
-        public bool showMaskGraphic = true;
-    }
-
-    public class Selectable : Behaviour
-    {
-        public enum Transition { None, ColorTint }
-
-        public Graphic targetGraphic;
-        public Transition transition = Transition.ColorTint;
-    }
-
-    public sealed class Button : Selectable
-    {
-        public sealed class ButtonClickedEvent
-        {
-            private Action listeners;
-            public void AddListener(Action listener) => listeners += listener;
-            public void Invoke() => listeners?.Invoke();
-        }
-
-        public ButtonClickedEvent onClick { get; } = new();
-    }
-
-    public sealed class ScrollRect : Behaviour
-    {
-        public RectTransform viewport;
-        public RectTransform content;
-        public bool vertical;
-        public int ScrollEvents { get; private set; }
-        public void OnScroll(EventSystems.PointerEventData eventData) => ScrollEvents++;
-    }
-}
-
-namespace TMPro
-{
-    [Flags]
-    public enum FontStyles { Normal = 0, Bold = 1 }
-    public enum TextWrappingModes { Normal, NoWrap }
-    public enum TextOverflowModes { Overflow, Ellipsis }
-    public enum TextAlignmentOptions { Left, Center, Right, MidlineLeft, Midline, MidlineRight }
-
-    public class TMP_Text : Graphic
-    {
-        public string text = "";
-        public float fontSize = 14;
-        public FontStyles fontStyle;
-        public TextWrappingModes textWrappingMode;
-        public TextOverflowModes overflowMode;
-        public TextAlignmentOptions alignment = TextAlignmentOptions.Midline;
-        public Vector4 margin;
-    }
-
-    public sealed class TMP_InputField : Behaviour
-    {
-        public sealed class TextEvent
-        {
-            private Action<string> listeners;
-            public void AddListener(Action<string> listener) => listeners += listener;
-            public void Invoke(string value) => listeners?.Invoke(value);
-        }
-
-        public string text = "";
-        public TMP_Text textComponent;
-        public RectTransform textViewport;
-        public Graphic placeholder;
-        public int selectionAnchorPosition, selectionFocusPosition;
-        public bool Focused { get; private set; }
-        public TextEvent onSubmit { get; } = new();
-        public TextEvent onEndEdit { get; } = new();
-        public TextEvent onValueChanged { get; } = new();
-
-        public void SetTextWithoutNotify(string value)
-        {
-            text = value;
-            textComponent.text = value;
-        }
-
-        // Simulates typing, which notifies listeners.
-        public void Type(string value)
-        {
-            SetTextWithoutNotify(value);
-            onValueChanged.Invoke(value);
-        }
-
-        public void Select() => Focused = true;
-        public void ActivateInputField() => Focused = true;
-    }
-}
-
-public sealed class LocText : TMP_Text { }
-
-public class ColorStyleSetting : ScriptableObject
-{
-    public Color activeColor, inactiveColor, hoverColor, disabledActiveColor, disabledColor, disabledhoverColor;
-}
-
-public class TextStyleSetting : ScriptableObject
-{
-    public int fontSize = 14;
-    public Color textColor;
-    public FontStyles style;
-}
-
-public sealed class KImage : Image
-{
-    public ColorStyleSetting colorStyleSetting;
-    public bool Interactable = true;
-
-    public void ApplyColorStyleSetting()
-    {
-        if (colorStyleSetting != null)
-            color = Interactable ? colorStyleSetting.inactiveColor : colorStyleSetting.disabledColor;
-    }
-}
-
-public sealed class KButton : KMonoBehaviour
-{
-    public Action onClick;
-    public bool isInteractable = true;
-    public void Click()
-    {
-        if (isInteractable)
-            onClick?.Invoke();
-    }
-}
-
-public class KScreen : KMonoBehaviour
-{
-    internal Action Closed;
-    private bool active = true;
-    public bool IsActive() => active;
-    public void Deactivate()
-    {
-        active = false;
-        gameObject.SetActive(false);
-        Closed?.Invoke();
-    }
-}
-
-public sealed class ToolTip : KMonoBehaviour
-{
-    public string Text;
-    public void SetSimpleTooltip(string text) => Text = text;
-}
-
-public sealed class MinionAssignablesProxy : KMonoBehaviour
-{
-    public string ProperName = "";
-    public GameObject Target;
-    public string GetProperName() => ProperName;
-    public GameObject GetTargetGameObject() => Target;
-}
-
-public sealed class CrewPortrait : KMonoBehaviour
-{
-    public bool useLabels = true;
-    public LocText duplicantName;
-    public LocText duplicantJob;
-    public LocText subTitle;
-    public MinionAssignablesProxy Identity;
-    public bool JobEnabled;
-    public float Alpha;
-
-    public Graphic[] Graphics => GetComponentsInChildren<Graphic>(true);
-
-    // Mirrors the prefab: an animated head plus name, job and subtitle labels.
-    internal override void OnAttached()
-    {
-        Child<Image>("Head");
-        duplicantName = Child<LocText>("Name");
-        duplicantJob = Child<LocText>("Job");
-        subTitle = Child<LocText>("Subtitle");
-    }
-
-    private T Child<T>(string name) where T : Component, new()
-    {
-        var child = new GameObject(name) { Parent = gameObject };
-        return child.AddComponent<T>();
-    }
-
-    public void SetIdentityObject(MinionAssignablesProxy identity, bool jobEnabled)
-    {
-        Identity = identity;
-        JobEnabled = jobEnabled;
-    }
-
-    public void SetAlpha(float alpha) => Alpha = alpha;
-}
-
-public static class Assets
-{
-    public static UIPrefabData UIPrefabs = new();
-
-    public sealed class UIPrefabData
-    {
-        public TableScreenAssets TableScreenWidgets = new();
-    }
-
-    public sealed class TableScreenAssets
-    {
-        public GameObject MinionPortrait;
-    }
-}
-
-public static class Util
-{
-    public static RectTransform rectTransform(GameObject go) => go.transform;
-
-    public static T KInstantiateUI<T>(GameObject original, GameObject parent, bool forceActive)
-        where T : KMonoBehaviour, new()
-    {
-        var clone = new GameObject(original.name)
-        {
-            activeSelf = forceActive || original.activeSelf,
-            Parent = parent
-        };
-        return clone.AddComponent<T>();
-    }
-}
-
-public readonly record struct Vector2I(int x, int y);
-
-public sealed class WorldContainer : KMonoBehaviour
-{
-    public Vector2I WorldOffset;
-}
-
-public sealed class AsteroidGridEntity : KMonoBehaviour
-{
-    public string Name;
-}
-
-public sealed class ClusterManager : KMonoBehaviour
-{
-    public static ClusterManager Instance;
-    public readonly Dictionary<int, WorldContainer> Worlds = new();
-    public int activeWorldId;
-    public WorldContainer GetWorld(int id) => Worlds.GetValueOrDefault(id);
-}
-
-public sealed class CameraController : KMonoBehaviour
-{
-    public static CameraController Instance;
-    public float OrthographicSize = 10;
-    public Vector3? Target;
-    public void CameraGoTo(Vector3 position) => Target = position;
-    public void ActiveWorldStarWipe(int worldId, Vector3 position, float size) => Target = position;
-}
+// PLib UI builders. They create the same object tree, sizes and colours as PLib 4.26, so tests and
+// UI previews see what the game builds.
 
 namespace PeterHan.PLib.UI
 {
@@ -314,6 +15,8 @@ namespace PeterHan.PLib.UI
         public delegate void OnRealize(GameObject realized);
         public delegate void OnButtonPressed(GameObject source);
         public delegate void OnDialogClosed(string option);
+        public delegate void OnTextChanged(GameObject source, string text);
+        public delegate void OnDropdownChanged<T>(GameObject source, T choice) where T : class;
     }
 
     public sealed class BoxLayoutGroup : Behaviour
@@ -352,6 +55,9 @@ namespace PeterHan.PLib.UI
         {
             public static readonly Color Transparent = new(1, 1, 1, 0);
             public static readonly Color BackgroundLight = Color.white;
+            public static readonly Color DialogDarkBackground = new Color32(48, 52, 67, 255);
+            public static readonly Color SelectionBackground = new Color32(189, 218, 255, 255);
+            public static readonly Color SelectionForeground = new Color32(0, 0, 0, 255);
             public static readonly ColorStyleSetting ButtonPinkStyle = new()
             {
                 activeColor = new Color(27f / 34f, 0.4496107f, 0.6242238f),
@@ -417,6 +123,14 @@ namespace PeterHan.PLib.UI
             label.color = style.textColor;
             label.fontStyle = style.style;
             return child;
+        }
+
+        // PLib places label and button text at its preferred width, pinned to the alignment's edge.
+        internal static void Place(GameObject text, TextAnchor alignment)
+        {
+            int column = (int)alignment % 3, row = (int)alignment / 3;
+            RectTransform rect = text.transform;
+            rect.anchorMin = rect.anchorMax = rect.pivot = new Vector2(column / 2f, 1 - row / 2f);
         }
 
         internal static void Stretch(GameObject go, float inset)
@@ -495,7 +209,7 @@ namespace PeterHan.PLib.UI
             var go = new GameObject(Name);
             AddBackground(go, BackColor);
             if (!string.IsNullOrEmpty(Text))
-                AddText(go, "Text", TextStyle ?? PUITuning.Fonts.UILightStyle, Text);
+                Place(AddText(go, "Text", TextStyle ?? PUITuning.Fonts.UILightStyle, Text), TextAlignment);
             RelativeLayoutGroup layout = go.AddComponent<RelativeLayoutGroup>();
             layout.Margin = Margin;
             layout.FlexSize = FlexSize;
@@ -550,7 +264,9 @@ namespace PeterHan.PLib.UI
             background.colorStyleSetting = Color ?? PUITuning.Colors.ButtonPinkStyle;
             background.ApplyColorStyleSetting();
             PUIDelegates.OnButtonPressed click = OnClick;
-            go.AddComponent<KButton>().onClick = () => click?.Invoke(go);
+            KButton button = go.AddComponent<KButton>();
+            button.bgImage = background;
+            button.onClick = () => click?.Invoke(go);
             if (Sprite != null)
             {
                 var icon = new GameObject("Image") { Parent = go };
@@ -558,7 +274,7 @@ namespace PeterHan.PLib.UI
                 icon.transform.sizeDelta = SpriteSize;
             }
             if (!string.IsNullOrEmpty(Text))
-                AddText(go, "Text", TextStyle ?? PUITuning.Fonts.UILightStyle, Text);
+                Place(AddText(go, "Text", TextStyle ?? PUITuning.Fonts.UILightStyle, Text), TextAlignment);
             RelativeLayoutGroup layout = go.AddComponent<RelativeLayoutGroup>();
             layout.Margin = Margin ?? DefaultMargin;
             layout.FlexSize = FlexSize;
@@ -576,6 +292,8 @@ namespace PeterHan.PLib.UI
         public TextStyleSetting TextStyle { get; set; } = PUITuning.Fonts.TextDarkStyle;
         public TextStyleSetting PlaceholderStyle { get; set; } = PUITuning.Fonts.TextDarkStyle;
         public TextAnchor TextAlignment { get; set; } = TextAnchor.MiddleLeft;
+        public int MaxLength { get; set; } = 256;
+        public PUIDelegates.OnTextChanged OnTextChanged { get; set; }
 
         public PTextField AddOnRealize(PUIDelegates.OnRealize callback)
         {
@@ -608,6 +326,9 @@ namespace PeterHan.PLib.UI
             input.textComponent = text.GetComponent<LocText>();
             input.textViewport = area.transform;
             input.text = Text ?? "";
+            input.characterLimit = Math.Max(1, MaxLength);
+            PUIDelegates.OnTextChanged changed = OnTextChanged;
+            input.onEndEdit.AddListener(value => changed?.Invoke(go, value));
             if (PlaceholderText != null)
             {
                 GameObject placeholder = AddText(area, "Placeholder Text", PlaceholderStyle ?? style, PlaceholderText);
@@ -620,6 +341,87 @@ namespace PeterHan.PLib.UI
             size.flexibleWidth = FlexSize.x;
             size.flexibleHeight = FlexSize.y;
             size.layoutPriority = 2;
+            return Realize(go);
+        }
+    }
+
+    // Holds the combo box state; the pull-down list is not built because previews show it closed.
+    public sealed class PComboBoxComponent : Behaviour
+    {
+        public TMP_Text SelectedLabel;
+        public IListableOption Selected;
+        public Action<GameObject, IListableOption> OnSelectionChanged;
+
+        public void SetSelectedItem(IListableOption option, bool fireListener = false)
+        {
+            Selected = option;
+            SelectedLabel.text = option?.GetProperName() ?? "";
+            if (fireListener)
+                OnSelectionChanged?.Invoke(gameObject, option);
+        }
+    }
+
+    // Same tree as PLib: a button background, the selected item's label, then a down arrow.
+    public sealed class PComboBox<T>(string name) : PComponent(name ?? "Dropdown") where T : class, IListableOption
+    {
+        internal static readonly Sprite Arrow = new() { name = "iconDown" };
+        public IEnumerable<T> Content { get; set; }
+        public T InitialItem { get; set; }
+        public int MaxRowsShown { get; set; } = 6;
+        public int MinWidth { get; set; }
+        public Vector2 ArrowSize { get; set; } = new(8, 8);
+        public TextStyleSetting TextStyle { get; set; }
+        public ColorStyleSetting BackColor { get; set; }
+        public PUIDelegates.OnDropdownChanged<T> OnOptionSelected { get; set; }
+
+        public PComboBox<T> AddOnRealize(PUIDelegates.OnRealize callback)
+        {
+            AddRealize(callback);
+            return this;
+        }
+
+        public PComboBox<T> SetKleiBlueStyle()
+        {
+            TextStyle = PUITuning.Fonts.UILightStyle;
+            BackColor = PUITuning.Colors.ButtonBlueStyle;
+            return this;
+        }
+
+        public static void SetSelectedItem(GameObject combo, IListableOption option, bool fireListener = false) =>
+            combo.GetComponent<PComboBoxComponent>().SetSelectedItem(option, fireListener);
+
+        public override GameObject Build()
+        {
+            TextStyleSetting style = TextStyle ?? PUITuning.Fonts.UILightStyle;
+            var go = new GameObject(Name);
+            KImage background = go.AddComponent<KImage>();
+            background.colorStyleSetting = BackColor ?? PUITuning.Colors.ButtonBlueStyle;
+            background.ApplyColorStyleSetting();
+            // Unlike labels, the selected item stretches up to the arrow, keeping a 3px item margin.
+            GameObject label = AddText(go, "SelectedItem", style, "");
+            LocText labelText = label.GetComponent<LocText>();
+            labelText.alignment = TextAlignmentOptions.MidlineLeft;
+            labelText.margin = new Vector4(0, 0, 3, 0);
+            if (MinWidth > 0)
+            {
+                LayoutElement size = label.AddComponent<LayoutElement>();
+                size.minWidth = MinWidth;
+            }
+            var arrow = new GameObject("OpenImage") { Parent = go };
+            Image image = arrow.AddComponent<Image>();
+            image.sprite = Arrow;
+            image.color = style.textColor;
+            arrow.transform.sizeDelta = ArrowSize;
+            PComboBoxComponent state = go.AddComponent<PComboBoxComponent>();
+            state.SelectedLabel = label.GetComponent<LocText>();
+            PUIDelegates.OnDropdownChanged<T> selected = OnOptionSelected;
+            state.OnSelectionChanged = (source, option) => selected?.Invoke(source, option as T);
+            state.SetSelectedItem(InitialItem);
+            go.AddComponent<KButton>().bgImage = background;
+            RelativeLayoutGroup layout = go.AddComponent<RelativeLayoutGroup>();
+            layout.Margin = Margin ?? PButton.DefaultMargin;
+            layout.FlexSize = FlexSize;
+            layout.Alignment = TextAnchor.MiddleLeft;
             return Realize(go);
         }
     }

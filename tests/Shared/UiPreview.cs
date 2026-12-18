@@ -364,11 +364,6 @@ namespace ModTests.Ui
             }
         }
 
-        private static readonly string[] PrioritySprites =
-        {
-            "icon_priority_disabled", "icon_priority_down_2", "icon_priority_down",
-            "icon_priority_flat", "icon_priority_up", "icon_priority_up_2"
-        };
         private static readonly ConcurrentDictionary<string, string> SpriteCache = new();
 
         // Reads UI_PREVIEW_SPRITES/<name>.png once per run; null when the folder or file is missing.
@@ -385,10 +380,9 @@ namespace ModTests.Ui
         private static void DrawIcon(UiNode node, StringBuilder svg)
         {
             UiBox box = node.Box;
-            float cx = box.X + box.Width / 2, cy = box.Y + box.Height / 2;
-            float r = Math.Min(box.Width, box.Height) / 2;
+            var icon = new UiIcon(box, node.IconColor);
             string color = node.IconColor;
-            svg.Append(Invariant($"<g transform=\"rotate({node.Rotation} {cx} {cy})\">"));
+            svg.Append(Invariant($"<g transform=\"rotate({node.Rotation} {icon.Cx} {icon.Cy})\">"));
             string sprite = SpriteData(node.Icon);
             if (sprite != null)
             {
@@ -399,71 +393,7 @@ namespace ModTests.Ui
                 svg.Append("/></g>");
                 return;
             }
-            int priority = Array.IndexOf(PrioritySprites, node.Icon);
-            switch (node.Icon)
-            {
-                case "game_speed_play":
-                    svg.Append(Invariant($"<path d=\"M{cx - r * 0.5f} {cy - r * 0.7f}L{cx + r * 0.6f} {cy}L{cx - r * 0.5f} {cy + r * 0.7f}Z\" fill=\"{color}\"/>"));
-                    break;
-                case "cancel":
-                    svg.Append(Invariant($"<path d=\"M{cx - r * 0.6f} {cy - r * 0.6f}L{cx + r * 0.6f} {cy + r * 0.6f}M{cx + r * 0.6f} {cy - r * 0.6f}L{cx - r * 0.6f} {cy + r * 0.6f}\" stroke=\"{color}\" stroke-width=\"2.5\"/>"));
-                    break;
-                case "options":
-                    for (int i = -1; i <= 1; i++)
-                        svg.Append(Invariant($"<circle cx=\"{cx + i * r * 0.5f}\" cy=\"{cy}\" r=\"{Math.Max(1.2f, r * 0.12f)}\" fill=\"{color}\"/>"));
-                    break;
-                case "cog":
-                    svg.Append(Invariant($"<circle cx=\"{cx}\" cy=\"{cy}\" r=\"{r * 0.45f}\" fill=\"none\" stroke=\"{color}\" stroke-width=\"{r * 0.3f}\" stroke-dasharray=\"{r * 0.25f} {r * 0.2f}\"/>"))
-                        .Append(Invariant($"<circle cx=\"{cx}\" cy=\"{cy}\" r=\"{r * 0.3f}\" fill=\"none\" stroke=\"{color}\" stroke-width=\"{r * 0.15f}\"/>"));
-                    break;
-                case "up":
-                case "down":
-                    float d = node.Icon == "up" ? -1 : 1;
-                    float rx = box.Width * 0.4f, ry = box.Height * 0.4f;
-                    svg.Append(Invariant($"<path d=\"M{cx - rx} {cy - d * ry}L{cx} {cy + d * ry}L{cx + rx} {cy - d * ry}Z\" fill=\"{color}\"/>"));
-                    break;
-                case "planet":
-                    svg.Append(Invariant($"<circle cx=\"{cx}\" cy=\"{cy}\" r=\"{r * 0.9f}\" fill=\"#b98a4a\" stroke=\"#70542d\"/>"))
-                        .Append(Invariant($"<path d=\"M{cx - r * 0.8f} {cy}h{r * 1.6f}\" stroke=\"#6fc3c9\" stroke-width=\"2\"/>"));
-                    break;
-                case "portrait":
-                    svg.Append(Invariant($"<circle cx=\"{cx}\" cy=\"{cy - r * 0.25f}\" r=\"{r * 0.45f}\" fill=\"#f2c9a0\" stroke=\"#5d6270\"/>"))
-                        .Append(Invariant($"<path d=\"M{cx - r * 0.8f} {cy + r}Q{cx} {cy + r * 0.1f} {cx + r * 0.8f} {cy + r}Z\" fill=\"#4f7fb8\"/>"));
-                    break;
-                case "rocket":
-                    svg.Append(Invariant($"<path d=\"M{cx} {cy - r}L{cx + r * 0.5f} {cy + r * 0.6f}H{cx - r * 0.5f}Z\" fill=\"#c9ced7\" stroke=\"#5d6270\"/>"));
-                    break;
-                default:
-                    if (priority >= 0)
-                        DrawPriority(priority, cx, cy, r, color, svg);
-                    else
-                        svg.Append(Invariant($"<rect x=\"{cx - r * 0.7f}\" y=\"{cy - r * 0.7f}\" width=\"{r * 1.4f}\" height=\"{r * 1.4f}\" fill=\"none\" stroke=\"{color}\"/>"));
-                    break;
-            }
-            svg.Append("</g>");
-        }
-
-        // Stand-ins for the game's priority sprites: 0 is disabled, 3 is neutral, and higher values point up.
-        private static void DrawPriority(int value, float cx, float cy, float r, string color, StringBuilder svg)
-        {
-            float s = r * 0.5f;
-            if (value == 3)
-            {
-                svg.Append(Invariant($"<rect x=\"{cx - s}\" y=\"{cy - 2}\" width=\"{s * 2}\" height=\"4\" fill=\"{color}\"/>"));
-                return;
-            }
-            if (value == 0)
-            {
-                svg.Append(Invariant($"<path d=\"M{cx - s} {cy - s}L{cx + s} {cy + s}M{cx + s} {cy - s}L{cx - s} {cy + s}\" stroke=\"{color}\" stroke-width=\"1.5\"/>"));
-                return;
-            }
-            float direction = value > 3 ? -1 : 1;
-            int count = value == 1 || value == 5 ? 2 : 1;
-            for (int i = 0; i < count; i++)
-            {
-                float y = cy + (i * 7 - (count - 1) * 3.5f);
-                svg.Append(Invariant($"<path d=\"M{cx - s} {y - direction * 4}L{cx} {y + direction * 5}L{cx + s} {y - direction * 4}Z\" fill=\"{color}\"/>"));
-            }
+            svg.Append(UiIcons.Draw(node.Icon, icon)).Append("</g>");
         }
 
         // One multiply filter per icon colour, so tinted sprites look like Unity's Image.color.

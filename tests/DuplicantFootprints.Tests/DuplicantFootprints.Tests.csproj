@@ -12,6 +12,9 @@
     <PackageReference Include="xunit.runner.visualstudio" Version="4.0.1" PrivateAssets="all" />
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="../Shared/*.cs" Link="Shared/%(Filename)%(Extension)" />
+    <Compile Include="../Shared/PLibUi/*.cs" Link="Shared/PLibUi/%(Filename)%(Extension)" />
+    <Compile Include="../../DuplicantFootprints/Controls.cs" Link="Production/Controls.cs" />
     <Compile Include="../../DuplicantFootprints/FootprintsHistory.cs" Link="Production/FootprintsHistory.cs" />
     <Compile Include="../../DuplicantFootprints/HistoryData.cs" Link="Production/HistoryData.cs" />
     <Compile Include="../../DuplicantFootprints/HistoryStore.cs" Link="Production/HistoryStore.cs" />

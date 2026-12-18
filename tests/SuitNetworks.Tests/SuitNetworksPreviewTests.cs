@@ -150,7 +150,7 @@ namespace SuitNetworks
         [Fact]
         public void SearchFieldIsLightWithADarkBorder()
         {
-            (UiNode root, _) = SuitNetworksPreview.Dialog(Open(Groups("Miners")));
+            (UiNode root, _) = PLibPreview.Dialog(Open(Groups("Miners")));
 
             UiNode search = root.Find("DuplicantSearch");
             Assert.Equal("#505e74", search.Fill);
@@ -217,10 +217,28 @@ namespace SuitNetworks
             return null;
         }
 
+        [Theory]
+        [InlineData(true, false, true)]
+        [InlineData(true, true, false)]
+        [InlineData(false, false, false)]
+        public void PortraitNeedsAStencilMaskOnlyInsideAScrollPane(bool scrolls, bool masked, bool reported)
+        {
+            var slot = new PPanel("Slot").AddOnRealize(go => go.AddComponent<CrewPortrait>());
+            GameObject panel = scrolls
+                ? new PScrollPane("Scroll") { Child = slot, ScrollVertical = true }.Build()
+                : slot.Build();
+            if (masked)
+                panel.GetComponent<ScrollRect>().viewport.gameObject.AddComponent<Mask>();
+
+            (_, UiReport report) = PLibPreview.Panel(panel, 100);
+
+            Assert.Equal(reported, report.Problems.Any(problem => problem.Contains("stencil Mask")));
+        }
+
         private static (UiNode Root, UiReport Report) Render(string scenario, GameObject dialog,
             Dictionary<string, float> scroll = null)
         {
-            (UiNode root, UiReport report) = SuitNetworksPreview.Dialog(dialog, scroll);
+            (UiNode root, UiReport report) = PLibPreview.Dialog(dialog, scroll);
             UiPreview.Save("SuitNetworks", scenario, root, report);
             return (root, report);
         }

@@ -1,26 +1,7 @@
+global using UnityEngine;
 global using Xunit;
 
 [assembly: CollectionBehavior(DisableTestParallelization = true)]
-
-public abstract class KMonoBehaviour
-{
-    public Dictionary<Type, object> Components { get; } = new();
-    public int Cell { get; set; }
-    public object gameObject { get; } = new();
-    private readonly Dictionary<int, Action<object>> callbacks = new();
-
-    public T GetComponent<T>() where T : class =>
-        Components.TryGetValue(typeof(T), out object component) ? component as T : null;
-
-    protected virtual void OnPrefabInit() { }
-    protected virtual void OnSpawn() { }
-    protected virtual void OnCleanUp() { }
-    protected void Subscribe(int hash, Action<object> callback) => callbacks[hash] = callback;
-    public void Trigger(int hash, object data = null) => callbacks[hash](data);
-
-    public void TestSpawn() => OnSpawn();
-    public void TestCleanUp() => OnCleanUp();
-}
 
 public interface ISaveLoadable { }
 
@@ -48,7 +29,11 @@ public sealed class KPrefabID
     public bool HasTag(object tag) => Dead;
 }
 
-public sealed class MinionIdentity { }
+public sealed class MinionIdentity : KMonoBehaviour, IAssignableIdentity
+{
+    public string Name = "";
+    public string GetProperName() => Name;
+}
 
 public sealed class Navigator
 {
@@ -89,16 +74,9 @@ public static class KIconButtonMenu
 public static class Grid
 {
     public static byte[] WorldIdx { get; } = new byte[100];
+    public static readonly Dictionary<GameObject, int> Cells = new();
     public static bool IsValidCell(int cell) => cell >= 0 && cell < WorldIdx.Length;
-    public static int PosToCell(KMonoBehaviour behaviour) => behaviour.Cell;
-}
-
-namespace UnityEngine
-{
-    public static class Debug
-    {
-        public static void LogWarning(object message) { }
-    }
+    public static int PosToCell(KMonoBehaviour behaviour) => Cells.GetValueOrDefault(behaviour.gameObject);
 }
 
 namespace KSerialization
@@ -120,14 +98,13 @@ namespace DuplicantFootprints
         internal static int Cycles { get; set; } = 5;
     }
 
-    internal static class Overlay
+    // The real overlay derives from the game's OverlayModes.Mode; this keeps what the mod reads.
+    internal sealed class Overlay
     {
-        internal static void Reset() { }
-        internal static OverlayInstance Instance { get; set; }
-    }
-
-    internal sealed class OverlayInstance
-    {
+        internal static Overlay Instance { get; set; }
+        internal static void Reset() => Instance = null;
+        internal bool Individual, TimeSpent, SharedScale;
+        internal void Invalidate() { }
         internal void Inspect(MinionIdentity identity) { }
     }
 }

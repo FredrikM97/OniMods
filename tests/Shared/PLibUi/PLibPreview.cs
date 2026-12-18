@@ -5,8 +5,11 @@ using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
 
+namespace ModTests.Ui;
+
 // Turns the stub GameObject tree that PLib builds into preview nodes, following PLib's layout rules.
-internal sealed class SuitNetworksPreview
+// Mod tests call Dialog or Panel with what the mod built; nothing here is specific to one mod.
+internal sealed class PLibPreview
 {
     private const string ScrollbarTrack = "#2c303d";
     private const string ScrollbarThumb = "#8a93a8";
@@ -15,7 +18,7 @@ internal sealed class SuitNetworksPreview
     private readonly List<(UiNode Viewport, UiNode Content, UiNode Pane, int TrackSize, string Name)> panes = new();
     private readonly List<string> problems = new();
 
-    private SuitNetworksPreview(Dictionary<string, float> scrollFractions)
+    private PLibPreview(Dictionary<string, float> scrollFractions)
     {
         this.scrollFractions = scrollFractions ?? new Dictionary<string, float>();
     }
@@ -24,7 +27,7 @@ internal sealed class SuitNetworksPreview
     public static (UiNode Root, UiReport Report) Dialog(GameObject dialog,
         Dictionary<string, float> scrollFractions = null)
     {
-        var preview = new SuitNetworksPreview(scrollFractions);
+        var preview = new PLibPreview(scrollFractions);
         PGridLayoutGroup grid = dialog.GetComponent<PGridLayoutGroup>();
         UiNode root = preview.Convert(dialog);
         float width = grid.Size.x;
@@ -33,6 +36,19 @@ internal sealed class SuitNetworksPreview
         UiPreview.Layout(root, width, height);
         preview.AddScrollbars();
         UiReport report = UiPreview.Layout(root, width, height);
+        report.Problems.AddRange(preview.problems);
+        return (root, report);
+    }
+
+    // Lays out any PLib panel at the given width, or its preferred width, and its preferred height.
+    public static (UiNode Root, UiReport Report) Panel(GameObject panel, float width = -1,
+        Dictionary<string, float> scrollFractions = null)
+    {
+        var preview = new PLibPreview(scrollFractions);
+        UiNode root = preview.Convert(panel);
+        UiPreview.Layout(root, width);
+        preview.AddScrollbars();
+        UiReport report = UiPreview.Layout(root, width);
         report.Problems.AddRange(preview.problems);
         return (root, report);
     }
@@ -53,7 +69,7 @@ internal sealed class SuitNetworksPreview
         {
             node.Fill = null;
             node.Icon = "portrait";
-            if (!HasStencilMask(go))
+            if (ScrollsWithoutStencilMask(go))
                 problems.Add(Path(go) + " is an animated portrait without a stencil Mask above it; " +
                     "the game draws it outside scroll areas.");
             return ApplyRect(go, node);
@@ -322,11 +338,16 @@ internal sealed class SuitNetworksPreview
         node.EndContent = index == 2;
     }
 
-    private static bool HasStencilMask(GameObject go)
+    // RectMask2D does not clip animated portraits, so a scroll pane needs a stencil Mask between them.
+    private static bool ScrollsWithoutStencilMask(GameObject go)
     {
         for (GameObject parent = go.Parent; parent != null; parent = parent.Parent)
+        {
             if (parent.GetComponent<Mask>() is { enabled: true })
+                return false;
+            if (parent.GetComponent<ScrollRect>() != null)
                 return true;
+        }
         return false;
     }
 

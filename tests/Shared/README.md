@@ -31,12 +31,30 @@ sprite, such as `icon_priority_up.png` or `game_speed_play.png`, into
 - Fonts and Unity layout are approximated.
 - Check the final look, scaling and input in game.
 
-## Add another mod
+## What is shared
 
-1. Link `../Shared/UiPreview.cs` in the mod's test project.
-2. Write an adapter that turns its stub `GameObject`s into `UiNode`s. See
-   [PriorityPreview.cs](../DuplicantPriorityGroups.Tests/PriorityPreview.cs)
-   or [SuitNetworksPreview.cs](../SuitNetworks.Tests/SuitNetworksPreview.cs).
-3. Add tests marked `[Trait("Category", "UiPreview")]` that build a screen,
-   then call `UiPreview.Layout`, `UiPreview.Save`, and assert that
-   `report.Problems` is empty.
+| Path | Contents |
+|------|----------|
+| `UiPreview.cs`, `UiIcons.cs` | Layout, checks, SVG output and hand-drawn game icons |
+| `PLibUi/` | Unity, Klei and PLib UI stubs, plus `PLibPreview`, which turns what PLib builds into a preview |
+
+Nothing in this folder names a mod. Mod scenarios, mod icons and game objects
+only one mod needs stay in that mod's test project.
+
+## Add a preview to a mod
+
+1. Link the shared code in the mod's test project. Add the `PLibUi` line only
+   when the mod builds its UI with PLib:
+
+   ```xml
+   <Compile Include="../Shared/*.cs" Link="Shared/%(Filename)%(Extension)" />
+   <Compile Include="../Shared/PLibUi/*.cs" Link="Shared/PLibUi/%(Filename)%(Extension)" />
+   ```
+
+2. Add tests marked `[Trait("Category", "UiPreview")]` that build the mod's UI,
+   then call `PLibPreview.Dialog` or `PLibPreview.Panel` (or your own adapter),
+   `UiPreview.Save`, and assert that `report.Problems` is empty. The render
+   script finds the project by that trait.
+3. Draw sprites only the mod uses with `UiIcons.Register` from the mod's test
+   code, for example from the adapter's static constructor, as
+   [PriorityIcons.cs](../DuplicantPriorityGroups.Tests/PriorityIcons.cs) does.

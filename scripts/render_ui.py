@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Render UI previews from test projects that use tests/Shared/UiPreview.cs."""
+"""Render UI previews from test projects that have tests marked Category=UiPreview."""
 
 import argparse
 import os
@@ -15,7 +15,8 @@ SPRITES = ROOT / "dist/ui-sprites"
 
 def preview_projects():
     for project in sorted(ROOT.glob("tests/*.Tests/*.Tests.csproj")):
-        if "../Shared/UiPreview.cs" in project.read_text(encoding="utf-8"):
+        if any('"UiPreview")]' in source.read_text(encoding="utf-8")
+               for source in project.parent.glob("*.cs")):
             yield project.parent.name.removesuffix(".Tests"), project
 
 

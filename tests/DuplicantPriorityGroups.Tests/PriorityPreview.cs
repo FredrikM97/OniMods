@@ -20,6 +20,8 @@ internal static class PriorityPreview
     private const string HeaderButtonColor = "#cccccc";
     private const string HeaderIconColor = "#252a3b";
 
+    static PriorityPreview() => PriorityIcons.Register();
+
     internal static UiNode Screen(PriorityScreenScenario scenario, float listHeight)
     {
         const float CloseSize = 30;

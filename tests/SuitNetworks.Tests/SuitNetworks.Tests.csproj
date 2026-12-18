@@ -32,6 +32,7 @@
     <Compile Include="../../SuitNetworks/UI/SuitNetworkDetailsPanel.cs" Link="Production/SuitNetworkDetailsPanel.cs" />
     <Compile Include="../../SuitNetworks/UI/SuitNetworkManagerToolbar.cs" Link="Production/SuitNetworkManagerToolbar.cs" />
     <Compile Include="../../SuitNetworks/UI/SuitNetworkManagerDialog.cs" Link="Production/SuitNetworkManagerDialog.cs" />
-    <Compile Include="../Shared/UiPreview.cs" Link="Shared/UiPreview.cs" />
+    <Compile Include="../Shared/*.cs" Link="Shared/%(Filename)%(Extension)" />
+    <Compile Include="../Shared/PLibUi/*.cs" Link="Shared/PLibUi/%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>

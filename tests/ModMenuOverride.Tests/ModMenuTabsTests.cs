@@ -305,10 +305,7 @@ namespace ModMenuOverride
         [Fact]
         public void InactiveTabHasASolidClickableBackground()
         {
-            var button = new KButton
-            {
-                bgImage = new KImage()
-            };
+            KButton button = TabButton();
 
             ModMenuTabs.ConfigureBackground(button, ModMenuTabs.Tab.Local);
 
@@ -323,10 +320,7 @@ namespace ModMenuOverride
         [Fact]
         public void SelectedTabStaysHighlightedOnHoverAndPress()
         {
-            var button = new KButton
-            {
-                bgImage = new KImage()
-            };
+            KButton button = TabButton();
 
             ModMenuTabs.ConfigureBackground(button, ModMenuTabs.Tab.Subscribed);
 
@@ -340,15 +334,8 @@ namespace ModMenuOverride
         [Fact]
         public void TabTextDoesNotInterceptPointerClicks()
         {
-            var text = new LocText();
-            var go = new UnityEngine.GameObject
-            {
-                LocTextComponent = text,
-                KButtonComponent = new KButton
-                {
-                    bgImage = new KImage()
-                }
-            };
+            GameObject go = TabButton().gameObject;
+            LocText text = new GameObject("Text") { Parent = go }.AddComponent<LocText>();
 
             ModMenuTabs.ConfigureTab(go, ModMenuTabs.Tab.Local);
 
@@ -434,10 +421,10 @@ namespace ModMenuOverride
             Assert.Equal(new[] { local }, screen.DisplayedMods);
             Assert.Equal(1, screen.BuildCount);
             Assert.True(screen.AnyDisplayedModDisabled);
-            Assert.Equal(PUITuning.Colors.SelectionBackground, localGo.KButtonComponent.bgImage.color);
-            Assert.Equal(PUITuning.Colors.SelectionForeground, localGo.LocTextComponent.color);
+            Assert.Equal(PUITuning.Colors.SelectionBackground, localGo.GetComponent<KButton>().bgImage.color);
+            Assert.Equal(PUITuning.Colors.SelectionForeground, localGo.GetComponentInChildren<LocText>().color);
             Assert.Equal(PUITuning.Colors.ButtonBlueStyle.inactiveColor,
-                subscribedGo.KButtonComponent.bgImage.color);
+                subscribedGo.GetComponent<KButton>().bgImage.color);
             localGo.GetComponent<KButton>().onClick();
             Assert.Equal(1, screen.BuildCount);
 
@@ -453,9 +440,9 @@ namespace ModMenuOverride
             Assert.False(screen.AnyDisplayedModDisabled);
             Assert.Equal(2, screen.ToggleAllUpdateCount);
             Assert.Equal(PUITuning.Colors.SelectionBackground,
-                subscribedGo.KButtonComponent.bgImage.color);
+                subscribedGo.GetComponent<KButton>().bgImage.color);
             Assert.Equal(PUITuning.Colors.ButtonBlueStyle.inactiveColor,
-                localGo.KButtonComponent.bgImage.color);
+                localGo.GetComponent<KButton>().bgImage.color);
 
             ModMenuTabs.SetLocalTab(false);
         }
@@ -687,6 +674,14 @@ namespace ModMenuOverride
                     distribution_platform = Label.DistributionPlatform.Local
                 }
             };
+        }
+
+        private static KButton TabButton()
+        {
+            var go = new GameObject("Tab");
+            KButton button = go.AddComponent<KButton>();
+            button.bgImage = go.AddComponent<KImage>();
+            return button;
         }
     }
 }
