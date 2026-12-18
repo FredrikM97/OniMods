@@ -16,11 +16,10 @@ namespace DuplicantPriorityGroups
         internal TableRow Picked => picked;
 
         // Runs after the game's own name loader, and every second for the location refresh.
-        private bool LoadMember(IAssignableIdentity identity, GameObject nameWidget)
+        private bool LoadMember(TableRow row, IAssignableIdentity identity, GameObject nameWidget)
         {
-            if (identity == null)
+            if (identity == null || row == null)
                 return false;
-            TableRow row = nameWidget.GetComponentInParent<TableRow>();
             GroupMemberInfo info = nameWidget.GetComponent<GroupMemberInfo>();
             if (info == null)
             {
@@ -50,6 +49,18 @@ namespace DuplicantPriorityGroups
             info.Location = info.Entity == null
                 ? (world == null ? "In transit" : world.GetProperName()) : info.Entity.Name;
             return moved;
+        }
+
+        // Unity's GetComponentInParent skips inactive objects, and collapsed sections hide their rows.
+        private static TableRow RowOf(GameObject widget)
+        {
+            for (Transform node = widget.transform; node != null; node = node.parent)
+            {
+                TableRow row = node.GetComponent<TableRow>();
+                if (row != null)
+                    return row;
+            }
+            return null;
         }
 
         private void BuildMemberOverlays(TableRow row, GroupMemberInfo info)

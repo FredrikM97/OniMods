@@ -272,6 +272,18 @@ public sealed class PriorityGroupsScreenTests : IDisposable
     }
 
     [Fact]
+    public void LocationRefreshHandlesRowsHiddenByACollapsedGroup()
+    {
+        var ada = scenario.AddMember(2, "Ada");
+        scenario.Owner.AssignMember(ada.Proxy, "Builders");
+        PriorityScreenScenario.Click(scenario.Header("Builders"), "CollapseGroup");
+        Assert.False(ada.Row.gameObject.activeSelf);
+
+        Assert.Null(Record.Exception(() => scenario.Owner.RefreshLocations()));
+        Assert.Equal(2, scenario.Owner.MemberId(ada.Row));
+    }
+
+    [Fact]
     public void CollapsingSortingAndDeletingKeepRowsInTheirGroups()
     {
         var burt = scenario.AddMember(1, "Burt");

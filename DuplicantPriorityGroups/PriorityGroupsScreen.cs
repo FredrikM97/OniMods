@@ -100,7 +100,7 @@ namespace DuplicantPriorityGroups
             names.on_load_action = (identity, widget) =>
             {
                 loadName?.Invoke(identity, widget);
-                LoadMember(identity, widget);
+                LoadMember(RowOf(widget), identity, widget);
             };
             if (screen.CloseButton == null)
                 throw new InvalidOperationException("The priorities screen has no close button.");
@@ -844,7 +844,7 @@ namespace DuplicantPriorityGroups
             foreach (KeyValuePair<TableRow, GameObject> widget in namesColumn.widgets_by_row)
             {
                 IAssignableIdentity identity = widget.Key == null ? null : widget.Key.GetIdentity();
-                if (identity != null && LoadMember(identity, widget.Value) &&
+                if (identity != null && LoadMember(widget.Key, identity, widget.Value) &&
                     state.GroupFor(MemberId(widget.Key)) == PriorityGroupState.DefaultId)
                     moved = true;
             }
@@ -897,7 +897,7 @@ namespace DuplicantPriorityGroups
                         column.on_load_action(row.GetIdentity(), widget);
             }
             foreach (TableRow row in rows)
-                LoadMember(row.GetIdentity(), namesColumn.widgets_by_row[row]);
+                LoadMember(row, row.GetIdentity(), namesColumn.widgets_by_row[row]);
             Arrange(comparison, reversed);
         }
 

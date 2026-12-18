@@ -21,10 +21,13 @@ namespace UnityEngine
                 ? value as T : gameObject?.Find<T>();
         }
 
+        // Like Unity, inactive objects are skipped.
         public T GetComponentInParent<T>() where T : class
         {
             for (Transform node = transform; node != null; node = node.parent)
             {
+                if (!node.gameObject.activeInHierarchy)
+                    continue;
                 T component = node.gameObject.GetComponent<T>();
                 if (component != null)
                     return component;
