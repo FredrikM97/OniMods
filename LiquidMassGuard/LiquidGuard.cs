@@ -114,16 +114,22 @@ namespace LiquidMassGuard
                 sliceTime[slice] = now;
         }
 
-        private void RequestRemoval(int cell, SimHashes element, float mass, byte world)
+        internal void RequestRemoval(int cell, SimHashes element, float mass, byte world)
         {
             Vector3 position = Grid.CellToPos(cell);
-            RequestCellRemoval(cell, world);
-            RequestCellRemoval(Grid.CellLeft(cell), world);
-            RequestCellRemoval(Grid.CellRight(cell), world);
-            RequestCellRemoval(Grid.CellAbove(cell), world);
-            RequestCellRemoval(Grid.CellBelow(cell), world);
+            bool dryRun = LiquidGuardOptions.DryRun;
+            if (!dryRun)
+            {
+                RequestCellRemoval(cell, world);
+                RequestCellRemoval(Grid.CellLeft(cell), world);
+                RequestCellRemoval(Grid.CellRight(cell), world);
+                RequestCellRemoval(Grid.CellAbove(cell), world);
+                RequestCellRemoval(Grid.CellBelow(cell), world);
+            }
 
-            string message = $"Requested removal of {mass:N0} kg of {element} at cell {cell} in world {world}.";
+            string message = dryRun
+                ? $"Dry run detected {mass:N0} kg of {element} at cell {cell} in world {world}; no liquid was removed."
+                : $"Requested removal of {mass:N0} kg of {element} at cell {cell} in world {world}.";
             Debug.LogWarning("[LiquidMassGuard] " + message);
             if (NotificationManager.Instance == null)
             {
@@ -132,8 +138,10 @@ namespace LiquidMassGuard
             }
 
             var notification = new Notification("Runaway liquid detected", NotificationType.Bad,
-                (notifications, data) => message +
-                    " The cell was changing rapidly. Liquid in adjacent tiles was also requested for removal. Click to view its location.",
+                (notifications, data) => message + (dryRun
+                    ? " Dry run is enabled; no liquid was removed."
+                    : " The cell was changing rapidly. Liquid in adjacent tiles was also requested for removal.") +
+                    " Click to view its location.",
                 expires: false, custom_click_callback: data => Focus(world, position),
                 show_dismiss_button: true);
             NotificationManager.Instance.AddNotification(notification);

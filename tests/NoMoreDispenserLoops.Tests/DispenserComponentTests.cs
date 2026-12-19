@@ -167,7 +167,7 @@ public sealed class DispenserComponentTests : RegistryTest
 
         partitioner.ChangeSolid(21, false);
         Assert.True(DropTileRegistry.IsCellExcluded(21));
-        Assert.Equal(1, DropTileRegistry.DropCellRefCount[21]);
+        Assert.Equal(1, DropTileRegistry.GetCellRefCount(21));
 
         partitioner.ChangeSolid(11, false);
         Assert.True(DropTileRegistry.IsCellExcluded(11));
@@ -190,7 +190,7 @@ public sealed class DispenserComponentTests : RegistryTest
         GameScenePartitioner.Instance.ChangeSolid(11, true);
 
         Assert.False(DropTileRegistry.IsCellExcluded(11));
-        Assert.Equal(2, DropTileRegistry.DropCellRefCount[21]);
+        Assert.Equal(2, DropTileRegistry.GetCellRefCount(21));
         first.TestCleanUp();
         Assert.True(DropTileRegistry.IsCellExcluded(21));
         second.TestCleanUp();

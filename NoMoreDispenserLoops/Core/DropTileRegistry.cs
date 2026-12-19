@@ -5,7 +5,7 @@ using HarmonyLib;
 /// <summary>Fast, reference-counted lookup of dispenser drop cells.</summary>
 public static class DropTileRegistry
 {
-    public static byte[] DropCellRefCount;
+    private static byte[] dropCellRefCount;
     private static readonly Dictionary<int, int> OverflowCounts = new Dictionary<int, int>();
     private static readonly Dictionary<int, List<NoMoreDispenserLoopsComponent>> CellOwners =
         new Dictionary<int, List<NoMoreDispenserLoopsComponent>>();
@@ -18,19 +18,19 @@ public static class DropTileRegistry
     internal static bool HasDispensers { get { return Dispensers.Count != 0; } }
     internal static bool HasPriorityExceptions { get { return priorityExceptions != 0; } }
 
-    public static void EnsureInitialized(int cellCount)
+    internal static void EnsureInitialized(int cellCount)
     {
         if (cellCount <= 0)
             throw new InvalidOperationException("No More Dispenser Loops: game grid is not initialized.");
-        if (DropCellRefCount == null)
+        if (dropCellRefCount == null)
             Initialize(cellCount);
-        else if (DropCellRefCount.Length != cellCount)
+        else if (dropCellRefCount.Length != cellCount)
             throw new InvalidOperationException("No More Dispenser Loops: game grid size changed unexpectedly.");
     }
 
-    public static void Initialize(int cellCount)
+    internal static void Initialize(int cellCount)
     {
-        DropCellRefCount = new byte[cellCount];
+        dropCellRefCount = new byte[cellCount];
         OverflowCounts.Clear();
         CellOwners.Clear();
         Dispensers.Clear();
@@ -38,9 +38,9 @@ public static class DropTileRegistry
         priorityExceptions = 0;
     }
 
-    public static void Clear()
+    internal static void Clear()
     {
-        DropCellRefCount = null;
+        dropCellRefCount = null;
         OverflowCounts.Clear();
         CellOwners.Clear();
         Dispensers.Clear();
@@ -50,13 +50,24 @@ public static class DropTileRegistry
 
     public static bool IsCellExcluded(int cell)
     {
-        byte[] counts = DropCellRefCount;
+        byte[] counts = dropCellRefCount;
         return counts != null && (uint)cell < (uint)counts.Length && counts[cell] != 0;
     }
 
-    public static void AddCell(int cell)
+    public static int GetCellRefCount(int cell)
     {
-        byte[] counts = DropCellRefCount;
+        byte[] counts = dropCellRefCount;
+        if (counts == null || (uint)cell >= (uint)counts.Length)
+            return 0;
+        int count = counts[cell];
+        if (OverflowCounts.TryGetValue(cell, out int overflow))
+            count += overflow;
+        return count;
+    }
+
+    internal static void AddCell(int cell)
+    {
+        byte[] counts = dropCellRefCount;
         if (counts == null)
             throw new InvalidOperationException("No More Dispenser Loops: registry is not initialized.");
         if ((uint)cell >= (uint)counts.Length)
@@ -74,9 +85,9 @@ public static class DropTileRegistry
         }
     }
 
-    public static void RemoveCell(int cell)
+    internal static void RemoveCell(int cell)
     {
-        byte[] counts = DropCellRefCount;
+        byte[] counts = dropCellRefCount;
         if (counts == null || (uint)cell >= (uint)counts.Length || counts[cell] == 0)
             return;
 
@@ -134,7 +145,7 @@ public static class DropTileRegistry
 
     internal static void RemoveCell(int cell, NoMoreDispenserLoopsComponent owner)
     {
-        if (DropCellRefCount == null)
+        if (dropCellRefCount == null)
             return;
         List<NoMoreDispenserLoopsComponent> owners;
         if (!CellOwners.TryGetValue(cell, out owners) || !owners.Remove(owner))
@@ -182,15 +193,7 @@ public static class DropTileRegistry
         List<NoMoreDispenserLoopsComponent> registeredOwners;
         if (!CellOwners.TryGetValue(cell, out registeredOwners))
             return false;
-        int count = DropCellRefCount[cell];
-        if (count == byte.MaxValue)
-        {
-            int overflow;
-            OverflowCounts.TryGetValue(cell, out overflow);
-            if (registeredOwners.Count < count || registeredOwners.Count - count != overflow)
-                return false;
-        }
-        else if (registeredOwners.Count != count)
+        if (registeredOwners.Count != GetCellRefCount(cell))
             return false;
         owners = registeredOwners;
         return true;

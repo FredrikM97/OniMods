@@ -72,11 +72,12 @@ namespace ModMenuOverride
         {
             owner = modMenuOverride;
             var conflicts = new List<string>();
+            ModMenuTabs.CopyIndex index = ModMenuTabs.RefreshCopyIndex(mods);
             if (mods != null)
             {
                 foreach (Mod mod in mods)
                 {
-                    if (mod.loaded_content != 0 && ModMenuTabs.IsOverriddenByLocal(mod, mods))
+                    if (mod.loaded_content != 0 && ModMenuTabs.IsOverriddenByLocal(mod, index))
                         conflicts.Add(mod.title);
                 }
             }

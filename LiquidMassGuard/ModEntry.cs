@@ -1,6 +1,9 @@
+using System.Collections.Generic;
 using HarmonyLib;
 using KMod;
+using Newtonsoft.Json;
 using PeterHan.PLib.Core;
+using PeterHan.PLib.Options;
 
 namespace LiquidMassGuard
 {
@@ -10,6 +13,8 @@ namespace LiquidMassGuard
         {
             base.OnLoad(harmony);
             PUtil.InitLibrary(false);
+            new POptions().RegisterOptions(this, typeof(LiquidGuardOptions));
+            (POptions.ReadSettings<LiquidGuardOptions>() ?? new LiquidGuardOptions()).OnOptionsChanged();
         }
     }
 
@@ -19,6 +24,28 @@ namespace LiquidMassGuard
         private static void Postfix(SaveGame __instance)
         {
             __instance.gameObject.AddOrGet<LiquidGuard>();
+        }
+    }
+
+    [ConfigFile(SharedConfigLocation: true)]
+    [JsonObject(MemberSerialization.OptIn)]
+    public sealed class LiquidGuardOptions : IOptions
+    {
+        internal static bool DryRun { get; private set; }
+
+        [JsonProperty]
+        [Option("Dry run",
+            "Detect runaway liquid and show a warning without removing liquid. Disabled by default.")]
+        public bool EnableDryRun { get; set; }
+
+        public IEnumerable<IOptionsEntry> CreateOptions()
+        {
+            return null;
+        }
+
+        public void OnOptionsChanged()
+        {
+            DryRun = EnableDryRun;
         }
     }
 }

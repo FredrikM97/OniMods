@@ -73,6 +73,19 @@ namespace TransitTubeOverlay.Patches
                     typeof(string)           // tooltip_header
                 });
 
+                if (ctor == null)
+                {
+                    Debug.LogError("[TransitTubeOverlay] OverlayToggleInfo constructor signature changed; " +
+                        "the transit tube toggle was not added.");
+                    return;
+                }
+                if (!typeof(KIconToggleMenu.ToggleInfo).IsAssignableFrom(overlayToggleInfoType))
+                {
+                    Debug.LogError("[TransitTubeOverlay] OverlayToggleInfo is no longer a ToggleInfo; " +
+                        "the transit tube toggle was not added.");
+                    return;
+                }
+
                 object newToggle = ctor.Invoke(new object[]
                 {
                     Strings.Get("STRINGS.UI.OVERLAYS.TRANSITTUBE.NAME").ToString(),     // text -- unused as far as i know
