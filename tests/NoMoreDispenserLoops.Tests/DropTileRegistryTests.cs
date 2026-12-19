@@ -19,13 +19,17 @@ public sealed class DropTileRegistryTests : RegistryTest
         for (int i = 0; i < 300; i++)
             DropTileRegistry.AddCell(10);
 
+        Assert.Equal(300, DropTileRegistry.GetCellRefCount(10));
+
         for (int i = 0; i < 299; i++)
         {
             DropTileRegistry.RemoveCell(10);
             Assert.True(DropTileRegistry.IsCellExcluded(10));
         }
 
+        Assert.Equal(1, DropTileRegistry.GetCellRefCount(10));
         DropTileRegistry.RemoveCell(10);
+        Assert.Equal(0, DropTileRegistry.GetCellRefCount(10));
         Assert.False(DropTileRegistry.HasExcludedCells);
     }
 

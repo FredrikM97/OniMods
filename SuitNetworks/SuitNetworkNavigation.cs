@@ -49,6 +49,7 @@ namespace SuitNetworks
         internal static void BeginWorld()
         {
             mainThreadId = Thread.CurrentThread.ManagedThreadId;
+            PublishWorldGrid(rocketSnapshot.RocketInteriors);
         }
 
         // One-item arrays are shared by route steps, so pathfinding does not allocate per step.
@@ -57,6 +58,73 @@ namespace SuitNetworks
         private static readonly ConcurrentDictionary<int,
             (string SuitType, string GroupId, bool Available, bool HasUsableSuit)[]> docks =
             new ConcurrentDictionary<int, (string, string, bool, bool)[]>();
+        private static readonly Dictionary<int, CellDockSnapshot> rocketDocksByCell =
+            new Dictionary<int, CellDockSnapshot>();
+        private static readonly Dictionary<int, Dictionary<RocketDockKey, int>> rocketDockCounts =
+            new Dictionary<int, Dictionary<RocketDockKey, int>>();
+        private static volatile RocketPathSnapshot rocketSnapshot = RocketPathSnapshot.Empty;
+
+        private readonly struct RocketDockKey : IEquatable<RocketDockKey>
+        {
+            internal readonly string SuitType;
+            internal readonly string GroupId;
+
+            internal RocketDockKey(string suitType, string groupId)
+            {
+                SuitType = suitType;
+                GroupId = groupId;
+            }
+
+            public bool Equals(RocketDockKey other)
+            {
+                return string.Equals(SuitType, other.SuitType, StringComparison.Ordinal) &&
+                    string.Equals(GroupId, other.GroupId, StringComparison.Ordinal);
+            }
+
+            public override bool Equals(object obj)
+            {
+                return obj is RocketDockKey other && Equals(other);
+            }
+
+            public override int GetHashCode()
+            {
+                unchecked
+                {
+                    return ((SuitType == null ? 0 : StringComparer.Ordinal.GetHashCode(SuitType)) * 397) ^
+                        (GroupId == null ? 0 : StringComparer.Ordinal.GetHashCode(GroupId));
+                }
+            }
+        }
+
+        private sealed class RocketPathSnapshot
+        {
+            internal static readonly RocketPathSnapshot Empty = new RocketPathSnapshot(
+                Array.Empty<byte>(), new bool[256], new Dictionary<int, HashSet<RocketDockKey>>());
+
+            internal readonly byte[] WorldByCell;
+            internal readonly bool[] RocketInteriors;
+            internal readonly Dictionary<int, HashSet<RocketDockKey>> RocketDocks;
+
+            internal RocketPathSnapshot(byte[] worldByCell, bool[] rocketInteriors,
+                Dictionary<int, HashSet<RocketDockKey>> rocketDocks)
+            {
+                WorldByCell = worldByCell;
+                RocketInteriors = rocketInteriors;
+                RocketDocks = rocketDocks;
+            }
+        }
+
+        private sealed class CellDockSnapshot
+        {
+            internal int World;
+            internal HashSet<RocketDockKey> Keys;
+
+            internal CellDockSnapshot(int world, HashSet<RocketDockKey> keys)
+            {
+                World = world;
+                Keys = keys;
+            }
+        }
 
         [ThreadStatic]
         private static RouteSearch routeSearch;
@@ -221,25 +289,36 @@ namespace SuitNetworks
             return result;
         }
 
-        // Indexed by world id. Rocket interiors are written on the main thread and read by pathfinding.
-        private static readonly bool[] rocketInteriors = new bool[256];
-
         internal static void SetRocketInterior(int world, bool interior)
         {
-            if (world >= 0 && world < rocketInteriors.Length)
-                rocketInteriors[world] = interior;
+            bool[] current = rocketSnapshot.RocketInteriors;
+            bool[] updated = current;
+            if (world >= 0 && world < current.Length && current[world] != interior)
+            {
+                updated = (bool[])current.Clone();
+                updated[world] = interior;
+            }
+            PublishWorldGrid(updated);
         }
 
         internal static bool IsRocketInterior(int world)
         {
-            return world >= 0 && world < rocketInteriors.Length && rocketInteriors[world];
+            bool[] interiors = rocketSnapshot.RocketInteriors;
+            return world >= 0 && world < interiors.Length && interiors[world];
         }
 
         private static bool EntersRocket(int fromCell, int toCell, out int rocket)
         {
-            byte[] worlds = Grid.WorldIdx;
-            rocket = worlds == null ? 0 : worlds[toCell];
-            return worlds != null && worlds[fromCell] != rocket && rocketInteriors[rocket];
+            RocketPathSnapshot snapshot = rocketSnapshot;
+            byte[] worlds = snapshot.WorldByCell;
+            if ((uint)fromCell >= (uint)worlds.Length || (uint)toCell >= (uint)worlds.Length)
+            {
+                rocket = 0;
+                return false;
+            }
+            rocket = worlds[toCell];
+            return worlds[fromCell] != rocket && rocket >= 0 &&
+                rocket < snapshot.RocketInteriors.Length && snapshot.RocketInteriors[rocket];
         }
 
         // A grouped suit may only be carried into a rocket that has a checkpoint dock for it.
@@ -247,18 +326,9 @@ namespace SuitNetworks
         {
             if (pickup.GroupId == null || !groups.ContainsKey(pickup.GroupId))
                 return true;
-            byte[] worlds = Grid.WorldIdx;
-            foreach (var entry in docks)
-            {
-                if (worlds[entry.Key] != rocket)
-                    continue;
-                foreach (var dock in entry.Value)
-                {
-                    if (dock.SuitType == pickup.SuitType && dock.GroupId == pickup.GroupId)
-                        return true;
-                }
-            }
-            return false;
+            Dictionary<int, HashSet<RocketDockKey>> checkpointsByWorld = rocketSnapshot.RocketDocks;
+            return checkpointsByWorld.TryGetValue(rocket, out HashSet<RocketDockKey> checkpoints) &&
+                checkpoints.Contains(new RocketDockKey(pickup.SuitType, pickup.GroupId));
         }
 
         internal static void AcceptRouteStep(PathFinder.PotentialPath path, PickupChoice[] choices)
@@ -413,16 +483,123 @@ namespace SuitNetworks
                 while (index < previous.Length && previous[index] == attached[index])
                     index++;
                 if (index == previous.Length)
+                {
+                    if (!rocketDocksByCell.ContainsKey(cell))
+                        UpdateRocketDockIndex(cell, RocketDockKeys(previous));
                     return;
+                }
             }
             var snapshot = new (string, string, bool, bool)[attached.Count];
             attached.CopyTo(snapshot, 0);
             docks[cell] = snapshot;
+            UpdateRocketDockIndex(cell, RocketDockKeys(snapshot));
         }
 
         internal static void RemoveMarker(int cell)
         {
             docks.TryRemove(cell, out _);
+            RemoveRocketDockIndex(cell);
+        }
+
+        private static HashSet<RocketDockKey> RocketDockKeys(
+            IList<(string SuitType, string GroupId, bool Available, bool HasUsableSuit)> attached)
+        {
+            var keys = new HashSet<RocketDockKey>();
+            foreach (var dock in attached)
+            {
+                if (dock.GroupId != null)
+                    keys.Add(new RocketDockKey(dock.SuitType, dock.GroupId));
+            }
+            return keys;
+        }
+
+        private static void UpdateRocketDockIndex(int cell, HashSet<RocketDockKey> keys)
+        {
+            byte[] worlds = rocketSnapshot.WorldByCell;
+            int world = (uint)cell < (uint)worlds.Length ? worlds[cell] : -1;
+            rocketDocksByCell.TryGetValue(cell, out CellDockSnapshot previous);
+            if (previous != null && previous.World == world && previous.Keys.SetEquals(keys))
+                return;
+
+            if (previous != null)
+                AdjustRocketDockCounts(previous.World, previous.Keys, -1);
+            if (keys.Count == 0)
+                rocketDocksByCell.Remove(cell);
+            else
+                rocketDocksByCell[cell] = new CellDockSnapshot(world, keys);
+            if (previous != null && previous.World != world)
+                PublishRocketDockWorld(previous.World);
+            if (keys.Count != 0)
+            {
+                AdjustRocketDockCounts(world, keys, 1);
+                PublishRocketDockWorld(world);
+            }
+            else if (previous != null && previous.World == world)
+                PublishRocketDockWorld(world);
+        }
+
+        private static void RemoveRocketDockIndex(int cell)
+        {
+            if (!rocketDocksByCell.TryGetValue(cell, out CellDockSnapshot previous))
+                return;
+            rocketDocksByCell.Remove(cell);
+            AdjustRocketDockCounts(previous.World, previous.Keys, -1);
+            PublishRocketDockWorld(previous.World);
+        }
+
+        private static void AdjustRocketDockCounts(int world, HashSet<RocketDockKey> keys, int delta)
+        {
+            if (world < 0)
+                return;
+            if (!rocketDockCounts.TryGetValue(world, out Dictionary<RocketDockKey, int> counts))
+            {
+                if (delta < 0)
+                    return;
+                counts = new Dictionary<RocketDockKey, int>();
+                rocketDockCounts.Add(world, counts);
+            }
+            foreach (RocketDockKey key in keys)
+            {
+                counts.TryGetValue(key, out int count);
+                count += delta;
+                if (count > 0)
+                    counts[key] = count;
+                else
+                    counts.Remove(key);
+            }
+            if (counts.Count == 0)
+                rocketDockCounts.Remove(world);
+        }
+
+        private static void PublishRocketDockWorld(int world)
+        {
+            RocketPathSnapshot current = rocketSnapshot;
+            var published = new Dictionary<int, HashSet<RocketDockKey>>(current.RocketDocks);
+            if (rocketDockCounts.TryGetValue(world, out Dictionary<RocketDockKey, int> counts))
+                published[world] = new HashSet<RocketDockKey>(counts.Keys);
+            else
+                published.Remove(world);
+            rocketSnapshot = new RocketPathSnapshot(current.WorldByCell, current.RocketInteriors, published);
+        }
+
+        private static void PublishWorldGrid(bool[] interiors)
+        {
+            byte[] current = Grid.WorldIdx;
+            byte[] snapshot = current == null ? Array.Empty<byte>() : (byte[])current.Clone();
+
+            rocketDockCounts.Clear();
+            foreach (KeyValuePair<int, CellDockSnapshot> entry in rocketDocksByCell)
+            {
+                entry.Value.World = (uint)entry.Key < (uint)snapshot.Length
+                    ? snapshot[entry.Key]
+                    : -1;
+            }
+            foreach (KeyValuePair<int, CellDockSnapshot> entry in rocketDocksByCell)
+                AdjustRocketDockCounts(entry.Value.World, entry.Value.Keys, 1);
+            var published = new Dictionary<int, HashSet<RocketDockKey>>();
+            foreach (KeyValuePair<int, Dictionary<RocketDockKey, int>> world in rocketDockCounts)
+                published[world.Key] = new HashSet<RocketDockKey>(world.Value.Keys);
+            rocketSnapshot = new RocketPathSnapshot(snapshot, interiors, published);
         }
 
         // Publish permissions independently of duplicant restoration: either can load first.
@@ -438,6 +615,9 @@ namespace SuitNetworks
         {
             pickups.Clear();
             docks.Clear();
+            rocketDocksByCell.Clear();
+            rocketDockCounts.Clear();
+            rocketSnapshot = RocketPathSnapshot.Empty;
             groups = new Dictionary<string, GroupAccess>(StringComparer.Ordinal);
         }
     }

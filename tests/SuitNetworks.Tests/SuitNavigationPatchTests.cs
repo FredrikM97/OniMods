@@ -731,6 +731,7 @@ namespace SuitNetworks
             Grid.WorldIdx = new byte[Grid.WidthInCells * 64];
             Array.Fill(Grid.WorldIdx, (byte)1, 1000, Grid.WorldIdx.Length - 1000);
             SuitNetworkNavigation.SetRocketInterior(1, true);
+            Grid.WorldIdx = null;
             const int outsideDoor = 150, insideDoor = 1050;
 
             SuitNetworkNavigation.RouteSearch previous = SuitNetworkNavigation.BeginRouteSearch();
@@ -759,10 +760,71 @@ namespace SuitNetworks
                 rocketMarker.Lockers.Add(CreateLocker(jet.Id, vacant: true, ready: false));
                 Publish(rocketMarker);
                 Assert.True(SuitNetworkNavigation.CheckRouteStep(42, board, outsideDoor, NavType.Floor, out _));
+                SuitNetworkNavigation.RemoveMarker(rocketMarker.Cell);
+                Assert.False(SuitNetworkNavigation.CheckRouteStep(42, board, outsideDoor, NavType.Floor, out _));
             }
             finally
             {
                 SuitNetworkNavigation.EndRouteSearch(previous);
+                SuitNetworkNavigation.SetRocketInterior(1, false);
+                Grid.WorldIdx = null;
+            }
+        }
+
+        [Fact]
+        public async Task RocketRouteChecksRemainSafeWhileDockAssignmentsChange()
+        {
+            SuitNetwork jet = SuitNetworkManager.Instance.Create("JetSuit");
+            SuitNetwork space = SuitNetworkManager.Instance.Create("Space");
+            SuitMarker source = CreateMarker();
+            Publish(source);
+            var rocketMarker = new SuitMarker { Cell = 1100 };
+            Grid.SetMarker(rocketMarker.Cell, Grid.SuitMarker.Flags.Operational);
+            rocketMarker.Lockers.Add(CreateLocker(space.Id, vacant: true, ready: false));
+            Publish(rocketMarker);
+            Grid.WorldIdx = new byte[Grid.WidthInCells * 64];
+            Array.Fill(Grid.WorldIdx, (byte)1, 1000, Grid.WorldIdx.Length - 1000);
+            SuitNetworkNavigation.SetRocketInterior(1, true);
+            Grid.WorldIdx = null;
+            SuitNetworkNavigation.RecordPickup(42, "Jet", jet.Id);
+            var board = new PathFinder.PotentialPath
+            {
+                cell = 1050,
+                flags = PathFinder.PotentialPath.Flags.PerformSuitChecks |
+                    PathFinder.PotentialPath.Flags.HasJetPack
+            };
+            var workerStarted = new ManualResetEventSlim();
+
+            Task worker = Task.Factory.StartNew(() =>
+            {
+                SuitNetworkNavigation.RouteSearch previous = SuitNetworkNavigation.BeginRouteSearch();
+                try
+                {
+                    workerStarted.Set();
+                    for (int i = 0; i < 50000; i++)
+                        SuitNetworkNavigation.CheckRouteStep(42, board, 150, NavType.Floor, out _);
+                }
+                finally
+                {
+                    SuitNetworkNavigation.EndRouteSearch(previous);
+                }
+            }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+
+            try
+            {
+                Assert.True(workerStarted.Wait(TimeSpan.FromSeconds(5)));
+                for (int i = 0; i < 256; i++)
+                {
+                    rocketMarker.Lockers.Clear();
+                    rocketMarker.Lockers.Add(CreateLocker((i & 1) == 0 ? jet.Id : space.Id,
+                        vacant: true, ready: false));
+                    Publish(rocketMarker);
+                    Thread.Yield();
+                }
+                await worker;
+            }
+            finally
+            {
                 SuitNetworkNavigation.SetRocketInterior(1, false);
                 Grid.WorldIdx = null;
             }

@@ -313,6 +313,30 @@ public sealed class CritterRequestsTests
     }
 
     [Fact]
+    public void RecountsAlternativesWhenSharedRoomDropOffBecomesFull()
+    {
+        var room = new CavityInfo();
+        DropOff(10, room, stored: 6, types: new[] { "Hatch", "Drecko" });
+        Capturable firstHatch = Critter(30);
+        Capturable secondHatch = Critter(31);
+        Capturable drecko = Critter(32, "Drecko");
+
+        Tick();
+
+        Assert.True(firstHatch.IsMarkedForCapture);
+        Assert.True(secondHatch.IsMarkedForCapture);
+        Assert.False(drecko.IsMarkedForCapture);
+        secondHatch.GetComponent<Prioritizable>().Priority = new PrioritySetting { Value = 2 };
+
+        DropOff(20, room, stored: 7, priority: 9, types: new[] { "Hatch" });
+        Tick();
+
+        Assert.True(secondHatch.IsMarkedForCapture);
+        Assert.Equal(5, secondHatch.GetComponent<Prioritizable>().Priority.Value);
+        Assert.False(drecko.IsMarkedForCapture);
+    }
+
+    [Fact]
     public void LeavesUnreachableUnwranglableAndManuallyMovingCrittersAlone()
     {
         DropOff(10, new CavityInfo(), stored: 0);

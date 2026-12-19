@@ -105,7 +105,7 @@ public sealed class Notifier : KMonoBehaviour
     public bool DisableNotifications;
     public void Add(Notification notification, string suffix = "")
     {
-        WhichPlantDied.ExistingPlantNotificationPatch.Prefix(notification, out bool isPlantDeath);
+        WhichPlantDied.ExistingPlantNotificationPatch.Prefix(this, notification, out bool isPlantDeath);
         if (!DisableNotifications && notification.Notifier == null)
         {
             notification.Notifier = this;

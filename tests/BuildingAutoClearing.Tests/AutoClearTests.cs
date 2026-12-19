@@ -284,6 +284,24 @@ public sealed class AutoClearTests
     }
 
     [Fact]
+    public void SolarPanelLeavesAnyExistingDigOrderUnchanged()
+    {
+        SolarPanelAutoClearing.AutoDig solar = CreateSolar();
+        Grid.Solid[21] = true;
+        var existingOrder = new GameObject();
+        Diggable diggable = existingOrder.AddComponent<Diggable>();
+        diggable.digTypeFlags = (int)Diggable.DiggableType.Backwall;
+        existingOrder.AddComponent<Prioritizable>().Priority = new PrioritySetting { Value = 2 };
+        Grid.Objects[21, (int)ObjectLayer.DigPlacer] = existingOrder;
+
+        Toggle(solar);
+
+        Assert.Same(existingOrder, Grid.Objects[21, (int)ObjectLayer.DigPlacer]);
+        Assert.Equal((int)Diggable.DiggableType.Backwall, diggable.digTypeFlags);
+        Assert.Equal(2, existingOrder.GetComponent<Prioritizable>().Priority.Value);
+    }
+
+    [Fact]
     public void BuildingWithoutOtherPriorityUsersCanSetDigOrderPriority()
     {
         AutoClear clearing = Create(11, new[] { 11 },

@@ -26,7 +26,7 @@ public sealed class PlantDeathNotificationTests : IDisposable
     public void ClickUsesCapturedPositionAndWorldWithoutThePlantsTransform()
     {
         var position = new Vector3(12.5f, 4.5f, 0f);
-        var plant = new GameObject { Cell = 12 };
+        var plant = CreatePlant(12);
         plant.transform.position = position;
         var notification = PlantNotification();
         camera.OrthographicSize = 23f;
@@ -58,7 +58,7 @@ public sealed class PlantDeathNotificationTests : IDisposable
             calls++;
         };
 
-        new GameObject { Cell = 12 }.AddOrGet<Notifier>().Add(notification);
+        CreatePlant(12).AddOrGet<Notifier>().Add(notification);
         Assert.Same(data, notification.customClickData);
         notification.customClickCallback(notification.customClickData);
 
@@ -71,7 +71,7 @@ public sealed class PlantDeathNotificationTests : IDisposable
     {
         cluster.activeWorldId = 2;
         camera.OrthographicSize = 23f;
-        var plant = new GameObject { Cell = 12 };
+        var plant = CreatePlant(12);
         plant.transform.position = new Vector3(12.5f, 4.5f, 0f);
         var notification = PlantNotification();
 
@@ -95,7 +95,7 @@ public sealed class PlantDeathNotificationTests : IDisposable
         var notifications = new Notification[2];
         for (int i = 0; i < notifications.Length; i++)
         {
-            var plant = new GameObject { Cell = 12 + i };
+            var plant = CreatePlant(12 + i);
             plant.transform.position = positions[i];
             notifications[i] = PlantNotification();
             notifications[i].customClickData = data[i];
@@ -124,7 +124,7 @@ public sealed class PlantDeathNotificationTests : IDisposable
     {
         var notification = PlantNotification();
 
-        new GameObject { Cell = -1 }.AddOrGet<Notifier>().Add(notification);
+        CreatePlant(-1).AddOrGet<Notifier>().Add(notification);
 
         Assert.Null(notification.customClickCallback);
         Assert.Single(Debug.Warnings);
@@ -134,7 +134,7 @@ public sealed class PlantDeathNotificationTests : IDisposable
     public void RemovedWorldDoesNotAttemptCameraNavigation()
     {
         var notification = PlantNotification();
-        new GameObject { Cell = 12 }.AddOrGet<Notifier>().Add(notification);
+        CreatePlant(12).AddOrGet<Notifier>().Add(notification);
         cluster.Worlds.Remove(2);
 
         notification.customClickCallback(notification.customClickData);
@@ -147,7 +147,7 @@ public sealed class PlantDeathNotificationTests : IDisposable
     public void MissingCameraReportsWarningInsteadOfFailing()
     {
         var notification = PlantNotification();
-        new GameObject { Cell = 12 }.AddOrGet<Notifier>().Add(notification);
+        CreatePlant(12).AddOrGet<Notifier>().Add(notification);
         CameraController.Instance = null;
 
         notification.customClickCallback(notification.customClickData);
@@ -165,9 +165,18 @@ public sealed class PlantDeathNotificationTests : IDisposable
     }
 
     [Fact]
+    public void MatchingTitleOnUnrelatedNotifierIsUnchanged()
+    {
+        var notification = PlantNotification();
+        new GameObject { Cell = 12 }.AddOrGet<Notifier>().Add(notification);
+
+        Assert.Null(notification.customClickCallback);
+    }
+
+    [Fact]
     public void ReaddingNotificationDoesNotWrapCallbackAgain()
     {
-        var notifier = new GameObject { Cell = 12 }.AddOrGet<Notifier>();
+        var notifier = CreatePlant(12).AddOrGet<Notifier>();
         var notification = PlantNotification();
         notifier.Add(notification);
         var callback = notification.customClickCallback;
@@ -225,7 +234,7 @@ public sealed class PlantDeathNotificationTests : IDisposable
     [Fact]
     public void DisabledNotifierDoesNotAttachCallback()
     {
-        var notifier = new GameObject { Cell = 12 }.AddOrGet<Notifier>();
+        var notifier = CreatePlant(12).AddOrGet<Notifier>();
         notifier.DisableNotifications = true;
         var notification = PlantNotification();
 
@@ -261,6 +270,13 @@ public sealed class PlantDeathNotificationTests : IDisposable
         Assert.NotNull(reporter);
         reporter.Initialize();
         return (plant, reporter, notifier);
+    }
+
+    private static GameObject CreatePlant(int cell)
+    {
+        var plant = new GameObject { Cell = cell };
+        plant.AddOrGet<PlantDeathReporter>();
+        return plant;
     }
 
     private static Notification PlantNotification() =>

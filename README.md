@@ -1,7 +1,7 @@
-# No More Dispenser Loops
+# OniMods
 
-Prevent duplicants from repeatedly picking up a dispenser's dropped debris to
-refill Automatic Dispensers. Other errands and Auto-Sweepers are unaffected.
+Independent mods for Oxygen Not Included. Each mod has its own folder and
+README with player-facing information.
 
 ## Mods
 
@@ -20,20 +20,3 @@ refill Automatic Dispensers. Other errands and Auto-Sweepers are unaffected.
 - [Auto Filling Critter Dropoffs](./AutoFillingCritterDropoffs/README.md)
 - [Transit Tube Overlay (Fixed)](./transitTubeOverlayFixed/README.md)
 - [Mod Menu Override](./ModMenuOverride/README.md)
-
-## Build and test
-
-In the dev container, download the ONI assemblies using a Steam account:
-
-```bash
-python3 scripts/download_oni_local.py
-```
-
-Builds use the downloaded assemblies or fall back to `lib/`. Set
-`ONI_MANAGED_DIR` to use another Managed directory. Build packages or run checks:
-
-```bash
-python3 scripts/package.py  # mod-named folders in dist/
-python3 .github/scripts/check.py  # formatting and tests
-python3 scripts/render_ui.py  # UI previews; see tests/Shared/README.md
-```

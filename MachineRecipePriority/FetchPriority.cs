@@ -119,13 +119,130 @@ namespace MachineRecipePriority
     {
         internal static int Choose(ComplexFabricator fabricator, RecipePriority priority, ComplexRecipe[] recipes)
         {
-            return priority.ChooseFetchTarget(recipes, fabricator, IsOpen, CanFetchDelegate);
+            using (var selection = new FetchSelection(fabricator))
+                return priority.ChooseFetchTarget(recipes, selection, IsOpen, CanFetch);
         }
 
-        private static readonly Func<ComplexFabricator, ComplexRecipe, bool> IsOpen =
-            (fabricator, recipe) => fabricator.GetRecipePrefetchCount(recipe) > 0;
+        private sealed class FetchSelection : IDisposable
+        {
+            private readonly Dictionary<Tag, FetchableAmountScan> amountScans =
+                new Dictionary<Tag, FetchableAmountScan>();
+            private readonly Dictionary<Tag, float> storedAmounts = new Dictionary<Tag, float>();
+            private bool inventoryResolved;
 
-        private static readonly Func<ComplexFabricator, ComplexRecipe, bool> CanFetchDelegate = CanFetch;
+            internal readonly ComplexFabricator Fabricator;
+            internal WorldInventory Inventory { get; private set; }
+
+            internal FetchSelection(ComplexFabricator fabricator)
+            {
+                Fabricator = fabricator;
+            }
+
+            internal bool CanFetch(ComplexRecipe recipe)
+            {
+                foreach (ComplexRecipe.RecipeElement ingredient in recipe.ingredients)
+                {
+                    if (!Fabricator.allowManualFluidDelivery)
+                    {
+                        Element element = ElementLoader.GetElement(ingredient.material);
+                        if (element != null && (element.IsLiquid || element.IsGas))
+                            continue;
+                    }
+
+                    float missing = ingredient.amount -
+                        GetStoredAmount(ingredient.material);
+                    if (missing < PICKUPABLETUNING.MINIMUM_PICKABLE_AMOUNT)
+                        continue;
+                    ResolveInventory();
+                    if (Inventory == null)
+                        return false;
+                    if (!amountScans.TryGetValue(ingredient.material, out FetchableAmountScan scan))
+                    {
+                        ICollection<Pickupable> pickupables = Inventory.GetPickupables(ingredient.material);
+                        scan = new FetchableAmountScan(pickupables, Fabricator.ForbiddenTags);
+                        amountScans.Add(ingredient.material, scan);
+                    }
+                    if (scan.AmountAvailable(missing) < missing)
+                        return false;
+                }
+                return true;
+            }
+
+            private float GetStoredAmount(Tag material)
+            {
+                if (!storedAmounts.TryGetValue(material, out float amount))
+                {
+                    amount = Fabricator.inStorage.GetAmountAvailable(material);
+                    storedAmounts.Add(material, amount);
+                }
+                return amount;
+            }
+
+            private void ResolveInventory()
+            {
+                if (inventoryResolved)
+                    return;
+                inventoryResolved = true;
+                Inventory = ClusterManager.Instance.GetWorld(Fabricator.GetMyWorldId())?.worldInventory;
+            }
+
+            public void Dispose()
+            {
+                foreach (FetchableAmountScan scan in amountScans.Values)
+                    scan.Dispose();
+                amountScans.Clear();
+            }
+        }
+
+        private sealed class FetchableAmountScan : IDisposable
+        {
+            private readonly Tag[] forbiddenTags;
+            private IEnumerator<Pickupable> pickups;
+            private float total;
+
+            internal FetchableAmountScan(ICollection<Pickupable> available, Tag[] forbiddenTags)
+            {
+                this.forbiddenTags = forbiddenTags;
+                pickups = available == null ? null : available.GetEnumerator();
+            }
+
+            internal float AmountAvailable(float wanted)
+            {
+                while (total < wanted && pickups != null)
+                {
+                    if (!pickups.MoveNext())
+                    {
+                        Dispose();
+                        break;
+                    }
+
+                    Pickupable pickupable = pickups.Current;
+                    if (pickupable == null)
+                        continue;
+                    KPrefabID id = pickupable.KPrefabID;
+                    if (id.HasTag(GameTags.StoredPrivate) ||
+                        (forbiddenTags != null && id.HasAnyTags(forbiddenTags)))
+                        continue;
+                    Storage storage = pickupable.storage;
+                    if (storage != null && !storage.allowItemRemoval)
+                        continue;
+                    total += pickupable.TotalAmount;
+                }
+                return total;
+            }
+
+            public void Dispose()
+            {
+                pickups?.Dispose();
+                pickups = null;
+            }
+        }
+
+        private static readonly Func<FetchSelection, ComplexRecipe, bool> IsOpen =
+            (selection, recipe) => selection.Fabricator.GetRecipePrefetchCount(recipe) > 0;
+
+        private static readonly Func<FetchSelection, ComplexRecipe, bool> CanFetch =
+            (selection, recipe) => selection.CanFetch(recipe);
 
         // Keeps the current target while an item is being carried, since carried
         // items are not counted as available.
@@ -137,51 +254,6 @@ namespace MachineRecipePriority
                     return true;
             }
             return false;
-        }
-
-        private static bool CanFetch(ComplexFabricator fabricator, ComplexRecipe recipe)
-        {
-            WorldInventory inventory = ClusterManager.Instance.GetWorld(fabricator.GetMyWorldId())?.worldInventory;
-            foreach (ComplexRecipe.RecipeElement ingredient in recipe.ingredients)
-            {
-                if (!fabricator.allowManualFluidDelivery)
-                {
-                    Element element = ElementLoader.GetElement(ingredient.material);
-                    if (element != null && (element.IsLiquid || element.IsGas))
-                        continue;
-                }
-                float missing = ingredient.amount - fabricator.inStorage.GetAmountAvailable(ingredient.material);
-                if (missing < PICKUPABLETUNING.MINIMUM_PICKABLE_AMOUNT)
-                    continue;
-                if (inventory == null ||
-                    FetchableAmount(inventory, ingredient.material, fabricator.ForbiddenTags, missing) < missing)
-                    return false;
-            }
-            return true;
-        }
-
-        private static float FetchableAmount(WorldInventory inventory, Tag material, Tag[] forbiddenTags,
-            float wanted)
-        {
-            ICollection<Pickupable> pickupables = inventory.GetPickupables(material);
-            if (pickupables == null)
-                return 0f;
-            float total = 0f;
-            foreach (Pickupable pickupable in pickupables)
-            {
-                if (pickupable == null)
-                    continue;
-                KPrefabID id = pickupable.KPrefabID;
-                if (id.HasTag(GameTags.StoredPrivate) || (forbiddenTags != null && id.HasAnyTags(forbiddenTags)))
-                    continue;
-                Storage storage = pickupable.storage;
-                if (storage != null && !storage.allowItemRemoval)
-                    continue;
-                total += pickupable.TotalAmount;
-                if (total >= wanted)
-                    break;
-            }
-            return total;
         }
     }
 }

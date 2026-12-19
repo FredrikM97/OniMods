@@ -10,11 +10,13 @@ namespace AutoFillingCritterDropoffs
         private sealed class Destination
         {
             internal CreatureDeliveryPoint Point;
+            internal Storage Storage;
             internal CavityInfo Room;
             internal HashSet<Tag> Tags;
             internal PrioritySetting Priority;
             internal byte World;
             internal int Remaining;
+            internal List<int> CandidateIndices;
         }
 
         private struct Candidate
@@ -26,6 +28,8 @@ namespace AutoFillingCritterDropoffs
             internal int World;
             internal CavityInfo Room;
             internal Tag Tag;
+            internal int AvailableDestinationCount;
+            internal List<Destination> CompatibleDestinations;
 
             internal Candidate(KPrefabID prefab, Capturable capture, bool excludeSourceRoom, bool existing)
             {
@@ -38,6 +42,8 @@ namespace AutoFillingCritterDropoffs
                 Room = World >= 0 && excludeSourceRoom
                     ? Game.Instance.roomProber.GetCavityForCell(cell) : null;
                 Tag = prefab.PrefabTag;
+                AvailableDestinationCount = 0;
+                CompatibleDestinations = null;
             }
         }
 
@@ -53,8 +59,23 @@ namespace AutoFillingCritterDropoffs
 
         private readonly List<CreatureDeliveryPoint> dropOffs = new List<CreatureDeliveryPoint>();
         private readonly List<Destination> destinations = new List<Destination>();
+        private readonly List<Candidate> candidates = new List<Candidate>();
+        private readonly List<List<int>> destinationCandidateLists = new List<List<int>>();
         private readonly HashSet<KPrefabID> accountedFor = new HashSet<KPrefabID>();
         private readonly HashSet<Capturable> ownedCaptures = new HashSet<Capturable>();
+        private readonly HashSet<Capturable> selectedCaptures = new HashSet<Capturable>();
+        private readonly HashSet<FetchAreaChore> countedAreas = new HashSet<FetchAreaChore>();
+        private readonly List<Pickupable> areaPickups = new List<Pickupable>();
+        private readonly Dictionary<(int World, Tag Tag), List<Destination>> destinationsByWorldAndTag =
+            new Dictionary<(int, Tag), List<Destination>>();
+        private readonly Dictionary<CavityInfo, List<Destination>> destinationsByRoom =
+            new Dictionary<CavityInfo, List<Destination>>();
+        private readonly Dictionary<CavityInfo, HashSet<Tag>> protectedTagsByRoom =
+            new Dictionary<CavityInfo, HashSet<Tag>>();
+        private readonly Dictionary<Storage, Destination> destinationsByStorage =
+            new Dictionary<Storage, Destination>();
+        private readonly Stack<List<Destination>> destinationListPool = new Stack<List<Destination>>();
+        private readonly Stack<HashSet<Tag>> protectedTagPool = new Stack<HashSet<Tag>>();
 
         internal static CritterRequests Instance { get; private set; }
 
@@ -86,9 +107,12 @@ namespace AutoFillingCritterDropoffs
             if (Game.Instance == null || Game.Instance.roomProber == null || MinionGroupProber.Get() == null)
                 return;
 
+            candidates.Clear();
             RefreshDestinations();
             accountedFor.Clear();
             ownedCaptures.Clear();
+            selectedCaptures.Clear();
+            countedAreas.Clear();
             for (int i = automaticCaptures.Count - 1; i >= 0; i--)
             {
                 Capturable capturable = automaticCaptures[i].Get();
@@ -99,14 +123,13 @@ namespace AutoFillingCritterDropoffs
             }
 
             CountDeliveries();
-            var selected = new HashSet<Capturable>();
             if (destinations.Exists(destination => destination.Remaining > 0))
-                SelectCaptures(selected);
+                SelectCaptures();
 
             for (int i = automaticCaptures.Count - 1; i >= 0; i--)
             {
                 Capturable capturable = automaticCaptures[i].Get();
-                if (capturable != null && selected.Contains(capturable))
+                if (capturable != null && selectedCaptures.Contains(capturable))
                     continue;
                 if (capturable != null && capturable.IsMarkedForCapture)
                     capturable.MarkForCapture(false);
@@ -115,9 +138,17 @@ namespace AutoFillingCritterDropoffs
         }
 
         // Scans every critter in the world, so it only runs when a drop-off still has room.
-        private void SelectCaptures(HashSet<Capturable> selected)
+        private void SelectCaptures()
         {
-            var candidates = new List<Candidate>();
+            while (destinationCandidateLists.Count < destinations.Count)
+                destinationCandidateLists.Add(new List<int>());
+            for (int i = 0; i < destinations.Count; i++)
+            {
+                List<int> candidateIndices = destinationCandidateLists[i];
+                candidateIndices.Clear();
+                destinations[i].CandidateIndices = candidateIndices;
+            }
+
             // Every bagged or trapped critter is also Capturable, so this skips all other items in the world.
             foreach (Capturable capturable in Components.Capturables.Items)
             {
@@ -128,12 +159,12 @@ namespace AutoFillingCritterDropoffs
                     prefab.HasTag(GameTags.Dead) || prefab.HasTag(GameTags.MarkedForMove) ||
                     accountedFor.Contains(prefab))
                     continue;
-                var candidate = new Candidate(prefab, null, false, true);
+                Candidate candidate = IndexCandidate(new Candidate(prefab, null, false, true));
                 if (!HasDestination(candidate))
                     continue;
                 Pickupable pickup = capturable.GetComponent<Pickupable>();
                 if (pickup != null && pickup.IsReachable())
-                    candidates.Add(candidate);
+                    AddCandidate(candidate);
             }
             foreach (Capturable capturable in Components.Capturables.Items)
             {
@@ -141,12 +172,12 @@ namespace AutoFillingCritterDropoffs
                     continue;
                 bool manual = capturable.IsMarkedForCapture && !ownedCaptures.Contains(capturable);
                 KPrefabID prefab = capturable.GetComponent<KPrefabID>();
-                var candidate = new Candidate(prefab, manual ? null : capturable, true,
-                    capturable.IsMarkedForCapture);
+                Candidate candidate = IndexCandidate(new Candidate(prefab, manual ? null : capturable, true,
+                    capturable.IsMarkedForCapture));
                 if ((!manual && IsProtected(candidate)) || !HasDestination(candidate) ||
                     !MinionGroupProber.Get().IsReachable(capturable))
                     continue;
-                candidates.Add(candidate);
+                AddCandidate(candidate);
             }
 
             foreach (Destination destination in destinations)
@@ -156,22 +187,12 @@ namespace AutoFillingCritterDropoffs
                     Candidate best = default;
                     bool found = false;
                     int bestAlternatives = int.MaxValue;
-                    foreach (Candidate candidate in candidates)
+                    foreach (int candidateIndex in destination.CandidateIndices)
                     {
-                        if (accountedFor.Contains(candidate.Prefab) ||
-                            !CanDeliverTo(destination, candidate))
+                        Candidate candidate = candidates[candidateIndex];
+                        if (accountedFor.Contains(candidate.Prefab))
                             continue;
-                        int alternatives = 0;
-                        foreach (Destination other in destinations)
-                        {
-                            if (other != destination && other.Remaining > 0 &&
-                                CanDeliverTo(other, candidate))
-                            {
-                                alternatives++;
-                                if (alternatives > bestAlternatives)
-                                    break;
-                            }
-                        }
+                        int alternatives = candidate.AvailableDestinationCount - 1;
                         if (alternatives < bestAlternatives ||
                             (alternatives == bestAlternatives && candidate.Existing &&
                                 (!found || !best.Existing)))
@@ -190,7 +211,7 @@ namespace AutoFillingCritterDropoffs
                     ReserveRoom(destination, best.Prefab.PrefabTag);
                     if (best.Capture != null)
                     {
-                        selected.Add(best.Capture);
+                        selectedCaptures.Add(best.Capture);
                         best.Capture.MarkForCapture(true, destination.Priority, updateMarkedPriority: true);
                         if (best.Capture.IsMarkedForCapture && !ownedCaptures.Contains(best.Capture))
                             automaticCaptures.Add(new Ref<Capturable>(best.Capture));
@@ -201,6 +222,7 @@ namespace AutoFillingCritterDropoffs
 
         private void RefreshDestinations()
         {
+            ClearDestinationIndexes();
             destinations.Clear();
             foreach (CreatureDeliveryPoint point in dropOffs)
             {
@@ -214,27 +236,123 @@ namespace AutoFillingCritterDropoffs
                 if (room == null)
                     continue;
                 capacity.RefreshCreatureCount();
-                destinations.Add(new Destination
+                Storage storage = point.GetComponent<Storage>();
+                var destination = new Destination
                 {
                     Point = point,
                     Room = room,
                     Tags = point.GetComponent<TreeFilterable>().GetTags(),
                     Priority = point.GetComponent<Prioritizable>().GetMasterPriority(),
                     World = Grid.WorldIdx[cell],
+                    Storage = storage,
                     Remaining = CreatureDeliveryPoint.States.ShouldBeOn(point.smi) &&
-                        MinionGroupProber.Get().IsReachable(point.GetComponent<Storage>())
+                        MinionGroupProber.Get().IsReachable(storage)
                         ? capacity.creatureLimit - capacity.storedCreatureCount : 0
-                });
+                };
+                destinations.Add(destination);
+                destinationsByStorage[storage] = destination;
             }
             destinations.Sort((left, right) => right.Priority.CompareTo(left.Priority));
+            IndexDestinations();
+        }
+
+        private void ClearDestinationIndexes()
+        {
+            foreach (List<Destination> matches in destinationsByWorldAndTag.Values)
+            {
+                matches.Clear();
+                destinationListPool.Push(matches);
+            }
+            destinationsByWorldAndTag.Clear();
+            foreach (List<Destination> roomDestinations in destinationsByRoom.Values)
+            {
+                roomDestinations.Clear();
+                destinationListPool.Push(roomDestinations);
+            }
+            destinationsByRoom.Clear();
+            foreach (HashSet<Tag> tags in protectedTagsByRoom.Values)
+            {
+                tags.Clear();
+                protectedTagPool.Push(tags);
+            }
+            protectedTagsByRoom.Clear();
+            destinationsByStorage.Clear();
+        }
+
+        private List<Destination> GetDestinationList()
+        {
+            return destinationListPool.Count == 0 ? new List<Destination>() : destinationListPool.Pop();
+        }
+
+        private HashSet<Tag> GetProtectedTagSet()
+        {
+            return protectedTagPool.Count == 0 ? new HashSet<Tag>() : protectedTagPool.Pop();
+        }
+
+        private void IndexDestinations()
+        {
+            foreach (Destination destination in destinations)
+            {
+                if (!destinationsByRoom.TryGetValue(destination.Room, out List<Destination> roomDestinations))
+                {
+                    roomDestinations = GetDestinationList();
+                    destinationsByRoom.Add(destination.Room, roomDestinations);
+                }
+                roomDestinations.Add(destination);
+
+                if (!protectedTagsByRoom.TryGetValue(destination.Room, out HashSet<Tag> protectedTags))
+                {
+                    protectedTags = GetProtectedTagSet();
+                    protectedTagsByRoom.Add(destination.Room, protectedTags);
+                }
+                protectedTags.UnionWith(destination.Tags);
+
+                foreach (Tag tag in destination.Tags)
+                {
+                    var key = (World: (int)destination.World, Tag: tag);
+                    if (!destinationsByWorldAndTag.TryGetValue(key, out List<Destination> matches))
+                    {
+                        matches = GetDestinationList();
+                        destinationsByWorldAndTag.Add(key, matches);
+                    }
+                    matches.Add(destination);
+                }
+            }
+        }
+
+        private Candidate IndexCandidate(Candidate candidate)
+        {
+            destinationsByWorldAndTag.TryGetValue((candidate.World, candidate.Tag),
+                out candidate.CompatibleDestinations);
+            if (candidate.CompatibleDestinations != null)
+            {
+                foreach (Destination destination in candidate.CompatibleDestinations)
+                {
+                    if (destination.Remaining > 0 &&
+                        (!candidate.ExcludeSourceRoom || destination.Room != candidate.Room))
+                        candidate.AvailableDestinationCount++;
+                }
+            }
+            return candidate;
+        }
+
+        private void AddCandidate(Candidate candidate)
+        {
+            int candidateIndex = candidates.Count;
+            candidates.Add(candidate);
+            foreach (Destination destination in candidate.CompatibleDestinations)
+            {
+                if (destination.Remaining > 0 &&
+                    (!candidate.ExcludeSourceRoom || destination.Room != candidate.Room))
+                    destination.CandidateIndices.Add(candidateIndex);
+            }
         }
 
         private void CountDeliveries()
         {
-            var areas = new HashSet<FetchAreaChore>();
             foreach (Destination destination in destinations)
             {
-                foreach (UnityEngine.GameObject item in destination.Point.GetComponent<Storage>().items)
+                foreach (UnityEngine.GameObject item in destination.Storage.items)
                 {
                     if (item != null)
                         CountDelivery(destination, item.GetComponent<KPrefabID>());
@@ -248,7 +366,7 @@ namespace AutoFillingCritterDropoffs
                         ChoreDriver driver = chore.fetcher != null
                             ? chore.fetcher.GetComponent<ChoreDriver>() : null;
                         FetchAreaChore area = driver != null ? driver.GetCurrentChore() as FetchAreaChore : null;
-                        if (area != null && areas.Add(area))
+                        if (area != null && countedAreas.Add(area))
                             CountAreaDeliveries(area, chore.fetcher);
                         else if (area == null && chore.fetchTarget != null)
                             CountDelivery(destination, chore.fetchTarget.KPrefabID);
@@ -259,7 +377,7 @@ namespace AutoFillingCritterDropoffs
 
         private void CountAreaDeliveries(FetchAreaChore area, UnityEngine.GameObject fetcher)
         {
-            var pickups = new List<Pickupable>();
+            areaPickups.Clear();
             Storage storage = fetcher.GetComponent<Storage>();
             if (storage != null)
             {
@@ -267,13 +385,13 @@ namespace AutoFillingCritterDropoffs
                 {
                     Pickupable pickup = item != null ? item.GetComponent<Pickupable>() : null;
                     if (pickup != null)
-                        pickups.Add(pickup);
+                        areaPickups.Add(pickup);
                 }
             }
             foreach (FetchAreaChore.StatesInstance.Reservation reservation in FetchReservations(area.smi))
             {
                 if (reservation.pickupable != null)
-                    pickups.Add(reservation.pickupable);
+                    areaPickups.Add(reservation.pickupable);
             }
 
             foreach (FetchAreaChore.StatesInstance.Delivery delivery in area.smi.deliveries)
@@ -281,7 +399,7 @@ namespace AutoFillingCritterDropoffs
                 FetchChore chore = delivery.chore;
                 if (chore == null)
                     continue;
-                foreach (Pickupable pickup in pickups)
+                foreach (Pickupable pickup in areaPickups)
                 {
                     KPrefabID prefab = pickup.KPrefabID;
                     if (prefab == null || accountedFor.Contains(prefab) ||
@@ -290,15 +408,15 @@ namespace AutoFillingCritterDropoffs
                         (chore.criteria == FetchChore.MatchCriteria.MatchID
                             ? !chore.tags.Contains(prefab.PrefabTag) : !prefab.HasTag(chore.tagsFirst)))
                         continue;
-                    Destination destination = destinations.Find(item =>
-                        item.Point.GetComponent<Storage>() == delivery.destination);
-                    if (destination != null)
+                    if (delivery.destination != null &&
+                        destinationsByStorage.TryGetValue(delivery.destination, out Destination destination))
                         CountDelivery(destination, prefab);
                     else
                         accountedFor.Add(prefab);
                     break;
                 }
             }
+            areaPickups.Clear();
         }
 
         private void CountDelivery(Destination destination, KPrefabID prefab)
@@ -309,37 +427,45 @@ namespace AutoFillingCritterDropoffs
 
         private bool HasDestination(Candidate candidate)
         {
-            foreach (Destination destination in destinations)
-                if (destination.Remaining > 0 && CanDeliverTo(destination, candidate))
-                    return true;
-            return false;
-        }
-
-        private static bool CanDeliverTo(Destination destination, Candidate candidate)
-        {
-            return candidate.World == destination.World && destination.Tags.Contains(candidate.Tag) &&
-                (!candidate.ExcludeSourceRoom || destination.Room != candidate.Room);
+            return candidate.AvailableDestinationCount > 0;
         }
 
         private void ReserveRoom(Destination destination, Tag tag)
         {
             // Drop-offs in the same room share arrivals, including overlapping filters.
-            foreach (Destination other in destinations)
+            if (!destinationsByRoom.TryGetValue(destination.Room, out List<Destination> roomDestinations))
+                return;
+            foreach (Destination other in roomDestinations)
             {
                 if (other.Room == destination.Room &&
                     (!other.Point.critterCapacity.filteredCount || other.Tags.Contains(tag)))
+                {
+                    bool wasAvailable = other.Remaining > 0;
                     other.Remaining--;
+                    if (wasAvailable && other.Remaining <= 0)
+                        RemoveDestinationFromCandidateCounts(other);
+                }
+            }
+        }
+
+        private void RemoveDestinationFromCandidateCounts(Destination destination)
+        {
+            if (destination.CandidateIndices == null)
+                return;
+            // Availability only decreases during selection, so each linked candidate loses this option once.
+            foreach (int candidateIndex in destination.CandidateIndices)
+            {
+                Candidate candidate = candidates[candidateIndex];
+                candidate.AvailableDestinationCount--;
+                candidates[candidateIndex] = candidate;
             }
         }
 
         private bool IsProtected(Candidate candidate)
         {
-            foreach (Destination destination in destinations)
-            {
-                if (destination.Room == candidate.Room && destination.Tags.Contains(candidate.Tag))
-                    return true;
-            }
-            return false;
+            return candidate.Room != null &&
+                protectedTagsByRoom.TryGetValue(candidate.Room, out HashSet<Tag> tags) &&
+                tags.Contains(candidate.Tag);
         }
 
         private static bool CanRequest(Capturable capturable)

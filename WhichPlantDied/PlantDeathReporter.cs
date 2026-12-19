@@ -19,10 +19,11 @@ namespace WhichPlantDied
     [HarmonyPatch(typeof(Notifier), nameof(Notifier.Add))]
     internal static class ExistingPlantNotificationPatch
     {
-        internal static void Prefix(Notification notification, out bool __state)
+        internal static void Prefix(Notifier __instance, Notification notification, out bool __state)
         {
             __state = notification != null &&
                 notification.Notifier == null &&
+                __instance.GetComponent<PlantDeathReporter>() != null &&
                 notification.titleText == (string)STRINGS.CREATURES.STATUSITEMS.PLANTDEATH.NOTIFICATION;
         }
 
