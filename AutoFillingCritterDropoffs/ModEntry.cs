@@ -5,6 +5,15 @@ using PeterHan.PLib.Core;
 
 namespace AutoFillingCritterDropoffs
 {
+    [HarmonyPatch(typeof(Game), "OnDestroy")]
+    internal static class RequestManagerCleanup
+    {
+        private static void Prefix()
+        {
+            CritterRequests.Reset();
+        }
+    }
+
     public sealed class ModEntry : UserMod2
     {
         public override void OnLoad(Harmony harmony)
