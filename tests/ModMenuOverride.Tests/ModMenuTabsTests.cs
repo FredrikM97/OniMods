@@ -588,6 +588,27 @@ namespace ModMenuOverride
         }
 
         [Fact]
+        public void ModListChangesInPlaceRebuildTheCopyIndex()
+        {
+            Mod subscribed = Subscribed("Shared");
+            Mod local = Local("Shared");
+            var mods = new List<Mod> { subscribed, local };
+            Global.Instance = new Global { modManager = new Manager { mods = mods } };
+            HarmonyLib.Harmony.PatchesApplied = true;
+
+            Assert.False(subscribed.IsEnabledForActiveDlc());
+            // Like Manager.Unsubscribe/Update: mutate the same list, then call Update(object).
+            mods.Remove(local);
+            ModListChangedPatch.Prefix();
+            Assert.True(subscribed.IsEnabledForActiveDlc());
+
+            Mod replacement = Local("Shared");
+            mods.Add(replacement);
+            ModListChangedPatch.Prefix();
+            Assert.False(subscribed.IsEnabledForActiveDlc());
+        }
+
+        [Fact]
         public void LateStartupWarnsAndCanSaveTheCorrectOrderBeforeRestarting()
         {
             Mod subscribed = Subscribed("Shared");

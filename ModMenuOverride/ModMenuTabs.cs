@@ -281,10 +281,11 @@ namespace ModMenuOverride
             updateToggleAllButton.Invoke(screen, null);
         }
 
+        private static readonly FieldInfo entryParent = AccessTools.Field(typeof(ModsScreen), "entryParent");
+
         private static Transform GetEntryParent(ModsScreen screen)
         {
-            FieldInfo field = AccessTools.Field(typeof(ModsScreen), "entryParent");
-            return field?.GetValue(screen) as Transform;
+            return entryParent?.GetValue(screen) as Transform;
         }
 
         internal static List<Mod> GetMods()
@@ -300,6 +301,12 @@ namespace ModMenuOverride
             indexedMods = mods as List<Mod>;
             copyIndex = new CopyIndex(mods);
             return copyIndex;
+        }
+
+        internal static void InvalidateCopyIndex()
+        {
+            copyIndex = null;
+            indexedMods = null;
         }
 
         private static CopyIndex GetCopyIndex(IEnumerable<Mod> mods)
