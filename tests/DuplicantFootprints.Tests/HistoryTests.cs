@@ -34,6 +34,61 @@ public sealed class HistoryTests
     }
 
     [Fact]
+    public void WarmViewsApplyNewRecordsWithoutRescanningRetainedHistory()
+    {
+        int worldLookups = 0;
+        var store = new HistoryStore(new Dictionary<int, DuplicantFootprintHistory>(), _ =>
+        {
+            worldLookups++;
+            return 0;
+        });
+        for (int cycle = 10; cycle < 15; cycle++)
+        {
+            for (int cell = 0; cell < 100; cell++)
+                store.Record(1, cell, cycle, 5, 1f, false, true);
+        }
+        Snapshot oldColony = store.GetSnapshot(null, 0);
+        Snapshot oldIndividual = store.GetSnapshot(1, 0);
+        worldLookups = 0;
+
+        store.Record(1, 0, 14, 5, 2f, true, true);
+        Snapshot colony = store.GetSnapshot(null, 0);
+        Snapshot individual = store.GetSnapshot(1, 0);
+
+        Assert.Equal(1, worldLookups);
+        Assert.Equal(502f, colony.Totals.Seconds);
+        Assert.Equal(colony.Totals.Seconds, individual.Totals.Seconds);
+        Assert.Equal(500f, oldColony.Totals.Seconds);
+        Assert.Equal(500f, oldIndividual.Totals.Seconds);
+
+        store.Prune(15, 5);
+        Assert.Equal(402f, store.GetSnapshot(null, 0).Totals.Seconds);
+        Assert.Equal(402f, store.GetSnapshot(1, 0).Totals.Seconds);
+    }
+
+    [Fact]
+    public void WorldChangesAndClosingViewsDiscardAggregatesWithoutDiscardingHistory()
+    {
+        int world = 0;
+        var store = new HistoryStore(new Dictionary<int, DuplicantFootprintHistory>(), _ => world);
+        store.Record(1, 10, 10, 5, 2f, true, true);
+        Snapshot original = store.GetSnapshot(null, 0);
+        store.GetSnapshot(1, 0);
+        store.GetSummary(1, 0);
+
+        world = 1;
+        store.InvalidateWorlds();
+
+        Assert.Empty(store.GetSnapshot(null, 0).Cells);
+        Assert.Equal(2f, store.GetSnapshot(1, 1).Totals.Seconds);
+        Assert.Equal(2f, store.GetSummary(1, 1).Seconds);
+        store.ReleaseViewCaches();
+        store.Record(1, 10, 10, 5, 3f, false, true);
+        Assert.Equal(5f, store.GetSnapshot(null, 1).Totals.Seconds);
+        Assert.Equal(2f, original.Totals.Seconds);
+    }
+
+    [Fact]
     public void SeparatesDuplicantsAndWorldsButCanCombineColonyTraffic()
     {
         var history = new FootprintsHistory();

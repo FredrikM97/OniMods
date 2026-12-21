@@ -34,6 +34,11 @@ namespace DuplicantFootprints
             Overlay.Reset();
         }
 
+        internal void InvalidateWorlds()
+        {
+            store?.InvalidateWorlds();
+        }
+
         public void Sim1000ms(float dt)
         {
             Prune();

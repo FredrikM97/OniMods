@@ -57,6 +57,7 @@ namespace DuplicantFootprints
             ClearSnapshot();
             lastSnapshot = null;
             lastScale = null;
+            FootprintsHistory.Instance?.Store.ReleaseViewCaches();
         }
 
         internal void Inspect(MinionIdentity identity)
