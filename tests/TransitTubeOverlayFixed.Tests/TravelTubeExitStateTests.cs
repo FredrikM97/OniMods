@@ -20,4 +20,18 @@ public sealed class TravelTubeExitStateTests
         markedTube.SetIsValidExitOnly(false);
         Assert.False(markedTube.GetIsValidExitOnly());
     }
+
+    [Fact]
+    public void ClearForgetsEveryMarkedTube()
+    {
+        var first = new TravelTube();
+        var second = new TravelTube();
+        first.SetIsValidExitOnly(true);
+        second.SetIsValidExitOnly(true);
+
+        TravelTubeExt.Clear();
+
+        Assert.False(first.GetIsValidExitOnly());
+        Assert.False(second.GetIsValidExitOnly());
+    }
 }

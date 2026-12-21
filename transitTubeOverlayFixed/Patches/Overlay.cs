@@ -185,6 +185,41 @@ namespace TransitTubeOverlay.Patches
         }
 
         /**
+         * Vanilla stops refreshing exits once a tube is extended, so clear the stale mark then.
+         */
+        [HarmonyPatch(typeof(TravelTube), "UpdateExitListener")]
+        public static class TravelTube_UpdateExitListener_Patch
+        {
+            [HarmonyPostfix]
+            public static void ClearWhenNotAnExit(TravelTube __instance, bool enable)
+            {
+                if (!enable)
+                    __instance.SetIsValidExitOnly(false);
+            }
+        }
+
+        [HarmonyPatch(typeof(TravelTube), "OnCleanUp")]
+        public static class TravelTube_OnCleanUp_Patch
+        {
+            [HarmonyPrefix]
+            public static void Forget(TravelTube __instance)
+            {
+                __instance.SetIsValidExitOnly(false);
+            }
+        }
+
+        // Scene loading can skip OnCleanUp, so drop every mark with the game.
+        [HarmonyPatch(typeof(Game), "OnDestroy")]
+        public static class Game_OnDestroy_Patch
+        {
+            [HarmonyPostfix]
+            public static void ClearExitMarks()
+            {
+                TravelTubeExt.Clear();
+            }
+        }
+
+        /**
          * Register which bit enable StatusItem display in our overlay
          */
         [HarmonyPatch(typeof(StatusItem), nameof(StatusItem.GetStatusItemOverlayBySimViewMode))]
