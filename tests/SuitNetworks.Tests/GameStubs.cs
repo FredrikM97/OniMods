@@ -62,7 +62,7 @@ namespace SuitNetworks
     {
         public UnityEngine.GameObject GameObject { get { return gameObject; } }
         public bool Available { get; set; } = true;
-        public bool CanDropOffSuit() => Available;
+        public bool CanDropOffSuit() => Available && StoredOutfit == null && UsableOutfit == null;
         public KPrefabID StoredOutfit { get; set; }
         public KPrefabID UsableOutfit { get; set; }
         public Equipment ReturnedEquipment { get; private set; }

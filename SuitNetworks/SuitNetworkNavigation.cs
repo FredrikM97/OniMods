@@ -126,6 +126,30 @@ namespace SuitNetworks
             }
         }
 
+        private readonly struct CheckpointSnapshot
+        {
+            internal readonly Dictionary<string, GroupAccess> Permissions;
+            internal readonly (string SuitType, string GroupId, bool Available, bool HasUsableSuit)[] Docks;
+
+            internal CheckpointSnapshot(int cell, Dictionary<string, GroupAccess> permissions)
+            {
+                Permissions = permissions;
+                docks.TryGetValue(cell, out Docks);
+            }
+        }
+
+        private readonly struct RocketFilter
+        {
+            internal readonly Dictionary<string, GroupAccess> Permissions;
+            internal readonly HashSet<RocketDockKey> Docks;
+
+            internal RocketFilter(Dictionary<string, GroupAccess> permissions, HashSet<RocketDockKey> docks)
+            {
+                Permissions = permissions;
+                Docks = docks;
+            }
+        }
+
         [ThreadStatic]
         private static RouteSearch routeSearch;
         [ThreadStatic]
@@ -187,10 +211,13 @@ namespace SuitNetworks
             if (wearingSuit &&
                 !routeSearch.States.TryGetValue((fromCell, routeSearch.Sequential ? default : fromNavType), out choices))
                 pickups.TryGetValue(duplicantId, out choices);
+            var permissions = groups;
             // Rocket boarding ends inside the door, so no checkpoint would check the suit's return.
-            if (choices != null && EntersRocket(fromCell, path.cell, out int rocket))
+            RocketPathSnapshot rockets = rocketSnapshot;
+            if (choices != null && EntersRocket(rockets, fromCell, path.cell, out int rocket))
             {
-                choices = KeepChoices(choices, rocket, CanEnterRocket);
+                rockets.RocketDocks.TryGetValue(rocket, out HashSet<RocketDockKey> rocketDocks);
+                choices = KeepChoices(choices, new RocketFilter(permissions, rocketDocks), CanEnterRocket);
                 if (choices.Length == 0)
                     return false;
             }
@@ -198,20 +225,21 @@ namespace SuitNetworks
                 (flags & Grid.SuitMarker.Flags.Operational) == 0)
                 return true;
 
+            var checkpoint = new CheckpointSnapshot(fromCell, permissions);
             if (SuitMarker.DoesTraversalDirectionRequireSuit(fromCell, path.cell, flags))
             {
                 if (wearingSuit)
                 {
                     // Without a known pickup, only the suit type can be checked.
                     if (choices == null)
-                        return !(docks.TryGetValue(fromCell, out var known) && known.Length == 0) &&
-                            ((path.flags & pathFlags) != 0 || !HasGroupedDock(fromCell));
-                    choices = KeepChoices(choices, fromCell, CanWearThrough);
+                        return !(checkpoint.Docks != null && checkpoint.Docks.Length == 0) &&
+                            ((path.flags & pathFlags) != 0 || !HasGroupedDock(checkpoint));
+                    choices = KeepChoices(choices, checkpoint, CanWearThrough);
                     return choices.Length != 0;
                 }
-                if (docks.TryGetValue(fromCell, out var attached))
+                if (checkpoint.Docks != null)
                 {
-                    var permissions = groups;
+                    var attached = checkpoint.Docks;
                     string suitType = SuitType(pathFlags);
                     // Count first so the published array is the only allocation.
                     int count = 0;
@@ -240,11 +268,11 @@ namespace SuitNetworks
             if (wearingSuit && choices != null)
             {
                 bool compatible = false;
+                string suitType = SuitType(pathFlags);
+                bool requiresVacancy = (flags & Grid.SuitMarker.Flags.OnlyTraverseIfUnequipAvailable) != 0;
                 foreach (PickupChoice choice in choices)
                 {
-                    if (choice.SuitType == SuitType(pathFlags) &&
-                        CanReturn(choice, fromCell,
-                            (flags & Grid.SuitMarker.Flags.OnlyTraverseIfUnequipAvailable) != 0))
+                    if (choice.SuitType == suitType && CanReturn(choice, checkpoint, requiresVacancy))
                     {
                         compatible = true;
                         break;
@@ -265,27 +293,53 @@ namespace SuitNetworks
                     group.IsAllowed(duplicantId));
         }
 
+        [ThreadStatic]
+        private static PickupChoice[] keptScratch;
+        [ThreadStatic]
+        private static int keptScratchUsed;
+
         // Returns the same array when every choice is kept, which is the usual case.
-        private static PickupChoice[] KeepChoices(PickupChoice[] choices, int target,
-            Func<PickupChoice, int, bool> keep)
+        // Each choice is tested once: the main thread can publish new snapshots between two passes.
+        // Kept choices go to a reused per-thread buffer, so only a partial match allocates, and exactly once.
+        internal static PickupChoice[] KeepChoices<TState>(PickupChoice[] choices, TState state,
+            Func<PickupChoice, TState, bool> keep)
         {
-            int kept = 0;
-            foreach (PickupChoice choice in choices)
+            if (keptScratchUsed != 0)
             {
-                if (keep(choice, target))
-                    kept++;
+                Array.Clear(keptScratch, 0, keptScratchUsed);
+                keptScratchUsed = 0;
             }
-            if (kept == choices.Length)
+            PickupChoice[] scratch = null;
+            int kept = 0;
+            for (int i = 0; i < choices.Length; i++)
+            {
+                PickupChoice choice = choices[i];
+                if (keep(choice, state))
+                {
+                    if (scratch != null)
+                    {
+                        scratch[kept] = choice;
+                        keptScratchUsed = kept + 1;
+                    }
+                    kept++;
+                }
+                else if (scratch == null)
+                {
+                    scratch = keptScratch;
+                    if (scratch == null || scratch.Length < choices.Length)
+                        keptScratch = scratch = new PickupChoice[choices.Length];
+                    Array.Copy(choices, scratch, kept);
+                    keptScratchUsed = kept;
+                }
+            }
+            if (scratch == null)
                 return choices;
             if (kept == 0)
                 return Array.Empty<PickupChoice>();
             var result = new PickupChoice[kept];
-            kept = 0;
-            foreach (PickupChoice choice in choices)
-            {
-                if (keep(choice, target))
-                    result[kept++] = choice;
-            }
+            Array.Copy(scratch, result, kept);
+            Array.Clear(scratch, 0, keptScratchUsed);
+            keptScratchUsed = 0;
             return result;
         }
 
@@ -307,9 +361,8 @@ namespace SuitNetworks
             return world >= 0 && world < interiors.Length && interiors[world];
         }
 
-        private static bool EntersRocket(int fromCell, int toCell, out int rocket)
+        private static bool EntersRocket(RocketPathSnapshot snapshot, int fromCell, int toCell, out int rocket)
         {
-            RocketPathSnapshot snapshot = rocketSnapshot;
             byte[] worlds = snapshot.WorldByCell;
             if ((uint)fromCell >= (uint)worlds.Length || (uint)toCell >= (uint)worlds.Length)
             {
@@ -322,13 +375,12 @@ namespace SuitNetworks
         }
 
         // A grouped suit may only be carried into a rocket that has a checkpoint dock for it.
-        private static bool CanEnterRocket(PickupChoice pickup, int rocket)
+        private static bool CanEnterRocket(PickupChoice pickup, RocketFilter filter)
         {
-            if (pickup.GroupId == null || !groups.ContainsKey(pickup.GroupId))
+            if (pickup.GroupId == null || !filter.Permissions.ContainsKey(pickup.GroupId))
                 return true;
-            Dictionary<int, HashSet<RocketDockKey>> checkpointsByWorld = rocketSnapshot.RocketDocks;
-            return checkpointsByWorld.TryGetValue(rocket, out HashSet<RocketDockKey> checkpoints) &&
-                checkpoints.Contains(new RocketDockKey(pickup.SuitType, pickup.GroupId));
+            return filter.Docks != null &&
+                filter.Docks.Contains(new RocketDockKey(pickup.SuitType, pickup.GroupId));
         }
 
         internal static void AcceptRouteStep(PathFinder.PotentialPath path, PickupChoice[] choices)
@@ -379,14 +431,15 @@ namespace SuitNetworks
         {
             if (!pickups.TryGetValue(duplicantId, out PickupChoice[] pickup))
                 return true;
-            return CanReturn(pickup[0], cell, checkpointRequiresVacancy);
+            return CanReturn(pickup[0], new CheckpointSnapshot(cell, groups), checkpointRequiresVacancy);
         }
 
-        private static bool HasGroupedDock(int cell)
+        private static bool HasGroupedDock(CheckpointSnapshot checkpoint)
         {
-            if (!docks.TryGetValue(cell, out var attached))
+            var attached = checkpoint.Docks;
+            if (attached == null)
                 return false;
-            var permissions = groups;
+            var permissions = checkpoint.Permissions;
             foreach (var dock in attached)
             {
                 if (dock.GroupId != null && permissions.ContainsKey(dock.GroupId))
@@ -396,13 +449,14 @@ namespace SuitNetworks
         }
 
         // A worn suit may pass a checkpoint outward only if it could come back through it.
-        private static bool CanWearThrough(PickupChoice pickup, int cell)
+        private static bool CanWearThrough(PickupChoice pickup, CheckpointSnapshot checkpoint)
         {
-            var permissions = groups;
+            var permissions = checkpoint.Permissions;
             string pickupGroup = pickup.GroupId != null && permissions.ContainsKey(pickup.GroupId)
                 ? pickup.GroupId : null;
             // Until the first checkpoint refresh, match CanReturn and only trust unassigned suits.
-            if (!docks.TryGetValue(cell, out var attached))
+            var attached = checkpoint.Docks;
+            if (attached == null)
                 return pickupGroup == null;
             if (attached.Length == 0)
                 return false;
@@ -418,14 +472,15 @@ namespace SuitNetworks
             return pickupGroup == null && !groupedCheckpoint;
         }
 
-        private static bool CanReturn(PickupChoice pickup, int cell, bool checkpointRequiresVacancy)
+        private static bool CanReturn(PickupChoice pickup, CheckpointSnapshot checkpoint, bool checkpointRequiresVacancy)
         {
-            var permissions = groups;
+            var permissions = checkpoint.Permissions;
             string pickupGroup = pickup.GroupId != null && permissions.ContainsKey(pickup.GroupId)
                 ? pickup.GroupId : null;
             if (pickupGroup == null && permissions.Count == 0)
                 return true;
-            if (!docks.TryGetValue(cell, out var attached))
+            var attached = checkpoint.Docks;
+            if (attached == null)
                 return pickupGroup == null;
 
             bool requireVacancy = pickupGroup == null
@@ -447,6 +502,7 @@ namespace SuitNetworks
         {
             if (path == null)
                 return true;
+            var permissions = groups;
             int start = 0;
             for (int i = 0; i + 1 < path.Count; i++)
             {
@@ -463,11 +519,12 @@ namespace SuitNetworks
                     (flags & Grid.SuitMarker.Flags.Operational) == 0)
                     continue;
                 bool outward = SuitMarker.DoesTraversalDirectionRequireSuit(cell, path[i + 1].cell, flags);
-                if (outward && !CanWearThrough(new PickupChoice(suitType, groupId), cell))
+                var checkpoint = new CheckpointSnapshot(cell, permissions);
+                if (outward && !CanWearThrough(new PickupChoice(suitType, groupId), checkpoint))
                     return false;
                 if (!outward)
                     return suitType == SuitType(pathFlags) &&
-                        CanReturn(new PickupChoice(suitType, groupId), cell,
+                        CanReturn(new PickupChoice(suitType, groupId), checkpoint,
                             (flags & Grid.SuitMarker.Flags.OnlyTraverseIfUnequipAvailable) != 0);
             }
             return true;
@@ -484,7 +541,8 @@ namespace SuitNetworks
                     index++;
                 if (index == previous.Length)
                 {
-                    if (!rocketDocksByCell.ContainsKey(cell))
+                    // Ungrouped checkpoints never get an index entry; skip building an empty key set.
+                    if (!rocketDocksByCell.ContainsKey(cell) && HasGroupId(previous))
                         UpdateRocketDockIndex(cell, RocketDockKeys(previous));
                     return;
                 }
@@ -492,7 +550,11 @@ namespace SuitNetworks
             var snapshot = new (string, string, bool, bool)[attached.Count];
             attached.CopyTo(snapshot, 0);
             docks[cell] = snapshot;
-            UpdateRocketDockIndex(cell, RocketDockKeys(snapshot));
+            HashSet<RocketDockKey> keys = RocketDockKeys(snapshot);
+            if (keys != null)
+                UpdateRocketDockIndex(cell, keys);
+            else
+                RemoveRocketDockIndex(cell);
         }
 
         internal static void RemoveMarker(int cell)
@@ -501,14 +563,28 @@ namespace SuitNetworks
             RemoveRocketDockIndex(cell);
         }
 
-        private static HashSet<RocketDockKey> RocketDockKeys(
-            IList<(string SuitType, string GroupId, bool Available, bool HasUsableSuit)> attached)
+        private static bool HasGroupId((string SuitType, string GroupId, bool Available, bool HasUsableSuit)[] attached)
         {
-            var keys = new HashSet<RocketDockKey>();
             foreach (var dock in attached)
             {
                 if (dock.GroupId != null)
+                    return true;
+            }
+            return false;
+        }
+
+        private static HashSet<RocketDockKey> RocketDockKeys(
+            IList<(string SuitType, string GroupId, bool Available, bool HasUsableSuit)> attached)
+        {
+            HashSet<RocketDockKey> keys = null;
+            foreach (var dock in attached)
+            {
+                if (dock.GroupId != null)
+                {
+                    if (keys == null)
+                        keys = new HashSet<RocketDockKey>();
                     keys.Add(new RocketDockKey(dock.SuitType, dock.GroupId));
+                }
             }
             return keys;
         }

@@ -27,6 +27,8 @@ namespace SuitNetworks
 
         private readonly List<GameObject> rows = new List<GameObject>();
         private readonly List<DuplicantRow> roster = new List<DuplicantRow>();
+        // Refreshed twice a second while open; reuse the roster copy instead of allocating each time.
+        private readonly List<MinionAssignablesProxy> identityScratch = new List<MinionAssignablesProxy>();
 
         private static ColorStyleSetting transparentButtonStyle;
 
@@ -137,9 +139,13 @@ namespace SuitNetworks
         {
             networkId = selectedNetworkId;
             SuitNetwork network = SuitNetworkManager.Instance.Get(networkId);
-            List<MinionAssignablesProxy> identities = network == null || listContents == null
-                ? null
-                : new List<MinionAssignablesProxy>(Components.MinionAssignablesProxy.Items);
+            List<MinionAssignablesProxy> identities = null;
+            if (network != null && listContents != null)
+            {
+                identities = identityScratch;
+                identities.Clear();
+                identities.AddRange(Components.MinionAssignablesProxy.Items);
+            }
             if (identities != null && rosterInitialized && RosterMatches(identities))
             {
                 UpdateNames();

@@ -158,14 +158,17 @@ namespace SuitNetworks
             Assert.True(result);
         }
 
-        [Fact]
-        public void UnassignedReturnDoesNotUseAssignedVacancyAtMixedCheckpoint()
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void UnassignedReturnDoesNotUseAssignedVacancyAtMixedCheckpoint(bool charged)
         {
             SuitNetwork group = SuitNetworkManager.Instance.Create("Assigned");
             var duplicant = CreateWearer(null);
             SuitMarker marker = CreateMarker(vacancyRequired: true);
             marker.Lockers.Add(CreateLocker(group.Id, vacant: true, ready: false));
-            SuitLocker unassigned = CreateLocker(null, vacant: false, ready: true);
+            SuitLocker unassigned = CreateLocker(null, vacant: true, ready: charged);
+            unassigned.StoredOutfit = unassigned.UsableOutfit ?? new KPrefabID();
             marker.Lockers.Add(unassigned);
             Publish(marker);
             var path = ReturnPath(marker);
@@ -179,7 +182,8 @@ namespace SuitNetworks
             }));
             Assert.False(duplicant.GetComponent<MinionIdentity>().GetEquipment().Suit.Unassigned);
 
-            unassigned.Available = true;
+            unassigned.StoredOutfit = null;
+            unassigned.UsableOutfit = null;
             Publish(marker);
             result = true;
             Assert.True(SuitReturnPathPatch.Prefix(ref path, marker.Cell, 42, ref result));
@@ -769,6 +773,83 @@ namespace SuitNetworks
                 SuitNetworkNavigation.SetRocketInterior(1, false);
                 Grid.WorldIdx = null;
             }
+        }
+
+        [Fact]
+        public void CheckpointFilteringKeepsBranchChoicesImmutableAndRefreshesBetweenSteps()
+        {
+            SuitNetwork first = SuitNetworkManager.Instance.Create("First");
+            SuitNetwork second = SuitNetworkManager.Instance.Create("Second");
+            SuitNetworkManager.Instance.SetDefaultPermission(first.Id, SuitPermission.Allow);
+            SuitNetworkManager.Instance.SetDefaultPermission(second.Id, SuitPermission.Allow);
+            SuitMarker source = CreateMarker();
+            source.Lockers.Add(CreateLocker(first.Id, vacant: false, ready: true));
+            source.Lockers.Add(CreateLocker(second.Id, vacant: false, ready: true));
+            Publish(source);
+            var checkpoint = new SuitMarker { Cell = 200 };
+            Grid.SetMarker(checkpoint.Cell, Grid.SuitMarker.Flags.Operational);
+            SuitLocker locker = CreateLocker(first.Id, vacant: true, ready: false);
+            checkpoint.Lockers.Add(locker);
+            Publish(checkpoint);
+
+            SuitNetworkNavigation.RouteSearch previous = SuitNetworkNavigation.BeginRouteSearch();
+            try
+            {
+                var pickup = new PathFinder.PotentialPath
+                {
+                    cell = source.Cell + 1,
+                    flags = PathFinder.PotentialPath.Flags.PerformSuitChecks
+                };
+                Assert.True(SuitNetworkNavigation.CheckRouteStep(42, pickup, source.Cell, NavType.Floor,
+                    out var original));
+                var approach = new PathFinder.PotentialPath
+                {
+                    cell = checkpoint.Cell,
+                    flags = pickup.flags | PathFinder.PotentialPath.Flags.HasAtmoSuit
+                };
+                SuitNetworkNavigation.AcceptRouteStep(approach, original);
+                var through = new PathFinder.PotentialPath { cell = checkpoint.Cell + 1, flags = approach.flags };
+                Assert.True(SuitNetworkNavigation.CheckRouteStep(42, through, checkpoint.Cell, NavType.Floor,
+                    out var filtered));
+                Assert.Equal(first.Id, Assert.Single(filtered).GroupId);
+
+                locker.GetComponent<SuitDockAssignment>().SetGroup(second.Id);
+                Publish(checkpoint);
+                Assert.True(SuitNetworkNavigation.CheckRouteStep(42, through, checkpoint.Cell, NavType.Floor,
+                    out filtered));
+                Assert.Equal(second.Id, Assert.Single(filtered).GroupId);
+                Assert.Equal(new[] { first.Id, second.Id }, Array.ConvertAll(original, choice => choice.GroupId));
+            }
+            finally
+            {
+                SuitNetworkNavigation.EndRouteSearch(previous);
+            }
+        }
+
+        [Fact]
+        public void KeepChoicesTestsEachChoiceOnceWhenSnapshotsChangeMidFilter()
+        {
+            var choices = new[]
+            {
+                new SuitNetworkNavigation.PickupChoice("Atmo", "a"),
+                new SuitNetworkNavigation.PickupChoice("Atmo", "b"),
+                new SuitNetworkNavigation.PickupChoice("Atmo", "c")
+            };
+            int calls = 0;
+            // Rejects only the first call, as if a snapshot were republished right after it.
+            var kept = SuitNetworkNavigation.KeepChoices(choices, 0, (_, _) => calls++ != 0);
+
+            Assert.Equal(choices.Length, calls);
+            Assert.Equal(new[] { "b", "c" }, Array.ConvertAll(kept, choice => choice.GroupId));
+
+            calls = 0;
+            // Accepts only the first call: the result must shrink to the single kept choice.
+            kept = SuitNetworkNavigation.KeepChoices(choices, 0, (_, _) => calls++ == 0);
+            Assert.Equal(choices.Length, calls);
+            Assert.Equal(new[] { "a" }, Array.ConvertAll(kept, choice => choice.GroupId));
+
+            Assert.Same(choices, SuitNetworkNavigation.KeepChoices(choices, 0, (_, _) => true));
+            Assert.Empty(SuitNetworkNavigation.KeepChoices(choices, 0, (_, _) => false));
         }
 
         [Fact]

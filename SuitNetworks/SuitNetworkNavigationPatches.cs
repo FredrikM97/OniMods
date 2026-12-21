@@ -87,8 +87,11 @@ namespace SuitNetworks
                         continue;
                     SuitDockAssignment assignment = locker.GetComponent<SuitDockAssignment>();
                     string groupId = assignment == null ? null : assignment.GroupId;
+                    // This runs every frame per checkpoint. Both calls scan storage, and a dock holding
+                    // a usable suit can never accept a drop-off, so skip the second scan in that case.
+                    bool hasUsableSuit = locker.GetPartiallyChargedOutfit() != null;
                     attached.Add((assignment == null ? SuitNetworkRules.GetSuitType(locker) : assignment.SuitType,
-                        groupId, locker.CanDropOffSuit(), locker.GetPartiallyChargedOutfit() != null));
+                        groupId, !hasUsableSuit && locker.CanDropOffSuit(), hasUsableSuit));
                 }
                 SuitNetworkNavigation.UpdateDocks(___cell, attached);
             }
