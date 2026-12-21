@@ -9,6 +9,14 @@ namespace ModTests.Ui
     // Stub-independent UI tree. Each test project converts the objects its mod builds into this.
     public enum UiFlow { Free, Row, Column }
 
+    public static class UiTypography
+    {
+        public const string FontFamily = "DejaVu Sans, Arial, sans-serif";
+        public const int BodySize = 14;
+        public const int TitleSize = 16;
+        public const int CaptionSize = 11;
+    }
+
     public readonly struct UiBox(float x, float y, float width, float height)
     {
         internal const float Tolerance = 0.5f;
@@ -50,7 +58,8 @@ namespace ModTests.Ui
         public string Border;
         public string Text;
         public string TextColor = "#1e1e1e";
-        public float FontSize = 14;
+        public float FontSize = UiTypography.BodySize;
+        public bool Bold;
         public bool Ellipsis;
         public bool CenterText;
         // The game's sprite name. UI_PREVIEW_SPRITES/<name>.png is drawn when present; otherwise a
@@ -296,7 +305,7 @@ namespace ModTests.Ui
             float height = root.Box.Bottom + 28 + footer.Count * FooterLine;
             var svg = new StringBuilder()
                 .Append(Invariant($"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{width}\" height=\"{height}\" "))
-                .Append(Invariant($"viewBox=\"-8 -8 {width} {height}\" font-family=\"DejaVu Sans, Arial, sans-serif\">"))
+                .Append(Invariant($"viewBox=\"-8 -8 {width} {height}\" font-family=\"{UiTypography.FontFamily}\">"))
                 .Append(Invariant($"<rect x=\"-8\" y=\"-8\" width=\"{width}\" height=\"{height}\" fill=\"#292930\"/>"))
                 .Append(TintFilters(root))
                 .Append(body);
@@ -304,7 +313,7 @@ namespace ModTests.Ui
             foreach (string line in footer)
             {
                 string color = line.StartsWith("Problem", StringComparison.Ordinal) ? "#ff8080" : "#c8c8cf";
-                svg.Append(Invariant($"<text x=\"0\" y=\"{y}\" font-size=\"11\" fill=\"{color}\">{Escape(line)}</text>"));
+                svg.Append(Invariant($"<text x=\"0\" y=\"{y}\" font-size=\"{UiTypography.CaptionSize}\" fill=\"{color}\">{Escape(line)}</text>"));
                 y += FooterLine;
             }
             return svg.Append("</svg>\n").ToString();
@@ -359,7 +368,8 @@ namespace ModTests.Ui
                     line = line.Substring(0, Math.Min(keep, line.Length)) + "…";
                 }
                 float y = top + i * lineHeight + node.FontSize;
-                svg.Append(Invariant($"<text x=\"{x}\" y=\"{y}\" font-size=\"{node.FontSize}\" fill=\"{node.TextColor}\" text-anchor=\"{anchor}\">"))
+                string weight = node.Bold ? "bold" : "normal";
+                svg.Append(Invariant($"<text x=\"{x}\" y=\"{y}\" font-size=\"{node.FontSize}\" font-weight=\"{weight}\" fill=\"{node.TextColor}\" text-anchor=\"{anchor}\">"))
                     .Append(Escape(line)).Append("</text>");
             }
         }

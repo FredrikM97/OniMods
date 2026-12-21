@@ -9,6 +9,9 @@ python3 scripts/render_ui.py DuplicantPriorityGroups  # one mod
 
 Images go to `dist/ui-previews/<Mod>/` as SVG, plus PNG when `rsvg-convert` is
 installed. Hover over an element in the SVG to see its tooltip.
+Each successful render replaces that mod's generated images and removes obsolete
+SVGs and PNGs. Failed tests leave its previous previews intact. Unselected mods
+and unrelated files are not changed.
 
 Previews use the UI objects the real mod code builds in its tests. The preview
 tests also run with the normal test suite. They fail when something sticks out
@@ -29,6 +32,8 @@ sprite, such as `icon_priority_up.png` or `game_speed_play.png`, into
 - Game-owned widgets, such as priority buttons and portraits, use placeholder
   sizes from the test stubs.
 - Fonts and Unity layout are approximated.
+- All adapters share one font family and body/title/caption sizes through
+  `UiTypography`. Explicit widget sizes, such as compact table headers, still apply.
 - Check the final look, scaling and input in game.
 
 ## What is shared

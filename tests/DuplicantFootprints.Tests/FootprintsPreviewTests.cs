@@ -39,6 +39,32 @@ namespace DuplicantFootprints
         }
 
         [Fact]
+        public void PreviewPreservesTextWeightWithoutChangingTheSharedFontFamily()
+        {
+            var panel = new PPanel("Styles")
+                .AddChild(new PLabel("Normal") { Text = "Normal" })
+                .AddChild(new PLabel("Bold")
+                {
+                    Text = "Bold",
+                    TextStyle = new TextStyleSetting
+                    {
+                        fontSize = UiTypography.BodySize,
+                        textColor = Color.white,
+                        style = TMPro.FontStyles.Bold
+                    }
+                }).Build();
+            (UiNode root, UiReport report) = PLibPreview.Panel(panel);
+
+            string svg = UiPreview.Svg(root, report);
+
+            Assert.False(root.Find("Normal").Find("Text").Bold);
+            Assert.True(root.Find("Bold").Find("Text").Bold);
+            Assert.Contains("font-weight=\"normal\"", svg);
+            Assert.Contains("font-weight=\"bold\"", svg);
+            Assert.Contains("font-family=\"" + UiTypography.FontFamily + "\"", svg);
+        }
+
+        [Fact]
         public void EmptyColonyDisablesNavigation()
         {
             controls.Show(legend);

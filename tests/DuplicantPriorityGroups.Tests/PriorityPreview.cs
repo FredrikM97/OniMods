@@ -29,7 +29,7 @@ internal static class PriorityPreview
         {
             Text = PriorityGroupsScreen.DeleteConfirmationTitle,
             TextColor = "#ffffff",
-            FontSize = 16,
+            FontSize = UiTypography.TitleSize,
             FlexibleWidth = 1,
             MinHeight = 42,
             PreferredHeight = 42,
@@ -59,7 +59,7 @@ internal static class PriorityPreview
         {
             Text = message.Replace("?\n", "?\n\n", StringComparison.Ordinal),
             TextColor = "#ffffff",
-            FontSize = 16,
+            FontSize = UiTypography.BodySize,
             FlexibleWidth = 1
         });
         var buttons = new UiNode("DialogButtons")
@@ -83,7 +83,7 @@ internal static class PriorityPreview
             {
                 Text = label.text,
                 TextColor = label.color.a > 0 ? Hex(label.color) : "#ffffff",
-                FontSize = label.fontSize > 0 ? label.fontSize : 14,
+                FontSize = label.fontSize > 0 ? label.fontSize : UiTypography.BodySize,
                 CenterText = true,
                 Fill = fill,
                 Border = Darken(fill)
@@ -117,7 +117,7 @@ internal static class PriorityPreview
             PadLeft = 12,
             PadRight = 6
         };
-        title.Add(new UiNode("Title") { Text = "MANAGE DUPLICANT PRIORITIES", TextColor = "#ffffff", FontSize = 16 },
+        title.Add(new UiNode("Title") { Text = "MANAGE DUPLICANT PRIORITIES", TextColor = "#ffffff", FontSize = UiTypography.TitleSize },
             new UiNode("CloseButton") { Icon = "cancel", IconColor = "#ffffff", IgnoreLayout = true, AnchorX = 1 }
                 .Size(CloseSize, CloseSize));
         // Like PlaceToolbar: the toolbar ignores layout and ends a small gap left of the close button,
@@ -170,7 +170,7 @@ internal static class PriorityPreview
             {
                 cell.Flow = UiFlow.Row;
                 cell.Spacing = 6;
-                cell.Add(SortToggle(), new UiNode("Label") { Text = "Everyone", TextColor = "#ffffff", FontSize = 14 });
+                cell.Add(SortToggle(), new UiNode("Label") { Text = "Everyone", TextColor = "#ffffff", FontSize = UiTypography.BodySize });
             }
             else if (entry.Value is PrioritizeRowTableColumn)
             {
@@ -300,7 +300,7 @@ internal static class PriorityPreview
         if (go.GetComponent<TMP_Text>() is { } label && !string.IsNullOrEmpty(label.text))
         {
             node.Text = label.text;
-            node.FontSize = label.fontSize > 0 ? label.fontSize : 14;
+            node.FontSize = label.fontSize > 0 ? label.fontSize : UiTypography.BodySize;
             node.TextColor = label.color.a > 0 ? Hex(label.color) : "#1e1e1e";
             node.Ellipsis = label.overflowMode == TextOverflowModes.Ellipsis;
         }

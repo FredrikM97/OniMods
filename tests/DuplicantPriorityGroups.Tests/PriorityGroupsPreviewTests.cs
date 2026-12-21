@@ -165,8 +165,10 @@ public sealed class PriorityGroupsPreviewTests : IDisposable
 
         Assert.Empty(report.Problems);
         Assert.Equal(PriorityGroupsScreen.DeleteConfirmationTitle, rendered.Find("DialogTitle").Text);
+        Assert.Equal(UiTypography.TitleSize, rendered.Find("DialogTitle").FontSize);
         Assert.Contains("Builders", rendered.Find("DeleteGroupMessage").Text);
         Assert.Contains("Default", rendered.Find("DeleteGroupMessage").Text);
+        Assert.Equal(UiTypography.BodySize, rendered.Find("DeleteGroupMessage").FontSize);
         Assert.Equal("Cancel", rendered.Find("CancelButton").Text);
         Assert.Equal("Delete", rendered.Find("DeleteButton").Text);
         Assert.Equal(rendered.Find("DialogBody").Fill, rendered.Find("CancelButton").Fill);

@@ -16,7 +16,7 @@ namespace TMPro
     public class TMP_Text : Graphic
     {
         public string text = "";
-        public float fontSize = 14;
+        public float fontSize = ModTests.Ui.UiTypography.BodySize;
         public FontStyles fontStyle;
         public TextWrappingModes textWrappingMode;
         public TextOverflowModes overflowMode;
@@ -74,7 +74,7 @@ public class ColorStyleSetting : ScriptableObject
 
 public class TextStyleSetting : ScriptableObject
 {
-    public int fontSize = 14;
+    public int fontSize = ModTests.Ui.UiTypography.BodySize;
     public Color textColor;
     public FontStyles style;
 }
