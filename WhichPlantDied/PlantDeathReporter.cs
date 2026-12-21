@@ -19,23 +19,23 @@ namespace WhichPlantDied
     [HarmonyPatch(typeof(Notifier), nameof(Notifier.Add))]
     internal static class ExistingPlantNotificationPatch
     {
-        internal static void Prefix(Notifier __instance, Notification notification, out bool __state)
+        internal static void Prefix(Notifier __instance, Notification notification, out PlantDeathReporter __state)
         {
+            // Every game notification passes here; compare the title before the component lookup.
             __state = notification != null &&
                 notification.Notifier == null &&
-                __instance.GetComponent<PlantDeathReporter>() != null &&
-                notification.titleText == (string)STRINGS.CREATURES.STATUSITEMS.PLANTDEATH.NOTIFICATION;
+                notification.titleText == (string)STRINGS.CREATURES.STATUSITEMS.PLANTDEATH.NOTIFICATION
+                ? __instance.GetComponent<PlantDeathReporter>()
+                : null;
         }
 
-        internal static void Postfix(Notifier __instance, Notification notification, bool __state)
+        internal static void Postfix(Notifier __instance, Notification notification, PlantDeathReporter __state)
         {
-            if (!__state || notification.Notifier != __instance)
+            if (__state == null || notification.Notifier != __instance)
                 return;
 
             PlantNotificationFocus.Attach(notification, Grid.PosToCell(__instance), __instance.transform.position);
-            PlantDeathReporter reporter = __instance.GetComponent<PlantDeathReporter>();
-            if (reporter != null)
-                reporter.MarkNotified();
+            __state.MarkNotified();
         }
     }
 
