@@ -67,10 +67,9 @@ namespace TransitTubeOverlay
             SelectTool.Instance.ClearLayerMask();
 
             UnregisterSaveLoadListeners();
-            foreach (var icon in GameObject.FindObjectsByType<TubeOverlayIcon>(FindObjectsSortMode.None))
-            {
-                icon.SetVisible(false);
-            }
+            // Every icon shown while enabled is tracked here, so no scene-wide search is needed.
+            foreach (TubeParts parts in tubeParts.Values)
+                parts.ShowIcon(false);
             partition?.Clear();
             layerTargets.Clear();
             tubeParts.Clear();
