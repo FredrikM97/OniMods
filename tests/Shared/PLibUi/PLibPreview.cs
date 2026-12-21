@@ -258,6 +258,7 @@ internal sealed class PLibPreview
         node.Text = text.text ?? "";
         node.TextColor = Hex(text.color) ?? "#000000";
         node.FontSize = text.fontSize;
+        node.Bold = (text.fontStyle & FontStyles.Bold) != 0;
         node.Ellipsis = text.overflowMode == TextOverflowModes.Ellipsis;
         node.CenterText = text.alignment is TextAlignmentOptions.Center or TextAlignmentOptions.Midline;
         node.PadLeft = text.margin.x;

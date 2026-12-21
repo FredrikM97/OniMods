@@ -508,6 +508,11 @@ namespace PeterHan.PLib.UI
             {
                 Margin = new RectOffset(3, 4, 0, 0),
                 Text = Title,
+                TextStyle = new TextStyleSetting
+                {
+                    fontSize = ModTests.Ui.UiTypography.TitleSize,
+                    textColor = PUITuning.Fonts.UILightStyle.textColor
+                },
                 FlexSize = Vector2.one
             }.SetKleiPinkColor().Build();
             title.Parent = go;
