@@ -12,6 +12,10 @@ namespace HarmonyLib
         internal HarmonyPatch(Type type, string method)
         {
         }
+
+        internal HarmonyPatch(Type type, string method, params Type[] argumentTypes)
+        {
+        }
     }
 
     public sealed class Harmony
@@ -134,6 +138,10 @@ namespace KMod
             if (source_index > target_index)
                 target_index++;
             mods.Insert(target_index, item);
+        }
+
+        public void Update(object change_source)
+        {
         }
 
         public bool Save()

@@ -54,6 +54,16 @@ namespace ModMenuOverride
         }
     }
 
+    // Subscribe, Update and Unsubscribe change the mod list in place, then call Update(object).
+    [HarmonyPatch(typeof(Manager), nameof(Manager.Update), typeof(object))]
+    internal static class ModListChangedPatch
+    {
+        internal static void Prefix()
+        {
+            ModMenuTabs.InvalidateCopyIndex();
+        }
+    }
+
     [HarmonyPatch(typeof(MainMenu), "OnSpawn")]
     internal static class MainMenuPatch
     {
