@@ -4,12 +4,12 @@ using UnityEngine;
 
 namespace LiquidMassGuard
 {
-    public sealed class LiquidGuard : KMonoBehaviour, ISim200ms
+    public sealed class LiquidGuard : KMonoBehaviour, ISim1000ms
     {
         private const float MassLimit = 1000000f;
         private const float ChangeLimit = 1000f;
         private const double RetryDelay = 5d;
-        // Each slice is checked once per second, so no single frame scans the whole world.
+        // Check one slice per second to spread a full scan across five simulated seconds.
         private const int Slices = 5;
 
         private float[] previousMass;
@@ -22,7 +22,7 @@ namespace LiquidMassGuard
         private readonly Dictionary<int, double> pendingRemovals = new Dictionary<int, double>();
         private readonly HashSet<int> requestedCells = new HashSet<int>();
 
-        public void Sim200ms(float dt)
+        public void Sim1000ms(float dt)
         {
             Scan(nextSlice);
             nextSlice = (nextSlice + 1) % Slices;

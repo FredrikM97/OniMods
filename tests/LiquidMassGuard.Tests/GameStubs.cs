@@ -11,7 +11,7 @@ namespace UnityEngine
 }
 
 public abstract class KMonoBehaviour { }
-public interface ISim200ms { void Sim200ms(float dt); }
+public interface ISim1000ms { void Sim1000ms(float dt); }
 public enum NotificationType { Bad }
 public enum SimHashes { Water }
 
