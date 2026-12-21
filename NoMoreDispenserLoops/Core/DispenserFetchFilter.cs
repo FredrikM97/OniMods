@@ -6,6 +6,8 @@ using HarmonyLib;
 
 internal static class DispenserFetchFilter
 {
+    [ThreadStatic]
+    private static bool[] exclusionScratch;
     private static readonly AccessTools.FieldRef<FetchManager, List<FetchManager.Pickup>> Pickups =
         AccessTools.FieldRefAccess<FetchManager, List<FetchManager.Pickup>>("pickups");
     private static readonly AccessTools.FieldRef<FetchManager.FetchablesByPrefabId, List<FetchManager.Pickup>> EligiblePickups =
@@ -177,69 +179,104 @@ internal static class DispenserFetchFilter
             }
         }
 
-        foreach (FetchManager.FetchablesByPrefabId group in manager.prefabIdToFetchables.Values)
+        // Without an excluded representative, the mod has not hidden an alternative.
+        return sawExcluded ? FindAlternatives(manager, destination, chore, best, found) : null;
+    }
+
+    private static Pickupable FindAlternatives(FetchManager manager, Storage destination, FetchChore chore,
+        FetchManager.Pickup best, bool found)
+    {
+        bool[] excluded = exclusionScratch;
+        exclusionScratch = null;
+        try
         {
-            List<FetchManager.Pickup> representatives = group.finalPickups;
-            int excludedRepresentative = -1;
-            bool multipleExcludedRepresentatives = false;
-            for (int i = 0; i < representatives.Count; i++)
+            if (chore.criteria == FetchChore.MatchCriteria.MatchID && chore.tags.Count <= 1)
             {
-                if (!IsExcluded(representatives[i].pickupable, destination))
-                    continue;
-                if (excludedRepresentative >= 0)
+                foreach (Tag tag in chore.tags)
                 {
-                    multipleExcludedRepresentatives = true;
-                    break;
-                }
-                excludedRepresentative = i;
-            }
-            if (excludedRepresentative < 0)
-                continue;
-            if (!multipleExcludedRepresentatives)
-            {
-                FindAlternativeForRepresentative(group, representatives[excludedRepresentative],
-                    destination, chore, ref best, ref found);
-                continue;
-            }
-
-            bool hasAlternative = false;
-            FetchManager.Pickup alternative = default(FetchManager.Pickup);
-            int alternativeRepresentative = int.MaxValue;
-            Dictionary<int, int> costs = CellCosts(group);
-            foreach (FetchManager.Pickup candidate in EligiblePickups(group))
-            {
-                int cost;
-                if (!costs.TryGetValue(candidate.pickupable.cachedCell, out cost) || cost < 0)
-                    continue;
-
-                FetchManager.Pickup reachable = candidate;
-                reachable.PathCost = (ushort)cost;
-                if (found && !IsBetter(reachable, best))
-                    continue;
-
-                int representativeIndex = FindRepresentative(representatives, candidate);
-                if (representativeIndex < 0)
-                    continue;
-                if (hasAlternative && !IsBetter(reachable, alternative) &&
-                    (representativeIndex >= alternativeRepresentative || IsBetter(alternative, reachable)))
-                    continue;
-                if (IsExcluded(reachable.pickupable, destination) ||
-                    !IsExcluded(representatives[representativeIndex].pickupable, destination))
-                    continue;
-                if (FetchManager.IsFetchablePickup(reachable.pickupable, chore, destination))
-                {
-                    alternative = reachable;
-                    alternativeRepresentative = representativeIndex;
-                    hasAlternative = true;
+                    if (manager.prefabIdToFetchables.TryGetValue(tag, out FetchManager.FetchablesByPrefabId group))
+                        FindAlternatives(group, destination, chore, ref best, ref found, ref excluded);
                 }
             }
-            if (hasAlternative)
+            else
             {
-                best = alternative;
-                found = true;
+                // Keep registry order for multi-material searches so equal-ranked choices stay unchanged.
+                foreach (var entry in manager.prefabIdToFetchables)
+                {
+                    if (chore.criteria == FetchChore.MatchCriteria.MatchID && !chore.tags.Contains(entry.Key))
+                        continue;
+                    FindAlternatives(entry.Value, destination, chore, ref best, ref found, ref excluded);
+                }
+            }
+            return found ? best.pickupable : null;
+        }
+        finally
+        {
+            exclusionScratch = excluded;
+        }
+    }
+
+    private static void FindAlternatives(FetchManager.FetchablesByPrefabId group, Storage destination,
+        FetchChore chore, ref FetchManager.Pickup best, ref bool found, ref bool[] excluded)
+    {
+        List<FetchManager.Pickup> representatives = group.finalPickups;
+        if (excluded == null || excluded.Length < representatives.Count)
+            excluded = new bool[representatives.Count];
+        int excludedRepresentative = -1;
+        bool multipleExcludedRepresentatives = false;
+        for (int i = 0; i < representatives.Count; i++)
+        {
+            excluded[i] = IsExcluded(representatives[i].pickupable, destination);
+            if (!excluded[i])
+                continue;
+            if (excludedRepresentative >= 0)
+                multipleExcludedRepresentatives = true;
+            excludedRepresentative = i;
+        }
+        if (excludedRepresentative < 0)
+            return;
+        if (!multipleExcludedRepresentatives)
+        {
+            FindAlternativeForRepresentative(group, representatives[excludedRepresentative],
+                destination, chore, ref best, ref found);
+            return;
+        }
+
+        bool hasAlternative = false;
+        FetchManager.Pickup alternative = default(FetchManager.Pickup);
+        int alternativeRepresentative = int.MaxValue;
+        Dictionary<int, int> costs = CellCosts(group);
+        foreach (FetchManager.Pickup candidate in EligiblePickups(group))
+        {
+            int cost;
+            if (!costs.TryGetValue(candidate.pickupable.cachedCell, out cost) || cost < 0)
+                continue;
+
+            FetchManager.Pickup reachable = candidate;
+            reachable.PathCost = (ushort)cost;
+            if (found && !IsBetter(reachable, best))
+                continue;
+
+            int representativeIndex = FindRepresentative(representatives, candidate);
+            if (representativeIndex < 0 || !excluded[representativeIndex])
+                continue;
+            if (hasAlternative && !IsBetter(reachable, alternative) &&
+                (representativeIndex >= alternativeRepresentative || IsBetter(alternative, reachable)))
+                continue;
+            if (IsExcluded(reachable.pickupable, destination))
+                continue;
+            if (FetchManager.IsFetchablePickup(reachable.pickupable, chore, destination))
+            {
+                alternative = reachable;
+                alternativeRepresentative = representativeIndex;
+                hasAlternative = true;
             }
         }
-        return found ? best.pickupable : null;
+        if (hasAlternative)
+        {
+            best = alternative;
+            found = true;
+        }
     }
 }
 

@@ -459,6 +459,9 @@ public class Chore
 }
 public sealed class FetchChore : Chore
 {
+    public enum MatchCriteria { MatchTags, MatchID }
+    public MatchCriteria criteria;
+    public HashSet<Tag> tags = new();
     public Storage destination;
     public object overrideTarget;
     public object driver;
@@ -482,14 +485,32 @@ public sealed class FetchManager
     }
     public sealed class FetchablesByPrefabId
     {
-        public List<Pickup> finalPickups = new List<Pickup>();
+        private readonly List<Pickup> representatives = new List<Pickup>();
+        public int RepresentativeReads;
+        public List<Pickup> finalPickups
+        {
+            get
+            {
+                RepresentativeReads++;
+                return representatives;
+            }
+        }
         public List<Pickup> eligible = new List<Pickup>();
         public Dictionary<int, int> costs = new Dictionary<int, int>();
         public static ref List<Pickup> EligibleRef(FetchablesByPrefabId group) => ref group.eligible;
         public static ref Dictionary<int, int> CostsRef(FetchablesByPrefabId group) => ref group.costs;
     }
+    public sealed class FetchableGroups : Dictionary<int, FetchablesByPrefabId>
+    {
+        public int Enumerations;
+        public new Dictionary<int, FetchablesByPrefabId>.Enumerator GetEnumerator()
+        {
+            Enumerations++;
+            return base.GetEnumerator();
+        }
+    }
     public List<Pickup> pickups = new List<Pickup>();
-    public Dictionary<int, FetchablesByPrefabId> prefabIdToFetchables = new Dictionary<int, FetchablesByPrefabId>();
+    public FetchableGroups prefabIdToFetchables = new();
     public static ref List<Pickup> PickupsRef(FetchManager manager) => ref manager.pickups;
     public static bool IsFetchablePickup(Pickupable pickup, FetchChore chore, Storage destination) =>
         pickup.Allowed && (pickup.RejectedDestination == null || pickup.RejectedDestination != destination);

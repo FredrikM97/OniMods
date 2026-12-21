@@ -1,5 +1,86 @@
 public sealed class FetchSelectionTests : RegistryTest
 {
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void PrefabFilteringOnlySkipsUnrelatedMatchIdGroups(bool matchId)
+    {
+        var scenario = new FetchScenario();
+        scenario.Chore.criteria = matchId ? FetchChore.MatchCriteria.MatchID : FetchChore.MatchCriteria.MatchTags;
+        scenario.Chore.tags.Add(1);
+        var unrelated = new FetchManager.FetchablesByPrefabId();
+        scenario.Manager.prefabIdToFetchables.Add(99, unrelated);
+
+        Assert.Same(scenario.Alternate, scenario.FindTarget());
+
+        Assert.Equal(matchId ? 0 : 1, unrelated.RepresentativeReads);
+        Assert.Equal(matchId ? 0 : 1, scenario.Manager.prefabIdToFetchables.Enumerations);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void NoExcludedRepresentativesSkipsFallbackSearch(bool emptyPickupList)
+    {
+        var scenario = new FetchScenario();
+        DropTileRegistry.RemoveCell(10);
+        scenario.DropPile.Allowed = false;
+        scenario.Other.Allowed = false;
+        if (emptyPickupList)
+        {
+            scenario.Manager.pickups.Clear();
+            scenario.Group.finalPickups.Clear();
+        }
+        scenario.Group.RepresentativeReads = 0;
+
+        Assert.Null(scenario.FindTarget());
+
+        Assert.Equal(0, scenario.Group.RepresentativeReads);
+        Assert.Equal(0, scenario.Manager.prefabIdToFetchables.Enumerations);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void EmptyOrMissingRequestedMaterialSkipsRegistryEnumeration(bool requestMissingMaterial)
+    {
+        var scenario = new FetchScenario();
+        scenario.Chore.criteria = FetchChore.MatchCriteria.MatchID;
+        if (requestMissingMaterial)
+            scenario.Chore.tags.Add(99);
+        scenario.Other.Allowed = false;
+        scenario.Group.RepresentativeReads = 0;
+
+        Assert.Null(scenario.FindTarget());
+
+        Assert.Equal(0, scenario.Group.RepresentativeReads);
+        Assert.Equal(0, scenario.Manager.prefabIdToFetchables.Enumerations);
+    }
+
+    [Fact]
+    public void MultipleRequestedMaterialsPreserveRegistryTieOrder()
+    {
+        var scenario = new FetchScenario();
+        scenario.Chore.criteria = FetchChore.MatchCriteria.MatchID;
+        scenario.Chore.tags.UnionWith(new[] { 2, 1 });
+        scenario.DropPile.KPrefabID.PrefabTag = 1;
+        scenario.Alternate.KPrefabID.PrefabTag = 1;
+        scenario.Other.KPrefabID.PrefabTag = 2;
+        var otherExcluded = new Pickupable { cachedCell = 10, KPrefabID = new KPrefabID { PrefabTag = 2 } };
+        var otherAlternate = new Pickupable { cachedCell = 13, KPrefabID = new KPrefabID { PrefabTag = 2 } };
+        var group = new FetchManager.FetchablesByPrefabId();
+        var excluded = FetchScenario.Candidate(otherExcluded, 1);
+        group.finalPickups.Add(excluded);
+        group.eligible.AddRange(new[] { excluded, FetchScenario.Candidate(otherAlternate, 3) });
+        group.costs.Add(10, 1);
+        group.costs.Add(13, 3);
+        scenario.Manager.prefabIdToFetchables.Add(2, group);
+        scenario.Manager.pickups.Insert(1, excluded);
+
+        Assert.Same(scenario.Alternate, scenario.FindTarget());
+        Assert.Equal(1, scenario.Manager.prefabIdToFetchables.Enumerations);
+    }
+
     [Fact]
     public void RecoversAlternativeWhenGameSelectedAnExcludedRepresentative()
     {
