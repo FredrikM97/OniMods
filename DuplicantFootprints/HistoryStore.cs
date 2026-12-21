@@ -12,6 +12,13 @@ namespace DuplicantFootprints
         private readonly List<int> expiredDuplicants = new List<int>();
         private Snapshot colonyCache;
         private Snapshot individualCache;
+        private Dictionary<int, Totals> colonyCells;
+        private Dictionary<int, Totals> individualCells;
+        private int colonyWorld;
+        private int individualWorld;
+        private int individualId;
+        private int colonyCapacity;
+        private int individualCapacity;
         private int lastCycle = -1;
         private int lastWindow;
 
@@ -54,12 +61,19 @@ namespace DuplicantFootprints
                 sample.MovingSeconds += seconds;
             if (crossing)
                 sample.Crossings++;
-            if (traffic.WorldTotals != null)
+            var delta = new Totals(crossing ? 1 : 0, seconds, moving ? seconds : 0f);
+            if (traffic.WorldTotals != null || colonyCells != null || individualCells != null)
             {
                 int world = getWorld(cell);
-                traffic.WorldTotals.TryGetValue(world, out Totals total);
-                traffic.WorldTotals[world] = total.Add(
-                    new Totals(crossing ? 1 : 0, seconds, moving ? seconds : 0f));
+                if (traffic.WorldTotals != null)
+                {
+                    traffic.WorldTotals.TryGetValue(world, out Totals total);
+                    traffic.WorldTotals[world] = total.Add(delta);
+                }
+                if (colonyCells != null && colonyWorld == world)
+                    AddCell(colonyCells, cell, delta);
+                if (individualCells != null && individualId == id && individualWorld == world)
+                    AddCell(individualCells, cell, delta);
             }
             Changed(id);
         }
@@ -86,7 +100,10 @@ namespace DuplicantFootprints
                     duplicant.Value.Cycles.Remove(cycle);
                 }
                 if (expiredCycles.Count > 0)
+                {
+                    InvalidateViewCells(duplicant.Key);
                     Changed(duplicant.Key);
+                }
                 if (duplicant.Value.Cycles.Count == 0)
                     expiredDuplicants.Add(duplicant.Key);
             }
@@ -104,6 +121,7 @@ namespace DuplicantFootprints
             foreach (CycleFootprints cycle in duplicant.Cycles.Values)
                 RecordCount -= cycle.Cells.Count;
             duplicants.Remove(id);
+            InvalidateViewCells(id);
             Changed(id);
             duplicantRevisions.Remove(id);
         }
@@ -116,6 +134,38 @@ namespace DuplicantFootprints
                 individualCache = null;
         }
 
+        private static void AddCell(Dictionary<int, Totals> cells, int cell, Totals delta)
+        {
+            cells.TryGetValue(cell, out Totals total);
+            cells[cell] = total.Add(delta);
+        }
+
+        private void InvalidateViewCells(int id)
+        {
+            colonyCells = null;
+            if (individualId == id)
+                individualCells = null;
+        }
+
+        internal void ReleaseViewCaches()
+        {
+            colonyCells = null;
+            individualCells = null;
+            colonyCache = null;
+            individualCache = null;
+        }
+
+        internal void InvalidateWorlds()
+        {
+            ReleaseViewCaches();
+            foreach (DuplicantFootprintHistory duplicant in duplicants.Values)
+            {
+                foreach (CycleFootprints cycle in duplicant.Cycles.Values)
+                    cycle.WorldTotals = null;
+            }
+            Revision++;
+        }
+
         internal Snapshot GetSnapshot(int? id, int world)
         {
             long revision = Revision;
@@ -126,22 +176,42 @@ namespace DuplicantFootprints
                 cached.WorldId == world && cached.Revision == revision)
                 return cached;
 
-            var cells = new Dictionary<int, Totals>();
+            Dictionary<int, Totals> cells;
             if (id.HasValue)
             {
-                if (duplicants.TryGetValue(id.Value, out DuplicantFootprintHistory duplicant))
-                    Collect(duplicant, world, cells);
+                if (individualCells == null || individualId != id.Value || individualWorld != world)
+                {
+                    individualCells = new Dictionary<int, Totals>(individualWorld == world ? individualCapacity : 0);
+                    individualId = id.Value;
+                    individualWorld = world;
+                    if (duplicants.TryGetValue(id.Value, out DuplicantFootprintHistory duplicant))
+                        Collect(duplicant, world, individualCells);
+                }
+                cells = individualCells;
             }
             else
             {
-                foreach (DuplicantFootprintHistory duplicant in duplicants.Values)
-                    Collect(duplicant, world, cells);
+                if (colonyCells == null || colonyWorld != world)
+                {
+                    colonyCells = new Dictionary<int, Totals>(colonyWorld == world ? colonyCapacity : 0);
+                    colonyWorld = world;
+                    foreach (DuplicantFootprintHistory duplicant in duplicants.Values)
+                        Collect(duplicant, world, colonyCells);
+                }
+                cells = colonyCells;
             }
-            var snapshot = new Snapshot(cells, revision, id, world);
+            // Only detached copies are published; recording updates the private view aggregates.
+            var snapshot = new Snapshot(new Dictionary<int, Totals>(cells), revision, id, world);
             if (id.HasValue)
+            {
+                individualCapacity = cells.Count;
                 individualCache = snapshot;
+            }
             else
+            {
+                colonyCapacity = cells.Count;
                 colonyCache = snapshot;
+            }
             return snapshot;
         }
 

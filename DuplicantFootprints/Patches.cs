@@ -7,6 +7,24 @@ using UnityEngine;
 
 namespace DuplicantFootprints
 {
+    [HarmonyPatch(typeof(WorldContainer), "OnSpawn")]
+    internal static class FootprintsWorldSpawn
+    {
+        private static void Postfix()
+        {
+            FootprintsHistory.Instance?.InvalidateWorlds();
+        }
+    }
+
+    [HarmonyPatch(typeof(WorldContainer), "OnCleanUp")]
+    internal static class FootprintsWorldCleanup
+    {
+        private static void Postfix()
+        {
+            FootprintsHistory.Instance?.InvalidateWorlds();
+        }
+    }
+
     [HarmonyPatch(typeof(Game), "OnDestroy")]
     internal static class FootprintsCleanup
     {
