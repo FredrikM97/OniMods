@@ -13,5 +13,7 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="../../AutoFillingCritterDropoffs/CritterRequests.cs" Link="Production/CritterRequests.cs" />
+    <Compile Include="../../AutoFillingCritterDropoffs/CritterRequests.Index.cs" Link="Production/CritterRequests.Index.cs" />
+    <Compile Include="../../AutoFillingCritterDropoffs/CritterRequests.Selection.cs" Link="Production/CritterRequests.Selection.cs" />
   </ItemGroup>
 </Project>

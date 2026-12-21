@@ -42,6 +42,7 @@ namespace UnityEngine
     public sealed class GameObject
     {
         private readonly Dictionary<Type, KMonoBehaviour> components = new();
+        private readonly Dictionary<Type, int> componentLookups = new();
         public int Cell;
 
         public T AddComponent<T>() where T : KMonoBehaviour, new()
@@ -51,7 +52,14 @@ namespace UnityEngine
             return component;
         }
 
-        public T GetComponent<T>() where T : class => components.GetValueOrDefault(typeof(T)) as T;
+        public T GetComponent<T>() where T : class
+        {
+            Type type = typeof(T);
+            componentLookups[type] = componentLookups.GetValueOrDefault(type) + 1;
+            return components.GetValueOrDefault(type) as T;
+        }
+
+        public int GetLookupCount<T>() where T : class => componentLookups.GetValueOrDefault(typeof(T));
     }
 }
 
@@ -63,11 +71,12 @@ public abstract class KMonoBehaviour
     public bool HasTag(Tag tag) => GetComponent<KPrefabID>().HasTag(tag);
     protected virtual void OnPrefabInit() { }
     protected virtual void OnCleanUp() { }
+    public void InitializeForTest() => OnPrefabInit();
 }
 
-public interface ISim1000ms
+public interface ISim4000ms
 {
-    void Sim1000ms(float dt);
+    void Sim4000ms(float dt);
 }
 
 public interface ISaveLoadable { }
@@ -81,9 +90,16 @@ public sealed class Ref<T> where T : class
 
 public sealed class KPrefabID : KMonoBehaviour
 {
+    public static int HashLookups;
     public Tag PrefabTag;
     public HashSet<Tag> Tags = new();
     public new bool HasTag(Tag tag) => Tags.Contains(tag);
+    public override bool Equals(object obj) => obj is KPrefabID prefab && PrefabTag == prefab.PrefabTag;
+    public override int GetHashCode()
+    {
+        HashLookups++;
+        return PrefabTag.GetHashCode();
+    }
 }
 
 public static class GameTags
@@ -102,16 +118,23 @@ public static class GameTags
 
 public sealed class Capturable : KMonoBehaviour
 {
+    public int MarkCalls;
+    public int CapturabilityChecks;
     public bool allowCapture = true;
     public bool IsMarkedForCapture { get; private set; }
 
-    public bool IsCapturable() => allowCapture && !HasTag(GameTags.Stored) &&
-        !HasTag(GameTags.Trapped) && !HasTag(GameTags.Creatures.Bagged);
+    public bool IsCapturable()
+    {
+        CapturabilityChecks++;
+        return allowCapture && !HasTag(GameTags.Stored) &&
+            !HasTag(GameTags.Trapped) && !HasTag(GameTags.Creatures.Bagged);
+    }
 
     public void MarkForCapture(bool mark) => MarkForCapture(mark, new PrioritySetting { Value = 5 });
 
     public void MarkForCapture(bool mark, PrioritySetting priority, bool updateMarkedPriority = false)
     {
+        MarkCalls++;
         mark = mark && IsCapturable();
         if (mark && (!IsMarkedForCapture || updateMarkedPriority))
             GetComponent<Prioritizable>().Priority = priority;
@@ -127,7 +150,13 @@ public sealed class Movable : KMonoBehaviour
 public sealed class Pickupable : KMonoBehaviour
 {
     public KPrefabID KPrefabID => GetComponent<KPrefabID>();
+    public int? CachedCellOverride;
+    public int cachedCell => CachedCellOverride ?? gameObject.Cell;
     public bool IsReachable() => MinionGroupProber.Get().IsReachable(this);
+    public void UpdateCachedCell(int cell)
+    {
+        CachedCellOverride = cell;
+    }
 }
 
 public sealed class Storage : KMonoBehaviour
@@ -138,7 +167,14 @@ public sealed class Storage : KMonoBehaviour
 public sealed class TreeFilterable : KMonoBehaviour
 {
     public HashSet<Tag> Tags = new();
+    public Action<HashSet<Tag>> OnFilterChanged;
     public HashSet<Tag> GetTags() => Tags;
+    public void UpdateFilters(HashSet<Tag> tags)
+    {
+        Tags.Clear();
+        Tags.UnionWith(tags);
+        OnFilterChanged?.Invoke(Tags);
+    }
 }
 
 public struct PrioritySetting : IComparable<PrioritySetting>
@@ -236,6 +272,13 @@ public sealed class RoomProber
     }
 }
 
+public sealed class GameClock
+{
+    public static GameClock Instance;
+    public int Cycle;
+    public int GetCycle() => Cycle;
+}
+
 public sealed class Game
 {
     public static Game Instance = new();
@@ -265,10 +308,42 @@ public static class Grid
 
 public static class Components
 {
-    public static class Capturables
+    // Mirrors the game's Cmps<T>: Add/Remove raise events and Register replays existing items.
+    public sealed class Cmps<T>
     {
-        public static List<Capturable> Items = new();
+        public List<T> Items = new();
+        public event Action<T> OnAdd;
+        public event Action<T> OnRemove;
+        public int AddSubscriberCount => OnAdd?.GetInvocationList().Length ?? 0;
+
+        public void Add(T cmp)
+        {
+            Items.Add(cmp);
+            OnAdd?.Invoke(cmp);
+        }
+
+        public void Remove(T cmp)
+        {
+            if (Items.Remove(cmp))
+                OnRemove?.Invoke(cmp);
+        }
+
+        public void Register(Action<T> onAdd, Action<T> onRemove)
+        {
+            OnAdd += onAdd;
+            OnRemove += onRemove;
+            foreach (T item in Items.ToArray())
+                OnAdd?.Invoke(item);
+        }
+
+        public void Unregister(Action<T> onAdd, Action<T> onRemove)
+        {
+            OnAdd -= onAdd;
+            OnRemove -= onRemove;
+        }
     }
+
+    public static Cmps<Capturable> Capturables = new();
 
     public static class Pickupables
     {
